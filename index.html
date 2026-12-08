@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ASTROLION — Supernova Party | Trivia Multiplayer nello Spazio</title>
+  <meta name="description" content="Trivia Battle Royale multiplayer in pixel art spaziale, in italiano. Passa il Nucleo Supernova prima che esploda!" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&family=VT323&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="crt-on">
+  <!-- Sfondo Spazio Pixel Animato -->
+  <canvas id="starfield-canvas" aria-hidden="true"></canvas>
+  <div class="crt-overlay" aria-hidden="true"></div>
+
+  <!-- Barra Superiore Costante -->
+  <header class="topbar">
+    <div class="brand-cluster" id="btn-home-logo" role="button" tabindex="0" title="Torna al ponte di comando">
+      <canvas id="brand-icon-canvas" width="36" height="36"></canvas>
+      <div class="brand-titles">
+        <span class="brand-main">ASTROLION</span>
+        <span class="brand-sub">SUPERNOVA PARTY // IT</span>
+      </div>
+    </div>
+
+    <div class="topbar-status">
+      <div class="net-pill" id="net-status-pill" title="Stato rete multiplayer">
+        <span class="net-dot" id="net-status-dot"></span>
+        <span id="net-status-text">RETE SUBSPAZIALE...</span>
+      </div>
+      <div class="currency-pill" title="Frammenti Stellari guadagnati in partita">
+        <span class="pixel-star">✦</span>
+        <span id="top-shards">0</span>
+      </div>
+      <div class="elo-pill" title="Rating Classificata Elo">
+        <span>ELO</span>
+        <strong id="top-elo">1000</strong>
+      </div>
+      <button class="pixel-btn icon-btn" id="btn-open-hangar" title="Hangar Avatar & Statistiche">
+        <span>👨‍🚀 HANGAR</span>
+      </button>
+      <button class="pixel-btn icon-btn" id="btn-open-rules" title="Regole Supernova Party">
+        <span>?</span>
+      </button>
+      <button class="pixel-btn icon-btn" id="btn-toggle-audio" title="Impostazioni Audio & CRT">
+        <span id="audio-btn-label">🔊</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- CONTENITORE PRINCIPALE SCHERMATE -->
+  <main class="app-stage">
+
+    <!-- ==================== SCHERMATA 1: HUB MULTIPLAYER ==================== -->
+    <section id="screen-home" class="screen active">
+      <div class="home-grid">
+        <!-- Colonna Sinistra: Identità Pilota + Selezione Modalità -->
+        <div class="pixel-panel hero-panel">
+          <div class="panel-ribbon">SOLO MULTIPLAYER · EDIZIONE ITALIANA</div>
+          <h1 class="hero-title">PASSA LA <span class="accent-crimson">SUPERNOVA</span> PRIMA CHE ESPLODA</h1>
+          <p class="hero-desc">
+            Battle Royale di cultura generale in tempo reale. Stessa categoria per tutta l'orbita,
+            <strong>miccia nascosta condivisa</strong>, nessuna risposta ripetuta e punteggi rarità fino a
+            <span class="accent-quasar">UNO SU UN QUASAR!</span>
+          </p>
+
+          <!-- Profilo Rapido Pilota -->
+          <div class="pilot-bar">
+            <button class="avatar-preview-btn" id="btn-quick-avatar" title="Cambia Compagno Spaziale">
+              <canvas id="home-avatar-canvas" width="56" height="56"></canvas>
+              <span class="avatar-edit-tag">CAMBIA</span>
+            </button>
+            <div class="pilot-input-wrap">
+              <label for="input-nickname">NOME IN CODICE PILOTA</label>
+              <input type="text" id="input-nickname" class="pixel-input" maxlength="14" placeholder="ASTRO_PILOTA" autocomplete="off" />
+              <div class="pilot-rank-line">
+                <span id="home-rank-badge" class="rank-chip">CADETTO ORBITALE</span>
+                <span id="home-stats-mini" class="stats-mini">0 Vittorie · Serie 0🔥</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pulsanti Modalità Multiplayer Principali -->
+          <div class="mode-cards">
+            <button class="mode-card mode-quick" id="btn-mode-quick">
+              <div class="mode-icon">🚀</div>
+              <div class="mode-info">
+                <span class="mode-tag">PARTITA RAPIDA</span>
+                <strong>ORBITA PUBBLICA</strong>
+                <small>Entra subito in una stanza aperta (4–8 piloti, matchmaking + riempimento smart)</small>
+              </div>
+            </button>
+
+            <button class="mode-card mode-ranked" id="btn-mode-ranked">
+              <div class="mode-icon">⚔️</div>
+              <div class="mode-info">
+                <span class="mode-tag">COMPETITIVA ELO</span>
+                <strong>DUELLO CLASSIFICATO 1v1</strong>
+                <small>Testa a testa ad alta tensione. Scala i gradi fino ad Ammiraglio Quasar</small>
+              </div>
+            </button>
+
+            <button class="mode-card mode-host" id="btn-mode-host">
+              <div class="mode-icon">🛰️</div>
+              <div class="mode-info">
+                <span class="mode-tag">GIOCA CON AMICI</span>
+                <strong>CREA STANZA PRIVATA / CUSTOM</strong>
+                <small>Genera un codice a 4 lettere, personalizza vite, miccia, categorie e bot</small>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Colonna Destra: Entra con Codice 4 Lettere + Radar Stanze Pubbliche -->
+        <div class="side-stack">
+          <div class="pixel-panel join-code-panel">
+            <h2 class="panel-heading">🔑 ENTRA CON CODICE A 4 LETTERE</h2>
+            <p class="panel-sub">Inserisci il codice stanza ricevuto da un amico per agganciarti alla sua orbita:</p>
+            <div class="code-entry-row">
+              <input
+                type="text"
+                id="input-room-code"
+                class="pixel-input code-input"
+                maxlength="4"
+                placeholder="NOVA"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button class="pixel-btn btn-cyan" id="btn-join-code">ENTRA</button>
+            </div>
+            <div class="join-feedback" id="join-feedback"></div>
+          </div>
+
+          <div class="pixel-panel directory-panel">
+            <div class="directory-header">
+              <h2 class="panel-heading">📡 RADAR STANZE PUBBLICHE LIVE</h2>
+              <span class="pulse-badge" id="public-rooms-count">0 ATTIVE</span>
+            </div>
+            <div class="room-list" id="public-room-list">
+              <div class="empty-rooms">
+                In ascolto sulle frequenze subspaziali...<br />
+                <span>Crea una stanza pubblica o avvia Partita Rapida!</span>
+              </div>
+            </div>
+            <div class="categories-stat-footer">
+              <span id="db-stats-banner">📚 Database Italiano caricato</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SCHERMATA 2: LOBBY STANZA ==================== -->
+    <section id="screen-lobby" class="screen">
+      <div class="lobby-layout">
+        <!-- Intestazione e Codice Stanza -->
+        <div class="pixel-panel lobby-main-panel">
+          <div class="lobby-topbar">
+            <button class="pixel-btn btn-ghost" id="btn-leave-lobby">← ABBANDONA</button>
+            <div class="lobby-mode-badge" id="lobby-mode-title">STANZA PRIVATA</div>
+            <div class="lobby-code-box" id="lobby-code-box">
+              <span class="code-caption">CODICE STANZA</span>
+              <strong class="code-digits" id="lobby-code-display">----</strong>
+              <button class="pixel-btn btn-mini" id="btn-copy-code" title="Copia codice 4 lettere">COPIA</button>
+              <button class="pixel-btn btn-mini" id="btn-copy-link" title="Copia link diretto d'invito">LINK</button>
+            </div>
+          </div>
+
+          <div class="matchmaking-banner hidden" id="matchmaking-banner">
+            <div class="radar-spinner"></div>
+            <div class="mm-texts">
+              <strong id="mm-status-title">RICERCA PILOTI IN ORBITA...</strong>
+              <span id="mm-status-sub">Connessione al relay subspaziale in corso</span>
+            </div>
+            <button class="pixel-btn btn-amber btn-mini" id="btn-mm-force-start">AVVIA SUBITO</button>
+          </div>
+
+          <!-- Griglia Slot Giocatori in Orbita -->
+          <div class="lobby-roster-header">
+            <h2 class="panel-heading">👨‍🚀 EQUIPAGGIO IN ORBITA (<span id="lobby-player-count">1/8</span>)</h2>
+            <div class="host-bot-controls" id="host-bot-controls">
+              <button class="pixel-btn btn-mini btn-green" id="btn-add-bot">+ BOT</button>
+              <button class="pixel-btn btn-mini btn-ghost" id="btn-remove-bot">- BOT</button>
+            </div>
+          </div>
+
+          <div class="lobby-slots-grid" id="lobby-slots-grid"></div>
+
+          <!-- Reazioni Rapide & Chat di Stanza -->
+          <div class="lobby-comms-bar">
+            <div class="emote-strip" id="lobby-emote-strip">
+              <button class="emote-btn" data-emote="🚀">🚀</button>
+              <button class="emote-btn" data-emote="🔥">🔥</button>
+              <button class="emote-btn" data-emote="👾">👾</button>
+              <button class="emote-btn" data-emote="⚡">⚡</button>
+              <button class="emote-btn" data-emote="😱">😱</button>
+              <button class="emote-btn" data-emote="👑">👑</button>
+            </div>
+            <div class="chat-inline">
+              <input type="text" id="input-lobby-chat" class="pixel-input" maxlength="90" placeholder="Trasmetti messaggio all'equipaggio..." autocomplete="off" />
+              <button class="pixel-btn btn-mini" id="btn-send-chat">INVIA</button>
+            </div>
+          </div>
+          <div class="lobby-chat-feed" id="lobby-chat-feed"></div>
+        </div>
+
+        <!-- Pannello Impostazioni Stanza (Host modificabile / Client sola lettura) -->
+        <div class="pixel-panel lobby-settings-panel">
+          <h2 class="panel-heading">⚙️ PARAMETRI SUPERNOVA</h2>
+
+          <div class="setting-group">
+            <label>VISIBILITÀ STANZA</label>
+            <div class="segmented-row" id="set-visibility">
+              <button class="seg-btn active" data-val="private">🔒 PRIVATA (CODICE)</button>
+              <button class="seg-btn" data-val="public">🌐 PUBBLICA</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>CAPIENZA ORBITA</label>
+            <div class="segmented-row" id="set-maxplayers">
+              <button class="seg-btn" data-val="2">1v1</button>
+              <button class="seg-btn" data-val="4">4P</button>
+              <button class="seg-btn active" data-val="8">8P</button>
+              <button class="seg-btn" data-val="12">12P</button>
+              <button class="seg-btn" data-val="16">16P</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>SCUDI VITA INIZIALI</label>
+            <div class="segmented-row" id="set-lives">
+              <button class="seg-btn" data-val="1">1 ♥</button>
+              <button class="seg-btn active" data-val="2">2 ♥ (KRILLION)</button>
+              <button class="seg-btn" data-val="3">3 ♥</button>
+              <button class="seg-btn" data-val="4">4 ♥</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>MICCIA NASCOSTA CONDIVISA</label>
+            <div class="segmented-row" id="set-fuse">
+              <button class="seg-btn" data-val="fast">RAPIDA (8-18s)</button>
+              <button class="seg-btn active" data-val="classic">CLASSICA (10-30s)</button>
+              <button class="seg-btn" data-val="long">TATTICA (15-38s)</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>REGOLA SALVAVITA (BUFFER MINIMO)</label>
+            <div class="segmented-row" id="set-minbuffer">
+              <button class="seg-btn" data-val="6">6s</button>
+              <button class="seg-btn active" data-val="8">8s (UFFICIALE)</button>
+              <button class="seg-btn" data-val="10">10s</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>SETTORE CATEGORIE (ITALIANO)</label>
+            <select id="set-pack" class="pixel-select">
+              <option value="all">🌌 Tutte le Categorie (Mix Completo)</option>
+              <option value="space_sci">🪐 Spazio, Scienza & Tecnologia</option>
+              <option value="geo_nat">🌍 Geografia, Natura & Animali</option>
+              <option value="pop_game">🎮 Cultura Pop, Cinema, Musica & Gaming</option>
+              <option value="italia_food">🍕 Italia, Cucina & Vita Quotidiana</option>
+            </select>
+          </div>
+
+          <div class="setting-group">
+            <label>ABILITÀ BOT SPAZIALI</label>
+            <div class="segmented-row" id="set-botskill">
+              <button class="seg-btn" data-val="easy">RECLUTA</button>
+              <button class="seg-btn active" data-val="normal">VETERANO</button>
+              <button class="seg-btn" data-val="hard">QUASAR</button>
+            </div>
+          </div>
+
+          <div class="setting-group toggle-line">
+            <label for="chk-live-typing">Mostra digitazione live agli altri</label>
+            <input type="checkbox" id="chk-live-typing" checked />
+          </div>
+
+          <div class="lobby-action-footer">
+            <button class="pixel-btn btn-crimson btn-launch" id="btn-start-match">
+              🔥 INNESTA SUPERNOVA (AVVIA)
+            </button>
+            <div class="client-wait-msg hidden" id="client-wait-msg">
+              In attesa che il Comandante della stanza avvii la sequenza...
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SCHERMATA 3: ARENA SUPERNOVA PARTY ==================== -->
+    <section id="screen-arena" class="screen">
+      <div class="arena-shell">
+        <!-- Barra Stato Partita -->
+        <div class="arena-hud-top">
+          <div class="arena-stat-chip">
+            <span class="chip-label">SOPRAVVISSUTI</span>
+            <strong id="arena-alive-counter">0 / 0</strong>
+          </div>
+
+          <div class="arena-prompt-box" id="arena-prompt-box">
+            <div class="prompt-kicker">
+              <span id="arena-round-tag">SEQUENZA #1</span>
+              <span class="fuse-warning-tag" id="arena-fuse-tag">⚡ MICCIA NASCOSTA ATTIVA</span>
+            </div>
+            <h2 class="prompt-question" id="arena-prompt-text">Preparazione lancio orbitale...</h2>
+          </div>
+
+          <div class="arena-right-controls">
+            <div class="arena-stat-chip">
+              <span class="chip-label">RISPOSTE USATE</span>
+              <strong id="arena-used-counter">0</strong>
+            </div>
+            <button class="pixel-btn btn-ghost btn-mini" id="btn-quit-match" title="Esci dalla partita">ESCI</button>
+          </div>
+        </div>
+
+        <!-- Corpo Centrale: Anello Orbitale Pixel Canvas + Log Risposte & Rarità -->
+        <div class="arena-middle">
+          <div class="orbital-stage-wrap" id="orbital-stage-wrap">
+            <canvas id="arena-canvas" width="760" height="470"></canvas>
+
+            <!-- Banner Evento Centrale (Buffer 8s / Esplosione / Uno su un Quasar!) -->
+            <div class="arena-floating-banner hidden" id="arena-event-banner"></div>
+
+            <!-- Indicatore Chi ha la Supernova + Digitazione Live -->
+            <div class="holder-live-strip" id="holder-live-strip">
+              <span class="holder-name" id="holder-name-label">In attesa...</span>
+              <span class="holder-typing" id="holder-typing-preview"></span>
+            </div>
+          </div>
+
+          <!-- Colonna Laterale: Risposte Bloccate nel Round + Cronologia Rarità -->
+          <aside class="arena-side-feed">
+            <div class="pixel-panel used-words-panel">
+              <div class="subpanel-head">
+                <span>🚫 RISPOSTE GIÀ USATE</span>
+                <small id="used-sub-count">0 bloccate</small>
+              </div>
+              <div class="used-chips-wrap" id="used-answers-list"></div>
+            </div>
+
+            <div class="pixel-panel feed-log-panel">
+              <div class="subpanel-head">
+                <span>📡 TELEMETRIA RARITÀ</span>
+                <small>ANNI LUCE (al)</small>
+              </div>
+              <div class="answer-feed-list" id="arena-answer-feed"></div>
+            </div>
+          </aside>
+        </div>
+
+        <!-- Console Input Giocatore (Ottimizzata anche per tastiere mobile) -->
+        <div class="arena-console" id="arena-console">
+          <div class="turn-indicator-banner" id="turn-indicator-banner">
+            ATTENDI IL TUO TURNO — PREPARA UNA RISPOSTA DI RISERVA!
+          </div>
+
+          <form id="answer-form" class="answer-form" autocomplete="off">
+            <input
+              type="text"
+              id="input-answer"
+              class="pixel-input answer-input"
+              placeholder="Scrivi una risposta valida in italiano..."
+              maxlength="48"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+            <button type="submit" class="pixel-btn btn-submit-answer" id="btn-submit-answer">
+              PASSA ⚡
+            </button>
+          </form>
+
+          <div class="console-bottom-row">
+            <div class="answer-feedback" id="answer-feedback">
+              💡 Suggerimento: puoi già scrivere nella casella mentre aspetti il tuo turno!
+            </div>
+            <div class="arena-emotes" id="arena-emote-strip">
+              <button type="button" class="emote-btn" data-emote="😱">😱</button>
+              <button type="button" class="emote-btn" data-emote="🔥">🔥</button>
+              <button type="button" class="emote-btn" data-emote="💀">💀</button>
+              <button type="button" class="emote-btn" data-emote="⚡">⚡</button>
+              <button type="button" class="emote-btn" data-emote="🛸">🛸</button>
+              <button type="button" class="emote-btn" data-emote="👏">👏</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SCHERMATA 4: PODIO & REGISTRO MISSIONE ==================== -->
+    <section id="screen-results" class="screen">
+      <div class="results-wrap">
+        <div class="pixel-panel results-main">
+          <div class="results-header">
+            <span class="panel-ribbon">REGISTRO MISSIONE SUPERNOVA</span>
+            <h1 id="results-winner-title">🏆 CAMPIONE DELL'ORBITA</h1>
+            <p id="results-subtitle">8 partiti · 1 sopravvissuto</p>
+          </div>
+
+          <div class="winner-spotlight">
+            <canvas id="winner-avatar-canvas" width="88" height="88"></canvas>
+            <div class="winner-meta">
+              <strong id="winner-name-display">PILOTA</strong>
+              <span id="winner-stats-line">0 risposte valide · 0 al percorsi</span>
+              <div class="rewards-row" id="results-rewards-row"></div>
+            </div>
+          </div>
+
+          <!-- Highlight: Risposta più rara della partita ("Uno su un Quasar!") -->
+          <div class="rarest-highlight" id="rarest-highlight-box">
+            <div class="rarest-tag">✦ RISPOSTA PIÙ RARA DELLA PARTITA</div>
+            <div class="rarest-body" id="rarest-highlight-body">—</div>
+          </div>
+
+          <!-- Classifica Completa -->
+          <div class="standings-table" id="results-standings"></div>
+
+          <div class="results-actions">
+            <button class="pixel-btn btn-cyan" id="btn-share-scorecard">📋 COPIA SCHEDA PARTITA (NO SPOILER)</button>
+            <button class="pixel-btn btn-crimson" id="btn-rematch">🔄 RIVINCITA IN STANZA</button>
+            <button class="pixel-btn btn-ghost" id="btn-results-home">🏠 TORNA AL PONTE</button>
+          </div>
+          <div class="share-copied-toast hidden" id="share-toast">✓ Scheda copiata negli appunti!</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODALE: HANGAR AVATAR & STATISTICHE ==================== -->
+  <div class="modal-backdrop hidden" id="modal-hangar">
+    <div class="pixel-panel modal-card modal-wide">
+      <div class="modal-head">
+        <h2>👨‍🚀 HANGAR COMPAGNI DI VOLO & CARRIERA</h2>
+        <button class="pixel-btn btn-mini btn-ghost" data-close="modal-hangar">✕ CHIUDI</button>
+      </div>
+      <div class="hangar-stats-grid" id="hangar-stats-grid"></div>
+      <h3 class="sub-heading">SBLOCCA COMPAGNI PIXEL CON I FRAMMENTI STELLARI (<span id="hangar-shards">0</span> ✦)</h3>
+      <div class="avatars-grid" id="hangar-avatars-grid"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE: REGOLE SUPERNOVA PARTY ==================== -->
+  <div class="modal-backdrop hidden" id="modal-rules">
+    <div class="pixel-panel modal-card">
+      <div class="modal-head">
+        <h2>📖 MANUALE SUPERNOVA PARTY</h2>
+        <button class="pixel-btn btn-mini btn-ghost" data-close="modal-rules">✕ CHIUDI</button>
+      </div>
+      <div class="rules-content">
+        <div class="rule-item">
+          <strong>1. La Patata Bollente Cosmica</strong>
+          <p>Tutti i piloti condividono una categoria aperta in italiano. Se hai il <em>Nucleo Supernova</em> in mano, scrivi una risposta valida e premi Invio per passarlo al prossimo pilota!</p>
+        </div>
+        <div class="rule-item">
+          <strong>2. Miccia Nascosta & Regola degli 8 Secondi</strong>
+          <p>La Supernova ha una miccia nascosta casuale (10–30s) che <strong>non si azzera</strong> passando il turno. Per evitare esplosioni ingiuste appena la ricevi, se restano meno di <strong>8 secondi</strong> la miccia risale automaticamente a 8 secondi!</p>
+        </div>
+        <div class="rule-item">
+          <strong>3. Vietato Ripetere (Anche i Sinonimi!)</strong>
+          <p>Ogni risposta già data nel round viene bloccata (inclusi alias come <em>USA / Stati Uniti</em>). Man mano che le risposte ovvie finiscono, dovrai trovare chicche sempre più rare!</p>
+        </div>
+        <div class="rule-item">
+          <strong>4. Gradi di Rarità Cosmica (Anni Luce)</strong>
+          <p>Qualsiasi risposta valida passa la Supernova, ma le risposte più di nicchia ti premiano con più Anni Luce e <strong>Frammenti Stellari ✦</strong>:</p>
+          <div class="tiers-legend">
+            <span class="tier-pill t-plankton">Polvere Cosmica · 10</span>
+            <span class="tier-pill t-clever">Troppo Furbo · 15</span>
+            <span class="tier-pill t-schooler">Meteora · 30</span>
+            <span class="tier-pill t-rare">Cometa Rara · 60</span>
+            <span class="tier-pill t-deep">Nebulosa Oscura · 85</span>
+            <span class="tier-pill t-quasar">UNO SU UN QUASAR · 100</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODALE: AUDIO & EFFETTI CRT ==================== -->
+  <div class="modal-backdrop hidden" id="modal-settings">
+    <div class="pixel-panel modal-card modal-narrow">
+      <div class="modal-head">
+        <h2>🔊 OPZIONI AUDIO & VIDEO</h2>
+        <button class="pixel-btn btn-mini btn-ghost" data-close="modal-settings">✕ CHIUDI</button>
+      </div>
+      <div class="settings-list">
+        <label class="setting-toggle-row">
+          <span>Effetti Sonori Chiptune (8-bit)</span>
+          <input type="checkbox" id="opt-sfx" checked />
+        </label>
+        <label class="setting-toggle-row">
+          <span>Sintetizzatore Ambiente Spaziale</span>
+          <input type="checkbox" id="opt-music" checked />
+        </label>
+        <label class="setting-toggle-row">
+          <span>Filtro Scanline Monitor CRT</span>
+          <input type="checkbox" id="opt-crt" checked />
+        </label>
+        <label class="setting-toggle-row">
+          <span>Vibrazione Schermo Esplosioni</span>
+          <input type="checkbox" id="opt-shake" checked />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Globale -->
+  <div id="global-toast" class="global-toast hidden"></div>
+
+  <!-- Script modulari senza dipendenza da bundler (funziona sia da file:// che su Vercel/GitHub Pages) -->
+  <script src="js/audio.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/database_it.js"></script>
+  <script src="js/validator_it.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/bots_it.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
