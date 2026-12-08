@@ -1,16 +1,16 @@
 /* ==========================================================================
-   ASTROLION — Motore Rete Multiplayer Serverless in Tempo Reale
-   Trasporto ibrido: MQTT 3.1.1 binario puro su WebSocket TLS (Internet globale)
-   + BroadcastChannel istantaneo (multi-scheda / offline locale) con deduplica.
-   Zero backend da installare: funziona da file://, localhost, Vercel, GitHub Pages.
+   ASTROLION — Motore Rete Multiplayer Multi-Broker (Alta Affidabilità)
+   Connessione parallela a più broker MQTT over WSS (incl. porta 443) +
+   BroadcastChannel locale. Basta 1 broker attivo per essere subito ONLINE
+   e i pacchetti vengono deduplicati automaticamente tramite msgId.
    ========================================================================== */
 (function () {
   "use strict";
 
   const BROKERS = [
-    { name: "EMQX Cloud", url: "wss://broker.emqx.io:8084/mqtt" },
-    { name: "HiveMQ Cloud", url: "wss://broker.hivemq.com:8884/mqtt" },
-    { name: "Mosquitto TLS", url: "wss://test.mosquitto.org:8081/mqtt" }
+    { id: "emqx",    name: "EMQX",    url: "wss://broker.emqx.io:8084/mqtt" },
+    { id: "hivemq",  name: "HiveMQ",  url: "wss://broker.hivemq.com:8884/mqtt" },
+    { id: "eclipse", name: "Eclipse", url: "wss://mqtt.eclipseprojects.io:443/mqtt" }
   ];
 
   const TOPIC_PREFIX = "astrolion/it/v1/";
@@ -20,8 +20,17 @@
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
 
+  function randomAlnum(len) {
+    const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+    let out = "";
+    for (let i = 0; i < len; i++) {
+      out += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return out;
+  }
+
   function randomId(prefix) {
-    return (prefix || "p") + "_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    return (prefix || "p") + randomAlnum(10);
   }
 
   function generateRoomCode() {
@@ -32,7 +41,6 @@
     return out;
   }
 
-  // Codifica lunghezza variabile MQTT (1..4 byte)
   function encodeVarLen(len) {
     const bytes = [];
     let x = len;
@@ -68,11 +76,7 @@
 
   function buildConnectPacket(clientId) {
     const protoName = encodeUtf8Field("MQTT");
-    const headerVars = new Uint8Array([
-      0x04, // Protocol Level 4 (MQTT 3.1.1)
-      0x02, // Clean Session
-      0x00, 0x1e // Keepalive 30s
-    ]);
+    const headerVars = new Uint8Array([0x04, 0x02, 0x00, 0x1e]); // MQTT 3.1.1, clean session, 30s keepalive
     const cid = encodeUtf8Field(clientId);
     const body = concatBuffers([protoName, headerVars, cid]);
     const fixed = new Uint8Array([0x10].concat(encodeVarLen(body.length)));
@@ -104,22 +108,14 @@
     return concatBuffers([fixed, body]);
   }
 
-  // Stato interno rete
-  const myPeerId = randomId("pilot");
-  let ws = null;
-  let brokerIdx = 0;
-  let mqttReady = false;
-  let rxBuffer = new Uint8Array(0);
-  let nextPacketId = 1;
-  let pingInterval = null;
-  let connectTimeout = null;
-  let reconnectTimeout = null;
-
+  // Stato globale rete
+  const myPeerId = randomId("p");
   const subscribedTopics = Object.create(null);
   const topicHandlers = Object.create(null);
   const seenMsgIds = new Set();
   const seenQueue = [];
   let statusCallback = null;
+  let lastNotifiedState = "";
 
   // Trasporto istantaneo locale tra schede dello stesso browser
   let bc = null;
@@ -141,17 +137,11 @@
     if (seenMsgIds.has(id)) return true;
     seenMsgIds.add(id);
     seenQueue.push(id);
-    if (seenQueue.length > 600) {
+    if (seenQueue.length > 800) {
       const old = seenQueue.shift();
       seenMsgIds.delete(old);
     }
     return false;
-  }
-
-  function notifyStatus(state, label) {
-    if (statusCallback) {
-      statusCallback(state, label);
-    }
   }
 
   function dispatchEnvelope(topic, envelope) {
@@ -171,9 +161,49 @@
     }
   }
 
-  function parseIncomingFrames() {
-    while (rxBuffer.length >= 2) {
-      const byte1 = rxBuffer[0];
+  // ==================== CONNESSIONI BROKER PARALLELE ====================
+  const links = BROKERS.map(function (b) {
+    return {
+      cfg: b,
+      ws: null,
+      ready: false,
+      rxBuffer: new Uint8Array(0),
+      packetId: 1,
+      pingTimer: null,
+      connectTimer: null,
+      reconnectTimer: null,
+      retryDelay: 1800
+    };
+  });
+
+  function updateGlobalStatus() {
+    const onlineCount = links.filter(function (l) { return l.ready; }).length;
+    let state = "connecting";
+    let label = "Connessione...";
+    if (onlineCount > 0) {
+      state = "online";
+      label = "Online";
+    } else if (bc) {
+      state = "local";
+      label = "Locale";
+    }
+    if (state !== lastNotifiedState) {
+      lastNotifiedState = state;
+      if (statusCallback) statusCallback(state, label);
+    }
+  }
+
+  function sendRawLink(link, bytes) {
+    if (link.ws && link.ws.readyState === WebSocket.OPEN) {
+      try {
+        link.ws.send(bytes);
+      } catch (e) {}
+    }
+  }
+
+  function parseFramesForLink(link) {
+    while (link.rxBuffer.length >= 2) {
+      const byte1 = link.rxBuffer[0];
       const msgType = byte1 >> 4;
 
       let multiplier = 1;
@@ -183,34 +213,34 @@
       let incomplete = false;
 
       do {
-        if (idx >= rxBuffer.length) {
+        if (idx >= link.rxBuffer.length) {
           incomplete = true;
           break;
         }
-        encodedByte = rxBuffer[idx++];
+        encodedByte = link.rxBuffer[idx++];
         remLen += (encodedByte & 127) * multiplier;
         multiplier *= 128;
       } while ((encodedByte & 128) !== 0 && idx < 5);
 
       if (incomplete) return;
       const totalFrameLen = idx + remLen;
-      if (rxBuffer.length < totalFrameLen) return;
+      if (link.rxBuffer.length < totalFrameLen) return;
 
-      const frameBody = rxBuffer.slice(idx, totalFrameLen);
-      rxBuffer = rxBuffer.slice(totalFrameLen);
+      const frameBody = link.rxBuffer.slice(idx, totalFrameLen);
+      link.rxBuffer = link.rxBuffer.slice(totalFrameLen);
 
       if (msgType === 2) {
         // CONNACK
         if (frameBody.length >= 2 && frameBody[1] === 0) {
-          mqttReady = true;
-          if (connectTimeout) {
-            clearTimeout(connectTimeout);
-            connectTimeout = null;
+          link.ready = true;
+          link.retryDelay = 1800;
+          if (link.connectTimer) {
+            clearTimeout(link.connectTimer);
+            link.connectTimer = null;
           }
-          notifyStatus("online", "ONLINE · " + BROKERS[brokerIdx].name.toUpperCase());
-          // Ri-sottoscrivi tutti i topic attivi
+          updateGlobalStatus();
           Object.keys(subscribedTopics).forEach(function (t) {
-            sendRaw(buildSubscribePacket(nextPacketId++, t));
+            sendRawLink(link, buildSubscribePacket(link.packetId++, t));
           });
         }
       } else if (msgType === 3) {
@@ -226,94 +256,79 @@
         try {
           const envelope = JSON.parse(jsonText);
           dispatchEnvelope(topic, envelope);
-        } catch (e) {
-          // ignora pacchetti malformati
-        }
+        } catch (e) {}
       }
     }
   }
 
-  function sendRaw(bytes) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      try {
-        ws.send(bytes);
-      } catch (e) {}
+  function cleanupLink(link) {
+    link.ready = false;
+    link.rxBuffer = new Uint8Array(0);
+    if (link.pingTimer) { clearInterval(link.pingTimer); link.pingTimer = null; }
+    if (link.connectTimer) { clearTimeout(link.connectTimer); link.connectTimer = null; }
+    if (link.ws) {
+      link.ws.onopen = null;
+      link.ws.onmessage = null;
+      link.ws.onerror = null;
+      link.ws.onclose = null;
+      try { link.ws.close(); } catch (e) {}
+      link.ws = null;
     }
   }
 
-  function cleanupSocket() {
-    mqttReady = false;
-    rxBuffer = new Uint8Array(0);
-    if (pingInterval) {
-      clearInterval(pingInterval);
-      pingInterval = null;
-    }
-    if (connectTimeout) {
-      clearTimeout(connectTimeout);
-      connectTimeout = null;
-    }
-    if (ws) {
-      ws.onopen = null;
-      ws.onmessage = null;
-      ws.onerror = null;
-      ws.onclose = null;
-      try { ws.close(); } catch (e) {}
-      ws = null;
-    }
+  function scheduleLinkReconnect(link) {
+    cleanupLink(link);
+    updateGlobalStatus();
+    if (link.reconnectTimer) return;
+    const wait = link.retryDelay;
+    link.retryDelay = Math.min(9000, Math.round(link.retryDelay * 1.5));
+    link.reconnectTimer = setTimeout(function () {
+      link.reconnectTimer = null;
+      connectLink(link);
+    }, wait);
   }
 
-  function scheduleFailover() {
-    cleanupSocket();
-    notifyStatus("local", bc ? "RETE LOCALE · RICONNESSIONE CLOUD..." : "RICONNESSIONE...");
-    if (reconnectTimeout) clearTimeout(reconnectTimeout);
-    reconnectTimeout = setTimeout(function () {
-      brokerIdx = (brokerIdx + 1) % BROKERS.length;
-      connectCloud();
-    }, 1400);
-  }
-
-  function connectCloud() {
-    cleanupSocket();
-    const broker = BROKERS[brokerIdx];
-    notifyStatus("connecting", "CONNESSIONE " + broker.name.toUpperCase() + "...");
-
+  function connectLink(link) {
+    cleanupLink(link);
     try {
-      ws = new WebSocket(broker.url, "mqtt");
-      ws.binaryType = "arraybuffer";
+      link.ws = new WebSocket(link.cfg.url, "mqtt");
+      link.ws.binaryType = "arraybuffer";
     } catch (e) {
-      scheduleFailover();
+      scheduleLinkReconnect(link);
       return;
     }
 
-    connectTimeout = setTimeout(function () {
-      if (!mqttReady) {
-        scheduleFailover();
+    link.connectTimer = setTimeout(function () {
+      if (!link.ready) {
+        scheduleLinkReconnect(link);
       }
-    }, 4200);
+    }, 5500);
 
-    ws.onopen = function () {
-      sendRaw(buildConnectPacket("astro_" + myPeerId));
-      pingInterval = setInterval(function () {
-        if (mqttReady) {
-          sendRaw(new Uint8Array([0xc0, 0x00])); // PINGREQ
+    link.ws.onopen = function () {
+      // ClientID breve alfanumerico (<= 18 caratteri, conforme al 100% a MQTT 3.1.1)
+      const cid = "as" + link.cfg.id.slice(0, 2) + randomAlnum(10);
+      sendRawLink(link, buildConnectPacket(cid));
+      link.pingTimer = setInterval(function () {
+        if (link.ready) {
+          sendRawLink(link, new Uint8Array([0xc0, 0x00])); // PINGREQ
         }
       }, 18000);
     };
 
-    ws.onmessage = function (ev) {
+    link.ws.onmessage = function (ev) {
       if (ev.data instanceof ArrayBuffer) {
         const chunk = new Uint8Array(ev.data);
-        rxBuffer = concatBuffers([rxBuffer, chunk]);
-        parseIncomingFrames();
+        link.rxBuffer = concatBuffers([link.rxBuffer, chunk]);
+        parseFramesForLink(link);
       }
     };
 
-    ws.onerror = function () {
-      if (!mqttReady) scheduleFailover();
+    link.ws.onerror = function () {
+      if (!link.ready) scheduleLinkReconnect(link);
     };
 
-    ws.onclose = function () {
-      scheduleFailover();
+    link.ws.onclose = function () {
+      scheduleLinkReconnect(link);
     };
   }
 
@@ -328,11 +343,12 @@
 
     init: function (onStatusChange) {
       statusCallback = onStatusChange;
-      connectCloud();
+      if (statusCallback) statusCallback("connecting", "Connessione...");
+      links.forEach(connectLink);
     },
 
     isCloudOnline: function () {
-      return mqttReady;
+      return links.some(function (l) { return l.ready; });
     },
 
     subscribe: function (topic, handler) {
@@ -343,9 +359,11 @@
       if (topicHandlers[topic].indexOf(handler) === -1) {
         topicHandlers[topic].push(handler);
       }
-      if (mqttReady) {
-        sendRaw(buildSubscribePacket(nextPacketId++, topic));
-      }
+      links.forEach(function (l) {
+        if (l.ready) {
+          sendRawLink(l, buildSubscribePacket(l.packetId++, topic));
+        }
+      });
     },
 
     unsubscribe: function (topic, handler) {
@@ -358,9 +376,11 @@
       if (topicHandlers[topic].length === 0) {
         delete subscribedTopics[topic];
         delete topicHandlers[topic];
-        if (mqttReady) {
-          sendRaw(buildUnsubscribePacket(nextPacketId++, topic));
-        }
+        links.forEach(function (l) {
+          if (l.ready) {
+            sendRawLink(l, buildUnsubscribePacket(l.packetId++, topic));
+          }
+        });
       }
     },
 
@@ -378,17 +398,19 @@
         dispatchEnvelope(topic, envelope);
       }
 
-      // 1. Invia su BroadcastChannel locale (0ms tra schede locali)
       if (bc) {
         try {
           bc.postMessage({ topic: topic, envelope: envelope });
         } catch (e) {}
       }
 
-      // 2. Invia sul relay Cloud WebSocket MQTT (globale tra dispositivi diversi)
-      if (mqttReady) {
-        sendRaw(buildPublishPacket(topic, JSON.stringify(envelope)));
-      }
+      const jsonStr = JSON.stringify(envelope);
+      const pkt = buildPublishPacket(topic, jsonStr);
+      links.forEach(function (l) {
+        if (l.ready) {
+          sendRawLink(l, pkt);
+        }
+      });
     }
   };
 

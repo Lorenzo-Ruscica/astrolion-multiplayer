@@ -679,7 +679,7 @@
     updateSegmentedControl("set-visibility", String(room.settings.visibility), isHost && room.mode === "custom");
     updateSegmentedControl("set-maxplayers", String(room.settings.maxPlayers), isHost && room.mode !== "ranked");
     updateSegmentedControl("set-lives", String(room.settings.lives), isHost && room.mode !== "ranked");
-    updateSegmentedControl("set-fuse", String(room.settings.fuse), isHost && room.mode !== "ranked" && room.mode !== "accel");
+    updateSegmentedControl("set-fuse", String(room.settings.fuse), isHost && room.mode !== "ranked");
     updateSegmentedControl("set-qdiff", String(room.settings.qDiff || "all"), isHost);
     updateSegmentedControl("set-botskill", String(room.settings.botSkill), isHost);
 
@@ -1777,12 +1777,6 @@
       window.AstroAudio.unlock();
       window.AstroAudio.playClick();
       startQuickPlay();
-    });
-
-    $("btn-mode-accel").addEventListener("click", function () {
-      window.AstroAudio.unlock();
-      window.AstroAudio.playClick();
-      startAccelPlay();
     });
 
     $("btn-mode-ranked").addEventListener("click", function () {
