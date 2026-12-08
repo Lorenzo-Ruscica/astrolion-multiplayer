@@ -129,16 +129,17 @@
       timers.push(t);
     }
 
+    const speedMult = Math.max(1.0, Number(params.speedMult) || 1.0);
+    const paceDiv = 1 + (speedMult - 1) * 0.48;
     const usedCount = Object.keys(params.usedCanonicalMap || {}).length;
-    const extraPressureDelay = Math.min(2200, usedCount * 95);
-    const stumbled = Math.random() < profile.stumbleChance + Math.min(0.25, usedCount * 0.012);
+    const extraPressureDelay = Math.min(2200, usedCount * 95) / paceDiv;
+    const stumbled = Math.random() < profile.stumbleChance + Math.min(0.25, usedCount * 0.012) + Math.max(0, speedMult - 1.5) * 0.08;
 
     const chosenWord = pickBotAnswer(params.categoryId, params.usedCanonicalMap, skillKey);
     const thinkMs =
-      profile.thinkMinMs +
-      Math.random() * (profile.thinkMaxMs - profile.thinkMinMs) +
+      (profile.thinkMinMs + Math.random() * (profile.thinkMaxMs - profile.thinkMinMs)) / paceDiv +
       extraPressureDelay +
-      (stumbled ? 2900 : 0);
+      (stumbled ? 2600 : 0);
 
     if (!chosenWord) {
       // Il bot non conosce altre risposte: balbetta sulla tastiera nel panico
@@ -161,7 +162,7 @@
         if (params.onTyping) params.onTyping(slice);
 
         if (cursor < chosenWord.length) {
-          const jitter = profile.charIntervalMs * (0.65 + Math.random() * 0.75);
+          const jitter = (profile.charIntervalMs / paceDiv) * (0.65 + Math.random() * 0.75);
           later(stepChar, jitter);
         } else {
           later(function () {

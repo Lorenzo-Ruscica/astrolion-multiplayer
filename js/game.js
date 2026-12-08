@@ -1,44 +1,56 @@
 /* ==========================================================================
-   ASTROLION — Controller Completo Gameplay "SUPERNOVA PARTY" (Solo Multiplayer)
-   Gestisce: Hub, Partita Rapida, Classificata 1v1 Elo, Stanze 4 Lettere,
-   Miccia Nascosta + Regola degli 8 Secondi, Rarità Cosmica, Hangar e Podio.
+   ASTROLION — Controller Gameplay Multiplayer (Testi Essenziali & Leggibili)
    ========================================================================== */
 (function () {
   "use strict";
 
-  const PROFILE_KEY = "astrolion_profile_it_v1";
+  const PROFILE_KEY = "astrolion_profile_it_v2";
 
   const FUSE_PRESETS = {
-    fast: { minMs: 8000, maxMs: 18000, label: "Rapida (8-18s)" },
-    classic: { minMs: 10000, maxMs: 30000, label: "Classica (10-30s)" },
-    long: { minMs: 15000, maxMs: 38000, label: "Tattica (15-38s)" }
+    fast: { minMs: 8000, maxMs: 18000 },
+    classic: { minMs: 10000, maxMs: 30000 },
+    long: { minMs: 15000, maxMs: 38000 },
+    escalating: { minMs: 14000, maxMs: 25000 }
   };
 
-  // ==================== STATO PROFILO PERSISTENTE ====================
+  function computeEscalationSpeed(fuseType, sequenceNum, passesInSeq) {
+    if (fuseType !== "escalating") return 1.0;
+    const raw = 1.0 + Math.max(0, sequenceNum - 1) * 0.25 + Math.max(0, passesInSeq) * 0.14;
+    return Math.min(3.4, Number(raw.toFixed(2)));
+  }
+
   function loadProfile() {
     const fallback = {
-      nickname: "PILOTA_" + Math.floor(100 + Math.random() * 899),
+      nickname: "Pilota" + Math.floor(10 + Math.random() * 89),
       avatar: "astro_krill",
       unlockedAvatars: ["astro_krill", "cosmonauta", "alieno_zorg"],
       shards: 90,
       elo: 1000,
+      preferredDiff: "all",
       matchesPlayed: 0,
       wins: 0,
       winStreak: 0,
       bestStreak: 0,
       totalAnswers: 0,
-      totalLightYears: 0,
+      totalPoints: 0,
       quasarHits: 0,
       rarestEver: null,
-      settings: { sfx: true, music: true, crt: true, shake: true }
+      settings: { sfx: true, music: true, crt: false, shake: true }
     };
     try {
-      const raw = localStorage.getItem(PROFILE_KEY);
+      const raw = localStorage.getItem(PROFILE_KEY) || localStorage.getItem("astrolion_profile_it_v1");
       if (!raw) return fallback;
       const parsed = JSON.parse(raw);
-      return Object.assign({}, fallback, parsed, {
+      const merged = Object.assign({}, fallback, parsed, {
         settings: Object.assign({}, fallback.settings, parsed.settings || {})
       });
+      if (parsed && !localStorage.getItem(PROFILE_KEY)) {
+        merged.settings.crt = false; // disattiva righe CRT di default per massima leggibilità
+      }
+      if (parsed && parsed.totalLightYears && !parsed.totalPoints) {
+        merged.totalPoints = parsed.totalLightYears;
+      }
+      return merged;
     } catch (e) {
       return fallback;
     }
@@ -51,18 +63,17 @@
   }
 
   function getRankTitle(elo) {
-    if (elo >= 1600) return "AMMIRAGLIO QUASAR";
-    if (elo >= 1400) return "COMANDANTE NOVA";
-    if (elo >= 1250) return "ESPLORATORE NEBULARE";
-    if (elo >= 1100) return "PILOTA STELLARE";
-    if (elo >= 950) return "CADETTO ORBITALE";
-    return "RECLUTA SPAZIALE";
+    if (elo >= 1600) return "Ammiraglio Quasar";
+    if (elo >= 1400) return "Comandante Nova";
+    if (elo >= 1250) return "Esploratore";
+    if (elo >= 1100) return "Pilota Stellare";
+    if (elo >= 950) return "Cadetto";
+    return "Recluta";
   }
 
   const profile = loadProfile();
 
-  // ==================== STATO STANZA & PARTITA ====================
-  const publicRoomsMap = Object.create(null); // code -> roomInfo
+  const publicRoomsMap = Object.create(null);
   let room = null;
   let roomHandlerRef = null;
   let joinTimeoutTimer = null;
@@ -73,11 +84,10 @@
   let cancelActiveBotFn = null;
   let lastBeepAt = 0;
 
-  // Stato Effetti Grafici Arena Canvas
   const arenaFx = {
     particles: [],
-    floatingEmotes: [], // { playerId, emote, life }
-    passBolt: null,     // { fromIdx, toIdx, progress }
+    floatingEmotes: [],
+    passBolt: null,
     explodingUntil: 0,
     lastResultSummary: null
   };
@@ -94,7 +104,7 @@
     clearTimeout(showToast._t);
     showToast._t = setTimeout(function () {
       el.classList.add("hidden");
-    }, 2600);
+    }, 2400);
   }
 
   function switchScreen(screenId) {
@@ -104,14 +114,15 @@
     }
   }
 
-  // ==================== AGGIORNAMENTO PROFILO & TOPBAR ====================
+  // ==================== PROFILO & TOPBAR ====================
   function refreshProfileUI() {
     $("top-shards").textContent = profile.shards;
     $("top-elo").textContent = profile.elo;
     $("input-nickname").value = profile.nickname;
     $("home-rank-badge").textContent = getRankTitle(profile.elo);
     $("home-stats-mini").textContent =
-      profile.wins + " Vittorie · Serie " + profile.winStreak + "🔥";
+      profile.wins + (profile.wins === 1 ? " vittoria" : " vittorie") +
+      (profile.winStreak > 0 ? " · Serie " + profile.winStreak + "🔥" : "");
 
     window.AstroSprites.renderAvatarToCanvas($("home-avatar-canvas"), profile.avatar);
     window.AstroSprites.renderAvatarToCanvas($("brand-icon-canvas"), "re_quasar");
@@ -125,9 +136,10 @@
 
     window.AstroAudio.setSfx(profile.settings.sfx);
     window.AstroAudio.setMusic(profile.settings.music);
+    updateSegmentedControl("home-qdiff", String(profile.preferredDiff || "all"), true);
   }
 
-  // ==================== DIRECTORY RADAR STANZE PUBBLICHE ====================
+  // ==================== LISTA STANZE PUBBLICHE ====================
   function initDirectoryRadar() {
     window.AstroNet.subscribe(window.AstroNet.DIRECTORY_TOPIC, function (msg) {
       if (!msg || !msg.code) return;
@@ -171,12 +183,10 @@
       return !r.inProgress && r.count < r.max;
     });
 
-    countEl.textContent = activeRooms.length + (activeRooms.length === 1 ? " ATTIVA" : " ATTIVE");
+    countEl.textContent = String(activeRooms.length);
 
     if (activeRooms.length === 0) {
-      listEl.innerHTML =
-        '<div class="empty-rooms">Nessuna orbita pubblica in attesa in questo istante.<br/>' +
-        '<span>Premi Partita Rapida o apri una Stanza Pubblica!</span></div>';
+      listEl.innerHTML = '<div class="empty-rooms">Nessuna stanza pubblica aperta</div>';
       return;
     }
 
@@ -184,15 +194,15 @@
     activeRooms.forEach(function (r) {
       const row = document.createElement("div");
       row.className = "public-room-item";
-      const modeTag = r.mode === "ranked" ? "⚔️ 1v1 ELO" : (r.mode === "quick" ? "🚀 RAPIDA" : "🌐 CUSTOM");
+      const modeTag = r.mode === "ranked" ? "1v1 Elo" : (r.mode === "accel" ? "⚡ Accelerazione" : (r.mode === "quick" ? "Rapida" : "Pubblica"));
       row.innerHTML =
         '<div class="public-room-meta">' +
-          '<strong>[' + r.code + '] ' + escapeHtml(r.hostName) + '</strong>' +
-          '<small>' + modeTag + ' · ' + r.count + '/' + r.max + ' piloti</small>' +
+          '<strong>' + escapeHtml(r.hostName) + ' (' + r.code + ')</strong>' +
+          '<small>' + modeTag + ' · ' + r.count + '/' + r.max + ' giocatori</small>' +
         '</div>';
       const btn = document.createElement("button");
       btn.className = "pixel-btn btn-cyan btn-mini";
-      btn.textContent = "ENTRA";
+      btn.textContent = "Entra";
       btn.addEventListener("click", function () {
         window.AstroAudio.playClick();
         joinRoomByCode(r.code);
@@ -204,7 +214,7 @@
 
   function announceRoomOnDirectory(closed) {
     if (!room || !room.isHost) return;
-    const shouldBroadcast = room.settings.visibility === "public" || room.mode === "quick" || room.mode === "ranked";
+    const shouldBroadcast = room.settings.visibility === "public" || room.mode === "quick" || room.mode === "accel" || room.mode === "ranked";
     if (!shouldBroadcast && !closed) return;
 
     window.AstroNet.publish(window.AstroNet.DIRECTORY_TOPIC, {
@@ -242,30 +252,12 @@
   }
 
   function teardownCurrentRoom() {
-    if (cancelActiveBotFn) {
-      cancelActiveBotFn();
-      cancelActiveBotFn = null;
-    }
-    if (hostTickInterval) {
-      clearInterval(hostTickInterval);
-      hostTickInterval = null;
-    }
-    if (directoryAnnounceInterval) {
-      clearInterval(directoryAnnounceInterval);
-      directoryAnnounceInterval = null;
-    }
-    if (matchmakingTimer) {
-      clearInterval(matchmakingTimer);
-      matchmakingTimer = null;
-    }
-    if (joinTimeoutTimer) {
-      clearTimeout(joinTimeoutTimer);
-      joinTimeoutTimer = null;
-    }
-    if (joinRetryTimer) {
-      clearInterval(joinRetryTimer);
-      joinRetryTimer = null;
-    }
+    if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+    if (hostTickInterval) { clearInterval(hostTickInterval); hostTickInterval = null; }
+    if (directoryAnnounceInterval) { clearInterval(directoryAnnounceInterval); directoryAnnounceInterval = null; }
+    if (matchmakingTimer) { clearInterval(matchmakingTimer); matchmakingTimer = null; }
+    if (joinTimeoutTimer) { clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null; }
+    if (joinRetryTimer) { clearInterval(joinRetryTimer); joinRetryTimer = null; }
 
     if (room) {
       if (room.isHost) {
@@ -290,10 +282,11 @@
 
     const defaults = {
       visibility: mode === "custom" ? "private" : "public",
-      maxPlayers: mode === "ranked" ? 2 : (mode === "quick" ? 6 : 8),
+      maxPlayers: mode === "ranked" ? 2 : ((mode === "quick" || mode === "accel") ? 6 : 8),
       lives: 2,
-      fuse: "classic",
-      minBuffer: 8,
+      fuse: mode === "accel" ? "escalating" : "classic",
+      minBuffer: 8, // Regola degli 8 secondi sempre attiva automaticamente
+      qDiff: profile.preferredDiff || "all",
       pack: "all",
       botSkill: mode === "ranked" ? (profile.elo >= 1200 ? "hard" : "normal") : "normal",
       liveTyping: true
@@ -301,10 +294,10 @@
 
     room = {
       code: code,
-      mode: mode, // "custom" | "quick" | "ranked"
+      mode: mode,
       isHost: true,
       hostId: window.AstroNet.peerId,
-      state: "LOBBY", // "LOBBY" | "PLAYING" | "RESULTS"
+      state: "LOBBY",
       settings: Object.assign(defaults, presetOverrides || {}),
       players: [me],
       chat: [],
@@ -323,9 +316,9 @@
     announceRoomOnDirectory(false);
 
     enterLobbyScreen();
-    addChatLine("SISTEMA", "Orbita [" + code + "] inizializzata. Condividi il codice a 4 lettere o attendi piloti!");
+    addChatLine("Sistema", "Stanza " + code + " pronta.");
 
-    if (mode === "quick" || mode === "ranked") {
+    if (mode === "quick" || mode === "accel" || mode === "ranked") {
       startMatchmakingCountdown();
     }
   }
@@ -337,15 +330,10 @@
 
     function updateText() {
       if (!room) return;
-      if (room.mode === "ranked") {
-        $("mm-status-title").textContent = "RICERCA SFIDANTE CLASSIFICATO 1v1 (ELO ~" + profile.elo + ")...";
-      } else {
-        $("mm-status-title").textContent = "RICERCA PILOTI IN ORBITA PUBBLICA...";
-      }
-      $("mm-status-sub").textContent =
-        leftSec > 0
-          ? "Connessione piloti online (" + leftSec + "s) — riempimento automatico slot liberi"
-          : "Squadra completata! Innesco Supernova...";
+      $("mm-status-title").textContent = room.mode === "ranked"
+        ? "Ricerca avversario 1v1..."
+        : "Ricerca giocatori...";
+      $("mm-status-sub").textContent = leftSec > 0 ? "Avvio tra " + leftSec + "s" : "Avvio partita...";
     }
 
     updateText();
@@ -355,7 +343,6 @@
         matchmakingTimer = null;
         return;
       }
-      // Se in 1v1 Ranked è già entrato un giocatore umano reale, partiamo subito!
       if (room.mode === "ranked" && room.players.length >= 2) {
         clearInterval(matchmakingTimer);
         matchmakingTimer = null;
@@ -380,22 +367,31 @@
       const skill = room.mode === "ranked"
         ? (profile.elo >= 1220 ? "hard" : (profile.elo < 940 ? "easy" : "normal"))
         : room.settings.botSkill;
-      const bot = window.AstroBots.createBotPlayer(existingNames, skill);
-      room.players.push(bot);
+      room.players.push(window.AstroBots.createBotPlayer(existingNames, skill));
     }
     syncLobbyToClients();
     hostStartMatch();
   }
 
   function startQuickPlay() {
-    // Cerca prima una stanza pubblica umana aperta sul radar
     const openRoom = Object.values(publicRoomsMap).find(function (r) {
-      return !r.inProgress && r.mode !== "ranked" && r.count < r.max && r.hostId !== window.AstroNet.peerId;
+      return !r.inProgress && r.mode === "quick" && r.count < r.max && r.hostId !== window.AstroNet.peerId;
     });
     if (openRoom) {
       joinRoomByCode(openRoom.code);
     } else {
       createHostedRoom("quick");
+    }
+  }
+
+  function startAccelPlay() {
+    const openRoom = Object.values(publicRoomsMap).find(function (r) {
+      return !r.inProgress && r.mode === "accel" && r.count < r.max && r.hostId !== window.AstroNet.peerId;
+    });
+    if (openRoom) {
+      joinRoomByCode(openRoom.code);
+    } else {
+      createHostedRoom("accel", { fuse: "escalating" });
     }
   }
 
@@ -414,13 +410,13 @@
     const code = String(rawCode || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
     const fb = $("join-feedback");
     if (code.length !== 4) {
-      if (fb) fb.textContent = "Inserisci un codice stanza valido di 4 lettere (es. NOVA).";
+      if (fb) fb.textContent = "Inserisci un codice di 4 lettere.";
       window.AstroAudio.playReject();
       return;
     }
 
     teardownCurrentRoom();
-    if (fb) fb.textContent = "Aggancio orbita [" + code + "] in corso...";
+    if (fb) fb.textContent = "Connessione a " + code + "...";
 
     const me = makeLocalPlayerObj();
     room = {
@@ -435,6 +431,7 @@
         lives: 2,
         fuse: "classic",
         minBuffer: 8,
+        qDiff: "all",
         pack: "all",
         botSkill: "normal",
         liveTyping: true
@@ -458,7 +455,7 @@
     joinTimeoutTimer = setTimeout(function () {
       if (room && room.state === "JOINING") {
         teardownCurrentRoom();
-        if (fb) fb.textContent = "❌ Nessuna stanza attiva trovata col codice " + code + ".";
+        if (fb) fb.textContent = "Stanza " + code + " non trovata.";
         window.AstroAudio.playReject();
         switchScreen("screen-home");
       }
@@ -475,25 +472,23 @@
     window.AstroNet.publish(window.AstroNet.roomTopic(room.code), payload, false);
   }
 
-  // ==================== PROTOCOLLO MESSAGGI DI STANZA ====================
+  // ==================== MESSAGGI DI STANZA ====================
   function handleRoomPacket(pkt, senderId) {
     if (!room || !pkt || !pkt.type) return;
 
     if (room.isHost) {
-      // L'Host gestisce richieste d'ingresso, risposte, digitazione live e chat
       if (pkt.type === "JOIN_REQ" && pkt.player) {
         if (room.state !== "LOBBY") {
           broadcastRoomPacket({
             type: "JOIN_DENIED",
             targetId: pkt.player.id,
-            reason: "Partita già in corso in questa orbita!"
+            reason: "Partita già iniziata."
           });
           return;
         }
         const exists = room.players.find(function (p) { return p.id === pkt.player.id; });
         if (!exists) {
           if (room.players.length >= room.settings.maxPlayers) {
-            // Se c'è un bot, sostituiscilo con il giocatore umano!
             const botIdx = room.players.findIndex(function (p) { return p.isBot; });
             if (botIdx !== -1) {
               room.players.splice(botIdx, 1);
@@ -501,20 +496,20 @@
               broadcastRoomPacket({
                 type: "JOIN_DENIED",
                 targetId: pkt.player.id,
-                reason: "La stanza è piena!"
+                reason: "Stanza piena."
               });
               return;
             }
           }
           room.players.push({
             id: pkt.player.id,
-            name: String(pkt.player.name || "PILOTA").slice(0, 14),
+            name: String(pkt.player.name || "Pilota").slice(0, 14),
             avatar: pkt.player.avatar || "astro_krill",
             elo: pkt.player.elo || 1000,
             isBot: false,
             isHost: false
           });
-          addChatLine("SISTEMA", pkt.player.name + " è entrato nell'orbita!");
+          addChatLine("Sistema", pkt.player.name + " è entrato.");
           window.AstroAudio.playClick();
         }
         syncLobbyToClients();
@@ -524,7 +519,7 @@
         if (idx !== -1) {
           const leftName = room.players[idx].name;
           room.players.splice(idx, 1);
-          addChatLine("SISTEMA", leftName + " ha lasciato l'orbita.");
+          addChatLine("Sistema", leftName + " è uscito.");
           if (room.state === "LOBBY") {
             syncLobbyToClients();
           } else if (room.state === "PLAYING") {
@@ -553,11 +548,10 @@
       return;
     }
 
-    // ==================== LATO CLIENT ====================
+    // LATO CLIENT
     if (pkt.type === "JOIN_DENIED" && pkt.targetId === window.AstroNet.peerId) {
-      const reason = pkt.reason || "Impossibile entrare nella stanza.";
       teardownCurrentRoom();
-      $("join-feedback").textContent = "❌ " + reason;
+      $("join-feedback").textContent = pkt.reason || "Accesso negato.";
       switchScreen("screen-home");
       return;
     }
@@ -576,12 +570,12 @@
 
       if (wasJoining) {
         enterLobbyScreen();
-        addChatLine("SISTEMA", "Connesso all'orbita [" + room.code + "]!");
+        addChatLine("Sistema", "Connesso alla stanza " + room.code + ".");
       } else {
         renderLobbyUI();
       }
     } else if (pkt.type === "HOST_CLOSED") {
-      showToast("Il Comandante ha chiuso la stanza.");
+      showToast("Stanza chiusa dall'host.");
       teardownCurrentRoom();
       switchScreen("screen-home");
     } else if (pkt.type === "CHAT_MSG") {
@@ -595,6 +589,7 @@
     } else if (pkt.type === "MATCH_TICK" && room.match) {
       room.match.heat = pkt.heat;
       room.match.holderId = pkt.holderId;
+      if (pkt.speedMult) room.match.speedMult = pkt.speedMult;
     } else if (pkt.type === "TYPING_SYNC" && room.match) {
       room.match.liveTypingText = pkt.text || "";
       updateHolderStripUI();
@@ -623,7 +618,7 @@
     });
   }
 
-  // ==================== INTERFACCIA LOBBY ====================
+  // ==================== LOBBY UI ====================
   function enterLobbyScreen() {
     $("lobby-chat-feed").innerHTML = "";
     if (!room.isHost || room.mode === "custom") {
@@ -637,15 +632,15 @@
     if (!room) return;
 
     const modeLabels = {
-      quick: "🚀 PARTITA RAPIDA PUBBLICA",
-      ranked: "⚔️ DUELLO CLASSIFICATO 1v1 (ELO)",
-      custom: room.settings.visibility === "public" ? "🌐 STANZA PUBBLICA" : "🔒 STANZA PRIVATA"
+      quick: "Partita Rapida",
+      accel: "⚡ Accelerazione",
+      ranked: "Classificata 1v1",
+      custom: room.settings.visibility === "public" ? "Stanza Pubblica" : "Stanza Privata"
     };
-    $("lobby-mode-title").textContent = modeLabels[room.mode] || "STANZA ORBITALE";
+    $("lobby-mode-title").textContent = modeLabels[room.mode] || "Stanza";
     $("lobby-code-display").textContent = room.code;
     $("lobby-player-count").textContent = room.players.length + "/" + room.settings.maxPlayers;
 
-    // Griglia Slot Giocatori
     const grid = $("lobby-slots-grid");
     grid.innerHTML = "";
     const totalSlots = room.settings.maxPlayers;
@@ -663,21 +658,18 @@
 
         const info = document.createElement("div");
         info.className = "slot-info";
-        const tag = p.isHost ? "👑 HOST" : (p.isBot ? "🤖 BOT" : "👨‍🚀 PILOTA");
+        const tag = p.isHost ? "Host" : (p.isBot ? "Bot" : "Giocatore");
         info.innerHTML =
           '<span class="slot-name">' + escapeHtml(p.name) + '</span>' +
-          '<span class="slot-sub">' + tag + ' · ' + (p.elo || 1000) + ' ELO</span>';
+          '<span class="slot-sub">' + tag + ' · ' + (p.elo || 1000) + ' Elo</span>';
         card.appendChild(info);
       } else {
         card.className = "lobby-slot-card empty-slot";
-        card.innerHTML =
-          '<div class="slot-info"><span class="slot-name">SLOT LIBERO</span>' +
-          '<span class="slot-sub">In attesa...</span></div>';
+        card.innerHTML = '<div class="slot-info"><span class="slot-name">Libero</span></div>';
       }
       grid.appendChild(card);
     }
 
-    // Controlli Host vs Client
     const isHost = room.isHost;
     $("host-bot-controls").classList.toggle("hidden", !isHost || room.mode === "ranked");
     $("btn-start-match").classList.toggle("hidden", !isHost);
@@ -687,8 +679,8 @@
     updateSegmentedControl("set-visibility", String(room.settings.visibility), isHost && room.mode === "custom");
     updateSegmentedControl("set-maxplayers", String(room.settings.maxPlayers), isHost && room.mode !== "ranked");
     updateSegmentedControl("set-lives", String(room.settings.lives), isHost && room.mode !== "ranked");
-    updateSegmentedControl("set-fuse", String(room.settings.fuse), isHost && room.mode !== "ranked");
-    updateSegmentedControl("set-minbuffer", String(room.settings.minBuffer), isHost && room.mode !== "ranked");
+    updateSegmentedControl("set-fuse", String(room.settings.fuse), isHost && room.mode !== "ranked" && room.mode !== "accel");
+    updateSegmentedControl("set-qdiff", String(room.settings.qDiff || "all"), isHost);
     updateSegmentedControl("set-botskill", String(room.settings.botSkill), isHost);
 
     $("set-pack").value = room.settings.pack;
@@ -711,49 +703,52 @@
     const feed = $("lobby-chat-feed");
     if (!feed) return;
     const line = document.createElement("div");
-    const color = author === "SISTEMA" ? "#ffbe0b" : "#00f0ff";
-    line.innerHTML = '<strong style="color:' + color + '">[' + escapeHtml(author) + ']</strong> ' + escapeHtml(text);
+    const color = author === "Sistema" ? "#ffc425" : "#22e6ff";
+    line.innerHTML = '<strong style="color:' + color + '">' + escapeHtml(author) + ':</strong> ' + escapeHtml(text);
     feed.appendChild(line);
     feed.scrollTop = feed.scrollHeight;
   }
 
-  // ==================== LOGICA CORE SUPERNOVA PARTY (HOST-AUTHORITATIVE) ====================
+  // ==================== GAMEPLAY HOST ====================
   function pickNextCategory() {
-    const pool = window.AstroDB.getCategoriesForPack(room.settings.pack);
+    const pool = window.AstroDB.getCategoriesForPack(room.settings.pack, room.settings.qDiff);
     const unused = pool.filter(function (c) {
       return room.usedCategoryIds.indexOf(c.id) === -1;
     });
     const list = unused.length > 0 ? unused : pool;
     const chosen = list[Math.floor(Math.random() * list.length)];
     room.usedCategoryIds.push(chosen.id);
-    if (room.usedCategoryIds.length > pool.length - 2) {
+    if (room.usedCategoryIds.length > Math.max(1, pool.length - 2)) {
       room.usedCategoryIds = [chosen.id];
     }
     return chosen;
   }
 
-  function rollHiddenFuseMs() {
+  function rollHiddenFuseMs(sequenceNum) {
     const preset = FUSE_PRESETS[room.settings.fuse] || FUSE_PRESETS.classic;
-    return Math.round(preset.minMs + Math.random() * (preset.maxMs - preset.minMs));
+    let raw = preset.minMs + Math.random() * (preset.maxMs - preset.minMs);
+    if (room.settings.fuse === "escalating" && sequenceNum > 1) {
+      const shrink = Math.max(0.58, 1 - (sequenceNum - 1) * 0.08);
+      raw *= shrink;
+    }
+    return Math.round(raw);
   }
 
   function hostStartMatch() {
     if (!room || !room.isHost) return;
     if (room.players.length < 2) {
-      showToast("Servono almeno 2 piloti! Aggiungi un Bot o invita un amico.");
+      showToast("Servono almeno 2 giocatori.");
       return;
     }
-    if (matchmakingTimer) {
-      clearInterval(matchmakingTimer);
-      matchmakingTimer = null;
-    }
+    if (matchmakingTimer) { clearInterval(matchmakingTimer); matchmakingTimer = null; }
 
     room.state = "PLAYING";
     announceRoomOnDirectory(false);
 
     const cat = pickNextCategory();
     const startIdx = Math.floor(Math.random() * room.players.length);
-    const fuseMs = rollHiddenFuseMs();
+    const fuseMs = rollHiddenFuseMs(1);
+    const initSpeed = computeEscalationSpeed(room.settings.fuse, 1, 0);
 
     const matchPlayers = room.players.map(function (p) {
       return {
@@ -767,7 +762,7 @@
         maxHearts: Number(room.settings.lives) || 2,
         alive: true,
         answersCount: 0,
-        lightYears: 0,
+        points: 0,
         shardsEarned: 0,
         eliminatedOrder: 0
       };
@@ -775,7 +770,7 @@
 
     room.match = {
       sequenceNum: 1,
-      phase: "TURN", // "TURN" | "EXPLOSION" | "ENDED"
+      phase: "TURN",
       categoryId: cat.id,
       prompt: cat.prompt,
       players: matchPlayers,
@@ -787,14 +782,15 @@
       feedEntries: [],
       rarestInMatch: null,
       eliminationCounter: 0,
-      // Solo Host conosce i millisecondi reali della miccia nascosta!
+      passesInSeq: 0,
+      speedMult: initSpeed,
+      isEscalating: room.settings.fuse === "escalating",
       _fuseTotalMs: fuseMs,
       _fuseRemainingMs: fuseMs,
       heat: 0.08
     };
 
-    const publicMatchView = buildPublicMatchSnapshot();
-    broadcastRoomPacket({ type: "MATCH_START", match: publicMatchView });
+    broadcastRoomPacket({ type: "MATCH_START", match: buildPublicMatchSnapshot() });
     enterArenaScreen();
     startHostGameLoop();
     scheduleBotIfNeeded();
@@ -815,6 +811,8 @@
       usedWordsList: m.usedWordsList,
       feedEntries: m.feedEntries,
       rarestInMatch: m.rarestInMatch,
+      speedMult: m.speedMult || 1.0,
+      isEscalating: !!m.isEscalating,
       heat: m.heat
     };
   }
@@ -838,8 +836,9 @@
 
       if (m.phase !== "TURN") return;
 
-      m._fuseRemainingMs -= dt;
-      const rawRatio = 1 - Math.max(0, m._fuseRemainingMs) / Math.max(8000, m._fuseTotalMs);
+      const spd = m.speedMult || 1.0;
+      m._fuseRemainingMs -= dt * spd;
+      const rawRatio = 1 - Math.max(0, m._fuseRemainingMs) / Math.max(6000, m._fuseTotalMs);
       m.heat = Math.max(0.08, Math.min(0.98, rawRatio));
 
       netSyncAccum += dt;
@@ -848,7 +847,8 @@
         broadcastRoomPacket({
           type: "MATCH_TICK",
           heat: m.heat,
-          holderId: m.holderId
+          holderId: m.holderId,
+          speedMult: spd
         });
       }
 
@@ -871,8 +871,7 @@
   function hostProcessAnswerSubmission(playerId, rawText) {
     if (!room || !room.isHost || !room.match) return;
     const m = room.match;
-    if (m.phase !== "TURN") return;
-    if (m.holderId !== playerId) return;
+    if (m.phase !== "TURN" || m.holderId !== playerId) return;
 
     const player = m.players[m.holderIndex];
     if (!player || !player.alive) return;
@@ -893,17 +892,13 @@
       return;
     }
 
-    // Risposta Valida e Inedita!
-    if (cancelActiveBotFn) {
-      cancelActiveBotFn();
-      cancelActiveBotFn = null;
-    }
+    if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
 
     m.usedCanonicalMap[result.canonicalKey] = player.name;
     m.usedWordsList.unshift(result.canonical);
 
     player.answersCount++;
-    player.lightYears += result.points;
+    player.points += result.points;
     player.shardsEarned += result.shards;
 
     if (!m.rarestInMatch || result.points > m.rarestInMatch.points) {
@@ -917,12 +912,13 @@
       };
     }
 
-    // REGOLA DI SICUREZZA DEGLI 8 SECONDI (come nel vero Puffer Party di Krillion!)
+    m.passesInSeq = (m.passesInSeq || 0) + 1;
+    m.speedMult = computeEscalationSpeed(room.settings.fuse, m.sequenceNum, m.passesInSeq);
+
+    // Regola degli 8 secondi (in modalità crescente si riduce insieme all'accelerazione)
     const minBufferMs = (Number(room.settings.minBuffer) || 8) * 1000;
-    let bufferTriggered = false;
     if (m._fuseRemainingMs < minBufferMs) {
       m._fuseRemainingMs = minBufferMs;
-      bufferTriggered = true;
     }
 
     const prevIndex = m.holderIndex;
@@ -947,10 +943,10 @@
       fromIndex: prevIndex,
       nextHolderIndex: nextIndex,
       nextHolderId: m.holderId,
-      bufferTriggered: bufferTriggered,
+      speedMult: m.speedMult,
       playerStats: {
         answersCount: player.answersCount,
-        lightYears: player.lightYears
+        points: player.points
       },
       rarestInMatch: m.rarestInMatch
     };
@@ -965,10 +961,7 @@
     const m = room.match;
     if (m.phase !== "TURN") return;
 
-    if (cancelActiveBotFn) {
-      cancelActiveBotFn();
-      cancelActiveBotFn = null;
-    }
+    if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
 
     m.phase = "EXPLOSION";
     const victim = m.players[m.holderIndex];
@@ -993,9 +986,8 @@
     applySupernovaPopEvent(popPayload);
     broadcastRoomPacket(popPayload);
 
-    // Reazione emote casuale da un bot sopravvissuto
     const aliveBots = m.players.filter(function (p) { return p.isBot && p.alive && p.id !== victim.id; });
-    if (aliveBots.length > 0 && Math.random() < 0.65) {
+    if (aliveBots.length > 0 && Math.random() < 0.6) {
       const b = aliveBots[Math.floor(Math.random() * aliveBots.length)];
       const ems = ["😱", "🔥", "💀", "⚡"];
       setTimeout(function () {
@@ -1015,16 +1007,19 @@
       } else {
         hostStartNextSequence();
       }
-    }, 2300);
+    }, 2200);
   }
 
   function hostStartNextSequence() {
     const m = room.match;
     const cat = pickNextCategory();
     const nextIdx = m.players[m.holderIndex].alive ? m.holderIndex : getNextAliveIndex(m.holderIndex);
-    const newFuse = rollHiddenFuseMs();
+    const nextSeqNum = m.sequenceNum + 1;
+    const newFuse = rollHiddenFuseMs(nextSeqNum);
 
-    m.sequenceNum++;
+    m.sequenceNum = nextSeqNum;
+    m.passesInSeq = 0;
+    m.speedMult = computeEscalationSpeed(room.settings.fuse, m.sequenceNum, 0);
     m.phase = "TURN";
     m.categoryId = cat.id;
     m.prompt = cat.prompt;
@@ -1043,7 +1038,8 @@
       categoryId: m.categoryId,
       prompt: m.prompt,
       holderIndex: m.holderIndex,
-      holderId: m.holderId
+      holderId: m.holderId,
+      speedMult: m.speedMult
     };
 
     applyNewSequenceEvent(seqPayload);
@@ -1079,7 +1075,7 @@
     const standings = m.players.slice().sort(function (a, b) {
       if (a.alive !== b.alive) return a.alive ? -1 : 1;
       if (a.eliminatedOrder !== b.eliminatedOrder) return b.eliminatedOrder - a.eliminatedOrder;
-      return b.lightYears - a.lightYears;
+      return b.points - a.points;
     });
 
     const overPayload = {
@@ -1098,10 +1094,7 @@
 
   function scheduleBotIfNeeded() {
     if (!room || !room.isHost || !room.match) return;
-    if (cancelActiveBotFn) {
-      cancelActiveBotFn();
-      cancelActiveBotFn = null;
-    }
+    if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
     const m = room.match;
     if (m.phase !== "TURN") return;
     const holder = m.players[m.holderIndex];
@@ -1111,6 +1104,7 @@
       categoryId: m.categoryId,
       usedCanonicalMap: m.usedCanonicalMap,
       skill: holder.skill || room.settings.botSkill,
+      speedMult: m.speedMult || 1.0,
       onTyping: function (partial) {
         if (!room || !room.match || room.match.holderId !== holder.id) return;
         if (room.settings.liveTyping) {
@@ -1129,7 +1123,7 @@
     });
   }
 
-  // ==================== APPLICAZIONE EVENTI SULLA UI ARENA ====================
+  // ==================== UI ARENA PULITA ====================
   function enterArenaScreen() {
     arenaFx.particles = [];
     arenaFx.passBolt = null;
@@ -1138,6 +1132,7 @@
     $("used-answers-list").innerHTML = "";
     $("arena-answer-feed").innerHTML = "";
     $("input-answer").value = "";
+    $("answer-feedback").textContent = "";
     $("arena-event-banner").classList.add("hidden");
 
     switchScreen("screen-arena");
@@ -1151,10 +1146,8 @@
 
     const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
     $("arena-alive-counter").textContent = aliveCount + " / " + m.players.length;
-    $("arena-round-tag").textContent = "SEQUENZA #" + m.sequenceNum;
     $("arena-prompt-text").textContent = m.prompt;
-    $("arena-used-counter").textContent = m.usedWordsList.length;
-    $("used-sub-count").textContent = m.usedWordsList.length + " bloccate";
+    $("used-sub-count").textContent = String(m.usedWordsList.length);
 
     const me = m.players.find(function (p) { return p.id === window.AstroNet.peerId; });
     const isMyTurn = m.phase === "TURN" && m.holderId === window.AstroNet.peerId;
@@ -1162,18 +1155,15 @@
     consoleEl.classList.toggle("my-turn", isMyTurn);
 
     if (!me || !me.alive) {
-      $("turn-indicator-banner").textContent = "👻 MODALITÀ OLOGRAMMA SPETTATORE — SEGUI IL DUELLO FINALE!";
+      $("input-answer").placeholder = "Sei stato eliminato (spettatore)";
       $("input-answer").disabled = true;
       $("btn-submit-answer").disabled = true;
     } else if (isMyTurn) {
-      $("turn-indicator-banner").textContent = "🚨 HAI LA SUPERNOVA IN MANO! SCRIVI E PREMI INVIO! 🚨";
+      $("input-answer").placeholder = "Tocca a te! Scrivi la risposta e premi Invio...";
       $("input-answer").disabled = false;
       $("btn-submit-answer").disabled = false;
     } else {
-      const holder = m.players.find(function (p) { return p.id === m.holderId; });
-      $("turn-indicator-banner").textContent =
-        "TURNO DI " + (holder ? holder.name.toUpperCase() : "...") + " — PUOI GIÀ PREPARARE LA TUA RISPOSTA!";
-      // Permettiamo di pre-digitare la risposta di riserva nella casella mentre si aspetta!
+      $("input-answer").placeholder = "Scrivi una risposta...";
       $("input-answer").disabled = false;
       $("btn-submit-answer").disabled = true;
     }
@@ -1185,10 +1175,11 @@
     if (!room || !room.match) return;
     const m = room.match;
     const holder = m.players.find(function (p) { return p.id === m.holderId; });
-    $("holder-name-label").textContent = holder
-      ? "🔥 SUPERNOVA A: " + holder.name
-      : "In attesa...";
-    $("holder-typing-preview").textContent = m.liveTypingText
+    const isMyTurn = m.phase === "TURN" && m.holderId === window.AstroNet.peerId;
+    $("holder-name-label").textContent = isMyTurn
+      ? "È IL TUO TURNO!"
+      : (holder ? "Turno di " + holder.name : "");
+    $("holder-typing-preview").textContent = (!isMyTurn && m.liveTypingText)
       ? "« " + m.liveTypingText + "▌ »"
       : "";
   }
@@ -1237,22 +1228,21 @@
     }
     m.holderIndex = ev.nextHolderIndex;
     m.holderId = ev.nextHolderId;
+    if (ev.speedMult) m.speedMult = ev.speedMult;
     m.liveTypingText = "";
     m.rarestInMatch = ev.rarestInMatch;
 
     const p = m.players.find(function (pl) { return pl.id === ev.playerId; });
     if (p && ev.playerStats) {
       p.answersCount = ev.playerStats.answersCount;
-      p.lightYears = ev.playerStats.lightYears;
+      p.points = ev.playerStats.points;
     }
 
-    // Aggiorna chip risposte bloccate
     const chip = document.createElement("span");
     chip.className = "used-chip";
     chip.textContent = ev.canonical;
     $("used-answers-list").prepend(chip);
 
-    // Aggiorna feed telemetria rarità
     const entryEl = document.createElement("div");
     entryEl.className = "feed-entry";
     entryEl.innerHTML =
@@ -1260,46 +1250,38 @@
         '<span class="feed-word">' + escapeHtml(ev.canonical) + '</span>' +
         '<span class="tier-pill ' + ev.cssClass + '">' + ev.tierLabel + ' +' + ev.points + '</span>' +
       '</div>' +
-      '<small style="color:#92a4d4">da ' + escapeHtml(ev.playerName) +
-      (ev.autocorrected ? " (autocorretto)" : "") + '</small>';
+      '<small style="color:#a9b8e0">' + escapeHtml(ev.playerName) + '</small>';
     $("arena-answer-feed").prepend(entryEl);
 
-    // Animazione raggio plasma da un giocatore al successivo
     arenaFx.passBolt = {
       fromIdx: ev.fromIndex,
       toIdx: ev.nextHolderIndex,
       progress: 0
     };
 
-    // Audio rarità
     window.AstroAudio.playRarity(ev.tierKey);
 
     if (ev.tier === 100) {
       showArenaFloatingBanner(
-        "✦ UNO SU UN QUASAR! «" + escapeHtml(ev.canonical) + "» di " + escapeHtml(ev.playerName) + " (+100 al)",
-        "#d946ef",
-        2800
+        "✦ UNO SU UN QUASAR! «" + escapeHtml(ev.canonical) + "» (" + escapeHtml(ev.playerName) + ")",
+        "#df57f7",
+        2600
       );
-    } else if (ev.bufferTriggered) {
-      window.AstroAudio.playBufferRescue();
-      showArenaFloatingBanner("⚡ SCUDO 8 SECONDI ATTIVATO!", "#00f0ff", 1250);
     }
 
     if (ev.playerId === window.AstroNet.peerId) {
       $("input-answer").value = "";
       const fb = $("answer-feedback");
-      fb.textContent =
-        "✓ Passata! «" + ev.canonical + "» — " + ev.tierLabel + " (+" + ev.points + " al, +" + ev.shards + " ✦)";
+      fb.textContent = "✓ " + ev.canonical + " (" + ev.tierLabel + " +" + ev.points + ")";
       fb.className = "answer-feedback ok";
     } else if (ev.nextHolderId === window.AstroNet.peerId) {
       window.AstroAudio.playTurnAlert();
-      // Se la parola pre-scritta nella casella è appena stata rubata, avvisa subito!
       const draft = $("input-answer").value.trim();
       if (draft) {
         const check = window.AstroValidator.validateAnswer(m.categoryId, draft, m.usedCanonicalMap);
         if (!check.ok && check.reason === "duplicate") {
           const fb = $("answer-feedback");
-          fb.textContent = "⚠ Attenzione: la tua parola preparata è appena stata usata! Cambiala!";
+          fb.textContent = "⚠ Parola appena usata, cambiala!";
           fb.className = "answer-feedback err";
         }
       }
@@ -1337,16 +1319,12 @@
       if (ev.victimId === window.AstroNet.peerId) {
         window.AstroAudio.playEliminated();
       }
-      showArenaFloatingBanner(
-        "💥 SUPERNOVA! " + escapeHtml(ev.victimName) + " HA PERSO L'ULTIMO SCUDO ED È FUORI ORBITA!",
-        "#ff2a6d",
-        2200
-      );
+      showArenaFloatingBanner("💥 " + escapeHtml(ev.victimName) + " eliminato!", "#ff3370", 2000);
     } else {
       showArenaFloatingBanner(
-        "💥 BOOM! " + escapeHtml(ev.victimName) + " PERDE 1 SCUDO (" + ev.remainingHearts + " ♥ RIMASTI)",
-        "#ffbe0b",
-        2100
+        "💥 Esplosa su " + escapeHtml(ev.victimName) + " (-1 ♥)",
+        "#ffc425",
+        1900
       );
     }
 
@@ -1362,6 +1340,7 @@
     m.prompt = ev.prompt;
     m.holderIndex = ev.holderIndex;
     m.holderId = ev.holderId;
+    if (ev.speedMult) m.speedMult = ev.speedMult;
     m.liveTypingText = "";
     m.usedCanonicalMap = Object.create(null);
     m.usedWordsList = [];
@@ -1369,9 +1348,7 @@
 
     $("used-answers-list").innerHTML = "";
     $("input-answer").value = "";
-    const fb = $("answer-feedback");
-    fb.textContent = "🔄 Nuova categoria in orbita! Miccia nascosta rigenerata.";
-    fb.className = "answer-feedback";
+    $("answer-feedback").textContent = "";
 
     if (ev.holderId === window.AstroNet.peerId) {
       window.AstroAudio.playTurnAlert();
@@ -1381,12 +1358,9 @@
     focusInputIfMyTurn();
   }
 
-  // ==================== FINE PARTITA, CALCOLO ELO & PODIO ====================
+  // ==================== RISULTATI & PODIO ====================
   function applyMatchOverEvent(ev) {
-    if (cancelActiveBotFn) {
-      cancelActiveBotFn();
-      cancelActiveBotFn = null;
-    }
+    if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
     if (room) room.state = "RESULTS";
 
     window.AstroAudio.playVictory();
@@ -1395,15 +1369,15 @@
     const meInMatch = myStandingIdx !== -1 ? ev.standings[myStandingIdx] : null;
     const iWon = ev.winner && ev.winner.id === window.AstroNet.peerId;
 
-    // Aggiorna carriera e ricompense
-    let earnedShards = 12; // premio partecipazione
+    let earnedShards = 12;
     let eloDelta = 0;
 
     if (meInMatch) {
+      const pts = meInMatch.points || 0;
       profile.matchesPlayed++;
       profile.totalAnswers += meInMatch.answersCount || 0;
-      profile.totalLightYears += meInMatch.lightYears || 0;
-      earnedShards += Math.floor((meInMatch.lightYears || 0) / 15);
+      profile.totalPoints += pts;
+      earnedShards += Math.floor(pts / 15);
 
       if (iWon) {
         profile.wins++;
@@ -1414,7 +1388,6 @@
         profile.winStreak = 0;
       }
 
-      // Calcolo Elo ufficiale (in Classificata 1v1 pieno K=32, nelle altre lobby K=14 leggero)
       if (ev.standings.length >= 2) {
         const oppAvgElo =
           ev.standings
@@ -1445,12 +1418,10 @@
     saveProfile();
     refreshProfileUI();
 
-    // Popola schermata Podio
     $("results-winner-title").textContent = iWon
-      ? "🏆 VITTORIA COSMICA!"
-      : "👑 VINCE " + (ev.winner ? ev.winner.name.toUpperCase() : "IL CAMPIONE");
-    $("results-subtitle").textContent =
-      ev.totalPlayers + " piloti partiti · " + ev.sequencesPlayed + " sequenze Supernova";
+      ? "🏆 Hai vinto!"
+      : "👑 Vince " + (ev.winner ? ev.winner.name : "il campione");
+    $("results-subtitle").textContent = ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round";
 
     window.AstroSprites.renderAvatarToCanvas(
       $("winner-avatar-canvas"),
@@ -1459,23 +1430,22 @@
     );
     $("winner-name-display").textContent = ev.winner ? ev.winner.name : "—";
     $("winner-stats-line").textContent = ev.winner
-      ? ev.winner.answersCount + " risposte valide · " + ev.winner.lightYears + " anni luce percorsi"
+      ? ev.winner.answersCount + " risposte · " + (ev.winner.points || 0) + " punti"
       : "";
 
-    const rewardsEl = $("results-rewards-row");
     const eloSign = eloDelta >= 0 ? "+" + eloDelta : String(eloDelta);
-    rewardsEl.innerHTML =
-      '<span class="reward-chip">+' + earnedShards + ' ✦ FRAMMENTI</span>' +
-      '<span class="reward-chip">ELO ' + eloSign + ' (→ ' + profile.elo + ')</span>';
+    $("results-rewards-row").innerHTML =
+      '<span class="reward-chip">+' + earnedShards + ' ✦</span>' +
+      '<span class="reward-chip">Elo ' + eloSign + ' (' + profile.elo + ')</span>';
 
     if (ev.rarestInMatch) {
       $("rarest-highlight-body").innerHTML =
         '<strong>«' + escapeHtml(ev.rarestInMatch.word) + '»</strong> di ' +
         escapeHtml(ev.rarestInMatch.playerName) + ' ' +
         '<span class="tier-pill ' + ev.rarestInMatch.cssClass + '">' +
-        ev.rarestInMatch.tierLabel + ' · ' + ev.rarestInMatch.points + ' al</span>';
+        ev.rarestInMatch.tierLabel + ' +' + ev.rarestInMatch.points + '</span>';
     } else {
-      $("rarest-highlight-body").textContent = "Nessuna risposta registrata in questa partita.";
+      $("rarest-highlight-body").textContent = "—";
     }
 
     const table = $("results-standings");
@@ -1486,33 +1456,29 @@
       const medal = i === 0 ? "🥇" : (i === 1 ? "🥈" : (i === 2 ? "🥉" : "#" + (i + 1)));
       row.innerHTML =
         '<span class="standing-pos">' + medal + '</span>' +
-        '<span><strong>' + escapeHtml(p.name) + '</strong>' + (p.isBot ? " 🤖" : "") + '</span>' +
-        '<span style="color:#00f0ff">' + p.answersCount + ' risp.</span>' +
-        '<span style="color:#fde047">' + p.lightYears + ' al</span>';
+        '<span><strong>' + escapeHtml(p.name) + '</strong>' + (p.isBot ? " (Bot)" : "") + '</span>' +
+        '<span style="color:#22e6ff">' + p.answersCount + ' risp.</span>' +
+        '<span style="color:#ffe45e">' + (p.points || 0) + ' pt</span>';
       table.appendChild(row);
     });
 
-    // Costruisce Scheda Partita Condivisibile (Spoiler-Free, stile Krillion!)
     const rankPos = myStandingIdx !== -1 ? myStandingIdx + 1 : 1;
-    const heartsIcons = meInMatch && meInMatch.hearts > 0
-      ? "❤️".repeat(meInMatch.hearts)
-      : "💥";
+    const heartsIcons = meInMatch && meInMatch.hearts > 0 ? "❤️".repeat(meInMatch.hearts) : "💥";
     arenaFx.lastResultSummary =
-      "🪐 ASTROLION // SUPERNOVA PARTY 🇮🇹\n" +
+      "🪐 ASTROLION 🇮🇹\n" +
       "Posizione: #" + rankPos + "/" + ev.totalPlayers + " " + heartsIcons + "\n" +
       "Risposte: " + (meInMatch ? meInMatch.answersCount : 0) +
-      " · Distanza: " + (meInMatch ? meInMatch.lightYears : 0) + " al\n" +
-      (ev.rarestInMatch ? "Rarità Top: " + ev.rarestInMatch.tierLabel + " (" + ev.rarestInMatch.points + " al)\n" : "") +
-      "Rating: " + profile.elo + " ELO (" + eloSign + ")";
+      " · Punti: " + (meInMatch ? meInMatch.points || 0 : 0) + "\n" +
+      "Elo: " + profile.elo + " (" + eloSign + ")";
 
     $("share-toast").classList.add("hidden");
     switchScreen("screen-results");
   }
 
-  // ==================== RENDERING CANVAS ARENA ORBITALE 60 FPS ====================
+  // ==================== RENDERING CANVAS ARENA ====================
   function spawnSupernovaParticles() {
     arenaFx.particles = [];
-    const cols = ["#ff2a6d", "#ffbe0b", "#ffffff", "#00f0ff", "#d946ef"];
+    const cols = ["#ff3370", "#ffc425", "#ffffff", "#22e6ff", "#df57f7"];
     for (let i = 0; i < 64; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 1.6 + Math.random() * 6.2;
@@ -1558,26 +1524,25 @@
         const w = canvas.width;
         const h = canvas.height;
         const cx = Math.floor(w / 2);
-        const cy = Math.floor(h / 2) - 4;
+        const cy = Math.floor(h / 2) - 2;
         const rx = Math.min(285, Math.floor(w * 0.37));
-        const ry = Math.min(165, Math.floor(h * 0.35));
+        const ry = Math.min(162, Math.floor(h * 0.34));
 
         ctx.clearRect(0, 0, w, h);
 
-        // Battito sonoro dinamico della miccia nascosta
         if (m.phase === "TURN") {
-          const intervalMs = Math.max(190, 880 - m.heat * 670);
+          const spdFactor = Math.sqrt(m.speedMult || 1.0);
+          const intervalMs = Math.max(115, (880 - m.heat * 670) / spdFactor);
           if (now - lastBeepAt >= intervalMs) {
             lastBeepAt = now;
-            window.AstroAudio.playTick(m.heat);
+            window.AstroAudio.playTick(Math.min(1, m.heat * spdFactor * 0.9));
           }
         }
 
-        // Tracciato orbitale punteggiato pixel
-        ctx.fillStyle = "rgba(82, 113, 255, 0.32)";
-        const dots = 56;
-        for (let d = 0; d < dots; d++) {
-          const a = (d / dots) * Math.PI * 2 + now * 0.00025;
+        // Anello orbitale
+        ctx.fillStyle = "rgba(82, 113, 255, 0.28)";
+        for (let d = 0; d < 56; d++) {
+          const a = (d / 56) * Math.PI * 2 + now * 0.00025;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
           const oy = Math.round((cy + Math.sin(a) * ry) / 3) * 3;
           ctx.fillRect(ox, oy, 3, 3);
@@ -1586,10 +1551,9 @@
         const total = m.players.length;
         const holderSeat = getSeatCoords(m.holderIndex, total, cx, cy, rx, ry);
 
-        // Raggio energetico dal Nucleo Supernova al giocatore di turno
         if (m.phase === "TURN") {
           const beamSteps = 18;
-          ctx.fillStyle = m.heat > 0.7 ? "#ff2a6d" : (m.heat > 0.38 ? "#ffbe0b" : "#00f0ff");
+          ctx.fillStyle = m.heat > 0.7 ? "#ff3370" : (m.heat > 0.38 ? "#ffc425" : "#22e6ff");
           for (let s = 2; s < beamSteps - 1; s++) {
             const t = s / beamSteps;
             const bx = Math.round((cx + (holderSeat.x - cx) * t) / 4) * 4;
@@ -1600,7 +1564,6 @@
           }
         }
 
-        // Animazione dardo passaggio risposta tra giocatori
         if (arenaFx.passBolt) {
           const pb = arenaFx.passBolt;
           pb.progress += 0.12;
@@ -1608,18 +1571,32 @@
           const pTo = getSeatCoords(pb.toIdx, total, cx, cy, rx, ry);
           const px = pFrom.x + (pTo.x - pFrom.x) * pb.progress;
           const py = pFrom.y + (pTo.y - pFrom.y) * pb.progress;
-          ctx.fillStyle = "#05ffa1";
+          ctx.fillStyle = "#12f29d";
           ctx.fillRect(Math.round(px) - 5, Math.round(py) - 5, 10, 10);
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(Math.round(px) - 2, Math.round(py) - 2, 4, 4);
           if (pb.progress >= 1) arenaFx.passBolt = null;
         }
 
-        // Nucleo Supernova al centro dell'arena
         const isExploding = Date.now() < arenaFx.explodingUntil;
         window.AstroSprites.drawSupernovaCore(ctx, cx, cy, m.heat, now, isExploding);
 
-        // Disegna tutti i Piloti in cerchio
+        // Indicatore pixel velocità in Modalità Accelerazione
+        if (m.isEscalating) {
+          const spdVal = (m.speedMult || 1.0).toFixed(1) + "x";
+          const spdText = "⚡ " + spdVal;
+          ctx.font = "bold 13px Silkscreen, monospace";
+          ctx.textAlign = "center";
+          const bw = Math.ceil(ctx.measureText(spdText).width) + 14;
+          ctx.fillStyle = "rgba(4, 6, 16, 0.92)";
+          ctx.fillRect(Math.round(cx - bw / 2), cy + 52, bw, 20);
+          ctx.strokeStyle = (m.speedMult || 1) >= 2.0 ? "#ff3370" : ((m.speedMult || 1) >= 1.4 ? "#ffc425" : "#df57f7");
+          ctx.lineWidth = 2;
+          ctx.strokeRect(Math.round(cx - bw / 2), cy + 52, bw, 20);
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.fillText(spdText, cx, cy + 67);
+        }
+
         const avatarSize = total > 10 ? 34 : 42;
         for (let i = 0; i < total; i++) {
           const p = m.players[i];
@@ -1627,22 +1604,20 @@
           const isHolder = i === m.holderIndex && m.phase === "TURN";
           const isMe = p.id === window.AstroNet.peerId;
 
-          // Pedana orbitale sotto il pilota
           ctx.fillStyle = isHolder
-            ? "rgba(255, 42, 109, 0.36)"
-            : (isMe ? "rgba(0, 240, 255, 0.22)" : "rgba(18, 26, 62, 0.8)");
-          ctx.fillRect(seat.x - 32, seat.y - 26, 64, 52);
+            ? "rgba(255, 51, 112, 0.36)"
+            : (isMe ? "rgba(34, 230, 255, 0.22)" : "rgba(18, 26, 62, 0.85)");
+          ctx.fillRect(seat.x - 34, seat.y - 26, 68, 52);
 
-          ctx.strokeStyle = isHolder ? "#ff2a6d" : (isMe ? "#00f0ff" : "#2c3e86");
+          ctx.strokeStyle = isHolder ? "#ff3370" : (isMe ? "#22e6ff" : "#324696");
           ctx.lineWidth = isHolder ? 3 : 2;
-          ctx.strokeRect(seat.x - 32, seat.y - 26, 64, 52);
+          ctx.strokeRect(seat.x - 34, seat.y - 26, 68, 52);
 
           window.AstroSprites.drawAvatar(ctx, p.avatar, seat.x, seat.y - 4, avatarSize, {
             grayscale: !p.alive,
-            highlightColor: isHolder ? "#ff2a6d" : null
+            highlightColor: isHolder ? "#ff3370" : null
           });
 
-          // Cuori / Scudi Vita pixel
           const heartScale = 2;
           const totalW = p.maxHearts * 16 - 2;
           let hx = seat.x - Math.floor(totalW / 2);
@@ -1651,16 +1626,16 @@
             hx += 16;
           }
 
-          // Targhetta Nome Pilota
-          ctx.font = "bold 11px Silkscreen, monospace";
+          // Targhetta Nome Pilota in font pixel nitido con fondino scuro
+          ctx.font = "bold 12px Silkscreen, monospace";
           ctx.textAlign = "center";
-          ctx.fillStyle = "#04050f";
-          ctx.fillText(p.name, seat.x + 1, seat.y - 31);
-          ctx.fillStyle = !p.alive ? "#6b789c" : (isHolder ? "#ffbe0b" : (isMe ? "#00f0ff" : "#eef3ff"));
+          const textW = Math.ceil(ctx.measureText(p.name).width) + 12;
+          ctx.fillStyle = "rgba(4, 6, 16, 0.9)";
+          ctx.fillRect(Math.round(seat.x - textW / 2), seat.y - 45, textW, 17);
+          ctx.fillStyle = !p.alive ? "#7583a8" : (isHolder ? "#ffc425" : (isMe ? "#22e6ff" : "#ffffff"));
           ctx.fillText(p.name, seat.x, seat.y - 32);
         }
 
-        // Particelle Esplosione Supernova
         for (let i = arenaFx.particles.length - 1; i >= 0; i--) {
           const pt = arenaFx.particles[i];
           pt.x += pt.vx;
@@ -1673,7 +1648,6 @@
           if (pt.life <= 0) arenaFx.particles.splice(i, 1);
         }
 
-        // Emote flottanti sopra i piloti
         for (let i = arenaFx.floatingEmotes.length - 1; i >= 0; i--) {
           const fe = arenaFx.floatingEmotes[i];
           const pIdx = m.players.findIndex(function (pl) { return pl.id === fe.playerId; });
@@ -1681,7 +1655,7 @@
             const seat = getSeatCoords(pIdx, total, cx, cy, rx, ry);
             ctx.font = "22px sans-serif";
             ctx.textAlign = "center";
-            ctx.fillText(fe.emote, seat.x, seat.y - 44 - fe.dy);
+            ctx.fillText(fe.emote, seat.x, seat.y - 50 - fe.dy);
           }
           fe.dy += 0.55;
           fe.life--;
@@ -1695,20 +1669,19 @@
     requestAnimationFrame(render);
   }
 
-  // ==================== HANGAR AVATAR & STATISTICHE ====================
+  // ==================== AVATAR & STATISTICHE ====================
   function openHangarModal() {
     $("hangar-shards").textContent = profile.shards;
 
-    const statsGrid = $("hangar-stats-grid");
     const stats = [
-      { label: "RATING ELO", val: profile.elo },
-      { label: "PARTITE", val: profile.matchesPlayed },
-      { label: "VITTORIE", val: profile.wins },
-      { label: "SERIE MAX", val: profile.bestStreak + "🔥" },
-      { label: "ANNI LUCE", val: profile.totalLightYears },
-      { label: "UNO SU UN QUASAR", val: profile.quasarHits + "✦" }
+      { label: "Elo", val: profile.elo },
+      { label: "Partite", val: profile.matchesPlayed },
+      { label: "Vittorie", val: profile.wins },
+      { label: "Serie Max", val: profile.bestStreak },
+      { label: "Punti Totali", val: profile.totalPoints },
+      { label: "Quasar", val: profile.quasarHits }
     ];
-    statsGrid.innerHTML = stats.map(function (s) {
+    $("hangar-stats-grid").innerHTML = stats.map(function (s) {
       return '<div class="stat-box"><span>' + s.label + '</span><strong>' + s.val + '</strong></div>';
     }).join("");
 
@@ -1731,19 +1704,14 @@
       title.textContent = av.name;
       card.appendChild(title);
 
-      const desc = document.createElement("small");
-      desc.style.color = "#92a4d4";
-      desc.textContent = av.desc;
-      card.appendChild(desc);
-
       const btn = document.createElement("button");
       if (selected) {
         btn.className = "pixel-btn btn-mini btn-green";
-        btn.textContent = "✓ IN USO";
+        btn.textContent = "In uso";
         btn.disabled = true;
       } else if (unlocked) {
         btn.className = "pixel-btn btn-mini btn-cyan";
-        btn.textContent = "EQUIPAGGIA";
+        btn.textContent = "Scegli";
         btn.addEventListener("click", function () {
           window.AstroAudio.playClick();
           profile.avatar = av.id;
@@ -1753,7 +1721,7 @@
         });
       } else {
         btn.className = "pixel-btn btn-mini btn-amber";
-        btn.textContent = "SBLOCCA " + av.cost + " ✦";
+        btn.textContent = av.cost + " ✦";
         btn.disabled = profile.shards < av.cost;
         btn.addEventListener("click", function () {
           if (profile.shards < av.cost) return;
@@ -1764,7 +1732,7 @@
           window.AstroAudio.playRarity("quasar");
           refreshProfileUI();
           openHangarModal();
-          showToast("Nuovo compagno sbloccato: " + av.name + "!");
+          showToast("Sbloccato: " + av.name);
         });
       }
       card.appendChild(btn);
@@ -1782,7 +1750,7 @@
       .replace(/"/g, "&quot;");
   }
 
-  // ==================== COLLEGAMENTO EVENTI DOM & AVVIO ====================
+  // ==================== EVENTI DOM ====================
   function bindEvents() {
     document.addEventListener("pointerdown", function () {
       window.AstroAudio.unlock();
@@ -1796,10 +1764,25 @@
       switchScreen("screen-home");
     });
 
+    $("home-qdiff").addEventListener("click", function (ev) {
+      const btn = ev.target.closest(".seg-btn");
+      if (!btn) return;
+      window.AstroAudio.playClick();
+      profile.preferredDiff = btn.dataset.val;
+      saveProfile();
+      updateSegmentedControl("home-qdiff", profile.preferredDiff, true);
+    });
+
     $("btn-mode-quick").addEventListener("click", function () {
       window.AstroAudio.unlock();
       window.AstroAudio.playClick();
       startQuickPlay();
+    });
+
+    $("btn-mode-accel").addEventListener("click", function () {
+      window.AstroAudio.unlock();
+      window.AstroAudio.playClick();
+      startAccelPlay();
     });
 
     $("btn-mode-ranked").addEventListener("click", function () {
@@ -1827,7 +1810,6 @@
       }
     });
 
-    // Lobby controls
     $("btn-leave-lobby").addEventListener("click", function () {
       window.AstroAudio.playClick();
       teardownCurrentRoom();
@@ -1842,7 +1824,7 @@
     $("btn-copy-code").addEventListener("click", function () {
       if (!room) return;
       navigator.clipboard && navigator.clipboard.writeText(room.code);
-      showToast("Codice stanza [" + room.code + "] copiato!");
+      showToast("Codice " + room.code + " copiato");
     });
 
     $("btn-copy-link").addEventListener("click", function () {
@@ -1850,13 +1832,13 @@
       const base = window.location.href.split("?")[0];
       const url = base + "?room=" + room.code;
       navigator.clipboard && navigator.clipboard.writeText(url);
-      showToast("Link d'invito copiato negli appunti!");
+      showToast("Link copiato");
     });
 
     $("btn-add-bot").addEventListener("click", function () {
       if (!room || !room.isHost || room.state !== "LOBBY") return;
       if (room.players.length >= room.settings.maxPlayers) {
-        showToast("Orbita al completo! Aumenta la capienza stanza.");
+        showToast("Stanza piena");
         return;
       }
       window.AstroAudio.playClick();
@@ -1877,9 +1859,9 @@
       }
     });
 
-    // Impostazioni stanza segmentate
     function bindSegmented(id, key, isNum) {
       const wrap = $(id);
+      if (!wrap) return;
       wrap.addEventListener("click", function (ev) {
         const btn = ev.target.closest(".seg-btn");
         if (!btn || btn.disabled || !room || !room.isHost) return;
@@ -1901,7 +1883,7 @@
     bindSegmented("set-maxplayers", "maxPlayers", true);
     bindSegmented("set-lives", "lives", true);
     bindSegmented("set-fuse", "fuse", false);
-    bindSegmented("set-minbuffer", "minBuffer", true);
+    bindSegmented("set-qdiff", "qDiff", false);
     bindSegmented("set-botskill", "botSkill", false);
 
     $("set-pack").addEventListener("change", function () {
@@ -1921,7 +1903,6 @@
       hostStartMatch();
     });
 
-    // Chat & Emote Lobby
     function sendLobbyChat() {
       if (!room) return;
       const inp = $("input-lobby-chat");
@@ -1961,7 +1942,6 @@
     $("lobby-emote-strip").addEventListener("click", handleEmoteStripClick);
     $("arena-emote-strip").addEventListener("click", handleEmoteStripClick);
 
-    // Arena Input & Invio Risposta
     $("input-answer").addEventListener("input", function () {
       window.AstroAudio.playKey();
       if (!room || !room.match || room.match.phase !== "TURN") return;
@@ -1982,7 +1962,7 @@
       ev.preventDefault();
       if (!room || !room.match || room.match.phase !== "TURN") return;
       if (room.match.holderId !== window.AstroNet.peerId) {
-        showToast("Non è ancora il tuo turno! Tieni pronta la parola.");
+        showToast("Aspetta il tuo turno!");
         return;
       }
       const txt = $("input-answer").value.trim();
@@ -2001,7 +1981,6 @@
       switchScreen("screen-home");
     });
 
-    // Schermata Risultati
     $("btn-share-scorecard").addEventListener("click", function () {
       if (!arenaFx.lastResultSummary) return;
       navigator.clipboard && navigator.clipboard.writeText(arenaFx.lastResultSummary);
@@ -2028,7 +2007,6 @@
       switchScreen("screen-home");
     });
 
-    // Modali Hangar, Regole, Opzioni
     $("btn-open-hangar").addEventListener("click", function () {
       window.AstroAudio.playClick();
       openHangarModal();
@@ -2074,27 +2052,20 @@
     });
   }
 
-  // ==================== BOOTSTRAP ====================
   function boot() {
     window.AstroSprites.initStarfield();
     refreshProfileUI();
     bindEvents();
     startArenaRenderLoop();
 
-    // Banner statistiche database italiano
-    const st = window.AstroDB.stats;
-    $("db-stats-banner").textContent =
-      "🇮🇹 " + st.categoryCount + " Categorie · " + st.aliasCount + "+ Risposte & Sinonimi Pre-Compilati";
-
-    // Avvio rete multiplayer Cloud WebSocket MQTT + BroadcastChannel
-    window.AstroNet.init(function (state, label) {
+    window.AstroNet.init(function (state) {
       const dot = $("net-status-dot");
       dot.className = "net-dot" + (state === "online" ? " online" : (state === "local" ? " local" : ""));
-      $("net-status-text").textContent = label;
+      $("net-status-text").textContent =
+        state === "online" ? "Online" : (state === "local" ? "Locale" : "Connessione...");
     });
     initDirectoryRadar();
 
-    // Supporto link d'invito diretto ?room=XXXX
     try {
       const params = new URLSearchParams(window.location.search);
       const urlCode = params.get("room");

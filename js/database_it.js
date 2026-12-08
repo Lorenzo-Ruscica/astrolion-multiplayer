@@ -1080,17 +1080,258 @@
         85: "Slaad, Aboleth, Displacer Beast|Belva Distorcente, Rust Monster|Mostro Ruggine, Bulette, Umber Hulk, Githyanki, Modron, Flumph, Kenku, Tabaxi, Aarakocra, Firbolg, Draugr, Fomoriano, Redcap, Kelpie, Selkie, Puca, Dullahan|Cavaliere Senza Testa, Nuckelavee, Barghest, Segugio Nero, Rusalka, Kikimora, Baba Yaga, Koschei, Vodyanoy, Strigoi, Nosferatu, Jiangshi, Rokurokubi, Yuki-onna, Noppera-bo, Skinwalker, Jackalope, Jersey Devil, Shoggoth, Deep One|Abissale, Mi-Go, Nyarlathotep",
         100: "False Hydra, Ropers, Chuul, Otyugh, Remorhaz, Yrthak, Catoblepas, Leucrotta, Peryton, Bonnacon, Anfisbena, Monopode|Sciapode, Blemmi, Cinocefalo, Almiraj, Wolpertinger, Skvader, Hidebehind, Fearsome Critter, Squonk, Tatzelwurm, Badalisc, Mazapégul, Aguana, Linchetto, Monaciello"
       }
+    },
+    {
+      id: "materie_scolastiche",
+      pack: "italia_food",
+      difficulty: "easy",
+      prompt: "Nomina una materia scolastica o universitaria",
+      tiers: {
+        10: "Matematica, Italiano, Storia, Geografia, Inglese, Scienze, Educazione Fisica|Ginnastica|Motoria, Arte|Disegno, Musica, Religione, Francese, Spagnolo, Fisica, Chimica, Informatica",
+        15: "Ricreazione, Intervallo, Educazione Civica",
+        30: "Latino, Greco, Filosofia, Biologia, Astronomia, Scienze della Terra, Tecnologia|Tecnica, Diritto, Economia, Psicologia, Sociologia, Pedagogia, Storia dell'Arte, Letteratura, Tedesco, Russo, Cinese, Geometria, Algebra, Statistica",
+        60: "Elettronica, Elettrotecnica, Meccanica, Topografia, Estimo, Ragioneria, Merceologia, Agraria, Anatomia, Fisiologia, Biochimica, Genetica, Astrofisica, Antropologia, Archeologia, Filologia, Linguistica, Semiotica, Logica, Estetica, Teologia",
+        85: "Papirologia, Paleografia, Numismatica, Epigrafia, Glottologia, Ermeneutica, Econometria, Attuaria, Geodesia, Petrografia, Sismologia, Cristallografia, Meccatronica, Bioingegneria, Neuroscienze",
+        100: "Sfragistica, Diplomatica, Codicologia, Araldica, Briologia, Micologia, Tassonomia, Metrica, Prosodia, Ecdotica"
+      }
+    },
+    {
+      id: "oggetti_scuola_ufficio",
+      pack: "italia_food",
+      difficulty: "easy",
+      prompt: "Nomina un oggetto di cancelleria, scuola o ufficio",
+      tiers: {
+        10: "Penna, Matita, Gomma, Temperino|Temperamatite, Righello, Quaderno, Libro, Zaino, Astuccio, Diario, Forbici, Colla, Scotch|Nastro Adesivo, Evidenziatore, Pennarello, Foglio|Carta",
+        15: "Banco, Cattedra, Lavagna, Gesso",
+        30: "Compasso, Goniometro, Squadra, Calcolatrice, Spillatrice|Cucitrice, Graffetta|Clip, Post-it, Bianchetto|Correttore, Cartellina, Raccoglitore, Busta, Francobollo, Timbro, Calendario, Agenda, Blocco Note, Penna Stilografica, Pastello, Acquerelli, Pennello, Cartoncino, Puntina",
+        60: "Perforatore, Levapunti, Fermacarte, Taglierino|Cutter, Tempera, Carboncino, Chinà|Inchiostro di China, Carta Carbone, Carta Millimetrata, Carta Lucida, Etichettatrice, Plastificatrice, Distruggidocumenti, Lavagna Luminosa, Proiettore, Valigetta, Portapenne, Segnalibro, Copertina",
+        85: "Curvilineo, Normografo, Pantografo, Regolo Calcolatore, Ceralacca, Sigillo, Calamaio, Pennino, Carta Assorbente, Tagliacarte, Pressacarte, Rubrica, Schedario, Dymo",
+        100: "Stilo, Poligrafo, Ciclostile, Mimeografo, Tecnigrafo, Rapidograph, Puntasecca, Bulino, Gomma Pane, Sfumino"
+      }
+    },
+    {
+      id: "ossa_scheletro",
+      pack: "space_sci",
+      difficulty: "hard",
+      prompt: "Nomina un osso specifico dello scheletro umano",
+      tiers: {
+        10: "Cranio, Femore, Tibia, Costola|Costa, Colonna Vertebrale|Vertebra, Mandibola, Mascella, Bacino, Omero, Radio, Ulna, Clavicola, Scapola, Rotula|Patella, Sterno",
+        15: "Dente, Cartilagine, Spina Dorsale",
+        30: "Perone|Fibula, Falange, Carpo, Metacarpo, Tarso, Metatarso, Coccige, Osso Sacro|Sacro, Atlante, Epistrofeo, Zigomo|Osso Zigomatico, Osso Nasale, Osso Frontale, Osso Parietale, Osso Occipitale, Osso Temporale, Calcagno, Astragalo",
+        60: "Martello, Incudine, Staffa, Ioide|Osso Ioide, Sfenoide, Etmoide, Vomere, Palatino, Lacrimale, Ileo, Ischio, Pube, Scafoide, Semilunare, Piramidale, Pisiforme, Trapezio, Trapezoide, Capitato, Uncinato, Navicolare, Cuboide, Cuneiforme",
+        85: "Manubrio dello Sterno, Processo Xifoideo, Acromion, Processo Coracoideo, Grande Trocantere, Malleolo, Olecrano, Acetabolo, Condilo, Sesamoide, Cornetto Nasale|Turbinato",
+        100: "Osso Wormiano|Osso Suturale, Osso Trigonum, Fabella, Osso Centrale del Carpo, Osso Inka"
+      }
+    },
+    {
+      id: "filosofi_pensatori",
+      pack: "pop_game",
+      difficulty: "hard",
+      prompt: "Nomina un filosofo o pensatore celebre della storia",
+      tiers: {
+        10: "Socrate, Platone, Aristotele, Friedrich Nietzsche|Nietzsche, Karl Marx|Marx, Immanuel Kant|Kant, Cartesio|René Descartes, Sigmund Freud|Freud, Sant'Agostino|Agostino, San Tommaso|Tommaso d'Aquino",
+        15: "Confucio, Buddha, Seneca, Marco Aurelio",
+        30: "Pitagora, Talete, Eraclito, Parmenide, Democrito, Epicuro, Zenone, Diogene, Arthur Schopenhauer|Schopenhauer, Georg Wilhelm Friedrich Hegel|Hegel, Søren Kierkegaard|Kierkegaard, Jean-Jacques Rousseau|Rousseau, Voltaire, John Locke, Thomas Hobbes, David Hume, Baruch Spinoza|Spinoza, Gottfried Wilhelm Leibniz|Leibniz, Blaise Pascal, Jean-Paul Sartre|Sartre, Simone de Beauvoir, Hannah Arendt, Martin Heidegger|Heidegger, Ludwig Wittgenstein|Wittgenstein, Karl Popper, Benedetto Croce, Giambattista Vico, Giordano Bruno",
+        60: "Anassimandro, Anassimene, Empedocle, Anassagora, Protagora, Gorgia, Plotino, Epitteto, Lucrezio, Cicerone, Boezio, Guglielmo di Ockham|Ockham, Pietro Abelardo, Averroè, Avicenna, Erasmo da Rotterdam, Tommaso Moro, Francesco Bacone, Montesquieu, Diderot, Johann Gottlieb Fichte, Friedrich Schelling, Ludwig Feuerbach, Auguste Comte, John Stuart Mill, Jeremy Bentham, Henri Bergson, Edmund Husserl, Bertrand Russell, Michel Foucault, Jacques Derrida, Albert Camus, Theodor Adorno, Jürgen Habermas, Antonio Gramsci, Giovanni Gentile, Norberto Bobbio, Umberto Galimberti, Massimo Cacciari",
+        85: "Senofane, Melisso, Leucippo, Carneade, Pirrone, Sesto Empirico, Porfirio, Giamblico, Proclo, Scoto Eriugena, Anselmo d'Aosta, Duns Scoto, Marsilio Ficino, Pico della Mirandola, Tommaso Campanella, Bernardino Telesio, Nicolas Malebranche, Giordano Bruno, George Berkeley, Giandomenico Romagnosi, Antonio Rosmini, Vincenzo Gioberti, Carlo Cattaneo, Max Weber, Walter Benjamin, Herbert Marcuse, Max Horkheimer, Hans-Georg Gadamer, Emmanuel Lévinas, Gilles Deleuze, Slavoj Zizek, Zygmunt Bauman, Emil Cioran, Simone Weil",
+        100: "Alcidamante, Antifonte, Crizia, Prodico, Ippia, Aristippo, Antistene, Crantore, Enesidemo, Agrippa, Numenio, Damascio, Simplicio, Roscellino, Sigeri di Brabante, Niccolò Cusano, Pietro Pomponazzi, Jacopo Zabarella, Arnold Geulincx, Johann Georg Hamann, Friedrich Jacobi, Karl Jaspers, Maurice Merleau-Ponty, Paul Ricoeur, Richard Rorty, Saul Kripke, Hilary Putnam, Willard Van Orman Quine, Carlo Michelstaedter, Piero Martinetti, Enzo Paci"
+      }
+    },
+    {
+      id: "imperatori_romani",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Nomina un imperatore romano",
+      tiers: {
+        10: "Augusto|Ottaviano, Nerone, Caligola, Traiano, Adriano, Marco Aurelio, Costantino, Commodo, Claudio, Tiberio, Vespasiano, Tito, Diocleziano",
+        15: "Giulio Cesare, Romolo, Romolo Augustolo",
+        30: "Domiziano, Antonino Pio, Caracalla, Settimio Severo, Aureliano, Teodosio, Giustiniano, Massimino il Trace, Gallieno, Giuliano|Giuliano l'Apostata, Galba, Otone, Vitellio, Nerva, Lucio Vero, Eliogabalo, Alessandro Severo, Massenzio",
+        60: "Pertinace, Didio Giuliano, Geta, Macrino, Filippo l'Arabo, Decio, Valeriano, Claudio il Gotico, Probo, Caro, Carino, Numeriano, Massimiano, Costanzo Cloro, Galerio, Licinio, Costante, Costanzo II, Valentiniano I, Valente, Graziano, Onorio, Arcadio, Valentiniano III, Maggioriano",
+        85: "Treboniano Gallo, Emiliano, Quintillo, Tacito, Floriano, Severo II, Massimino Daia, Gioviano, Valentiniano II, Eugenio, Costantino III, Giovino, Petronio Massimo, Avito, Libio Severo, Antemio, Olibrio, Glicerio, Giulio Nepote, Zenone, Anastasio",
+        100: " Pescennio Nigro, Clodio Albino, Diadumeniano, Gordiano I, Gordiano II, Gordiano III, Pupieno, Balbino, Ostiliano, Volusiano, Salonino, Postumo, Tetrico, Carausio, Alletto, Magnenzio, Vetranione, Procopio, Magno Massimo, Prisco Attalo, Giovanni Primicerio"
+      }
+    },
+    {
+      id: "compositori_classici",
+      pack: "pop_game",
+      difficulty: "hard",
+      prompt: "Nomina un compositore di musica classica o d'opera",
+      tiers: {
+        10: "Wolfgang Amadeus Mozart|Mozart, Ludwig van Beethoven|Beethoven, Johann Sebastian Bach|Bach, Antonio Vivaldi|Vivaldi, Giuseppe Verdi|Verdi, Giacomo Puccini|Puccini, Fryderyk Chopin|Chopin, Pëtr Il'ič Čajkovskij|Tchaikovsky|Cajkovskij, Gioachino Rossini|Rossini, Ennio Morricone",
+        15: "Leonardo da Vinci, Pavarotti, Andrea Bocelli",
+        30: "Richard Wagner|Wagner, Johannes Brahms|Brahms, Franz Schubert|Schubert, Robert Schumann|Schumann, Franz Liszt|Liszt, Claude Debussy|Debussy, Maurice Ravel|Ravel, Igor Stravinskij|Stravinsky, Georg Friedrich Händel|Handel, Franz Joseph Haydn|Haydn, Vincenzo Bellini|Bellini, Gaetano Donizetti|Donizetti, Pietro Mascagni, Ruggero Leoncavallo, Claudio Monteverdi, Niccolò Paganini, Gustav Mahler, Richard Strauss, Antonín Dvořák, Edvard Grieg, Sergej Rachmaninov, Dmitrij Šostakovič|Shostakovich, Sergej Prokof'ev, Ludovico Einaudi, Hans Zimmer",
+        60: "Domenico Scarlatti, Alessandro Scarlatti, Arcangelo Corelli, Tomaso Albinoni, Giovanni Battista Pergolesi, Luigi Boccherini, Muzio Clementi, Luigi Cherubini, Arrigo Boito, Ottorino Respighi, Amilcare Ponchielli, Umberto Giordano, Francesco Cilea, Nino Rota, Luciano Berio, Luigi Nono, Giovanni Pierluigi da Palestrina, Henry Purcell, Jean-Philippe Rameau, Jean-Baptiste Lully, Christoph Willibald Gluck, Felix Mendelssohn, Hector Berlioz, Georges Bizet, Camille Saint-Saëns, Gabriel Fauré, Erik Satie, Modest Musorgskij, Nikolaj Rimskij-Korsakov, Aleksandr Borodin, Bedřich Smetana, Jean Sibelius, Béla Bartók, Arnold Schönberg, George Gershwin, Leonard Bernstein, Philip Glass",
+        85: "Carlo Gesualdo|Gesualdo da Venosa, Girolamo Frescobaldi, Giacomo Carissimi, Giuseppe Tartini, Baldassare Galuppi, Giovanni Paisiello, Domenico Cimarosa, Gaspare Spontini, Saverio Mercadante, Alfredo Catalani, Ferruccio Busoni, Ildebrando Pizzetti, Gian Francesco Malipiero, Alfredo Casella, Goffredo Petrassi, Luigi Dallapiccola, Bruno Maderna, Giacinto Scelsi, Salvatore Sciarrino, Dietrich Buxtehude, Georg Philipp Telemann, Carl Maria von Weber, César Franck, Anton Bruckner, Hugo Wolf, Aleksandr Skrjabin, Leoš Janáček, Manuel de Falla, Isaac Albéniz, Heitor Villa-Lobos, Aaron Copland, Benjamin Britten, Olivier Messiaen, Pierre Boulez, Karlheinz Stockhausen, György Ligeti, Arvo Pärt, John Cage",
+        100: "Jacopo Peri, Giulio Caccini, Emilio de' Cavalieri, Francesco Cavalli, Antonio Cesti, Alessandro Stradella, Pietro Locatelli, Francesco Geminiani, Giovanni Battista Sammartini, Niccolò Piccinni, Antonio Salieri, Simone Mayr, Giuseppe Martucci, Franco Alfano, Riccardo Zandonai, Ermanno Wolf-Ferrari, Guillaume de Machaut, Josquin Desprez, Orlando di Lasso, Thomas Tallis, William Byrd, Heinrich Schütz, Marin Marais, François Couperin, Karol Szymanowski, Bohuslav Martinů, Iannis Xenakis, Krzysztof Penderecki, Witold Lutosławski, Morton Feldman, Conlon Nancarrow"
+      }
+    },
+    {
+      id: "stati_usa",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Nomina uno dei 50 Stati degli Stati Uniti d'America",
+      tiers: {
+        10: "California, Texas, Florida, New York, Hawaii, Alaska, Nevada, Washington, Arizona, Colorado, Illinois, Massachusetts, Ohio, Georgia, Virginia",
+        15: "Miami, Los Angeles, Chicago, Hollywood, Porto Rico",
+        30: "Alabama, Nuovo Messico|New Mexico, Oregon, Utah, Montana, Wyoming, Michigan, Pennsylvania, New Jersey, Carolina del Nord|North Carolina, Carolina del Sud|South Carolina, Tennessee, Kentucky, Louisiana, Mississippi, Missouri, Indiana, Minnesota, Wisconsin, Kansas, Oklahoma, Nebraska, Iowa, Maryland",
+        60: "Maine, Vermont, New Hampshire, Connecticut, Rhode Island, Delaware, Virginia Occidentale|West Virginia, Arkansas, Dakota del Nord|North Dakota, Dakota del Sud|South Dakota, Idaho",
+        85: "",
+        100: ""
+      }
+    },
+    {
+      id: "deserti_mondo",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Nomina un deserto reale del mondo",
+      tiers: {
+        10: "Sahara, Gobi, Atacama, Mojave, Kalahari, Antartide|Deserto Antartico",
+        15: "Deserto dei Tartari, Accona|Deserto di Accona",
+        30: "Deserto Arabico, Rub' al-Khali, Sinai, Negev, Sonora, Chihuahua, Namib, Victoria|Gran Deserto Victoria, Gibson, Simpson, Thar, Taklamakan, Karakum, Kyzylkum, Siriano, Libico, Nubiano",
+        60: "Gran Bacino|Great Basin, Deserto Dipinto|Painted Desert, Patagonico|Deserto della Patagonia, Sechura, Monte, Danakil|Dancalia, Dasht-e Kavir, Dasht-e Lut, Tanami, Gran Deserto Sabbioso, Artico",
+        85: "Tabernas|Deserto di Tabernas, Błędów|Deserto di Bledow, Piscinas, Ordos, Lop, Registan, Thal, Cholistan, Rann di Kutch, Chalbi, Karoo, Richtersveld, Strzelecki, Tirari, Pedirka, Black Rock, Alvord",
+        100: "Accona, Bardenas Reales, Monegros, Oleshky, Ryn, Betpak-Dala, Ustyurt, Muyunkum, Badain Jaran, Tengger, Mu Us, Qaidam, Siloli, La Guajira, Médanos de Coro, Jalapão, Kaokoveld, Nyiri"
+      }
+    },
+    {
+      id: "valute_monete",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Nomina una valuta o moneta del mondo (attuale o storica)",
+      tiers: {
+        10: "Euro, Dollaro|Dollaro Statunitense, Sterlina, Yen, Franco Svizzero, Lira|Lira Italiana, Rublo, Peso, Yuan|Renminbi, Bitcoin",
+        15: "Oro, Carta di Credito, Moneta del Monopoly",
+        30: "Dollaro Canadese, Dollaro Australiano, Corona Svedese, Corona Norvegese, Corona Danese, Zloty, Fiorino|Fiorino Ungherese, Rupia|Rupia Indiana, Won, Real|Real Brasiliano, Lira Turca, Dirham, Riyal, Dinaro, Shekel, Marco Tedesco, Franco Francese, Peseta, Dracma, Scudo, Ducato",
+        60: "Lev Bulgaro, Leu Rumeno, Corona Ceca, Kuna, Lek Albanese, Grivnia|Hryvnia, Baht Thailandese, Dong Vietnamita, Rupia Indonesiana, Ringgit, Peso Filippino, Dollaro di Singapore, Dollaro di Hong Kong, Dollaro Neozelandese, Rand Sudafricano, Naira, Scellino, Peso Messicano, Peso Argentino, Peso Cileno, Peso Colombiano, Sol Peruviano, Bolivar, Sesterzio, Denario, Talento, Doblone, Zecchino",
+        85: "Forint, Lari Georgiano, Dram Armeno, Manat, Tenge, Som, Tugrik, Taka, Rupia Pakistana, Ngultrum, Kyat, Kip, Riel, Pataca, Ariary, Birr, Cedi, Pula, Kwacha, Kwanza, Metical, Lilangeni, Ouguiya, Dalasi, Quetzal, Cordoba, Balboa, Lempira, Colon, Guarani, Boliviano, Gourde, Marengo, Carlino, Tari, Grosso, Soldo, Baiocco",
+        100: "Kina, Vatu, Pa'anga, Tala, Rufiyaa, Nakfa, Franco CFA, Franco CFP, Dobra, Leone, Somoni, Franco Congolese, Solido Bizantino, Bezante, Augustale, Genovino, Ambrogino, Testone, Piastre, Tallero di Maria Teresa"
+      }
+    },
+    {
+      id: "vini_vitigni_italiani",
+      pack: "italia_food",
+      difficulty: "hard",
+      prompt: "Nomina un vino DOC/DOCG o vitigno italiano",
+      tiers: {
+        10: "Chianti, Prosecco, Barolo, Amarone, Lambrusco, Brunello di Montalcino, Montepulciano|Montepulciano d'Abruzzo, Franciacorta, Pinot Grigio|Pinot, Moscato|Moscato d'Asti, Nero d'Avola, Primitivo|Primitivo di Manduria",
+        15: "Tavernello, Spumante, Champagne, Vino Bianco",
+        30: "Barbaresco, Barbera, Nebbiolo, Dolcetto, Arneis|Roero Arneis, Gavi, Valpolicella, Ripasso, Soave, Bardolino, Lugana, Gewürztraminer|Traminer, Müller-Thurgau, Lagrein, Teroldego, Ribolla Gialla, Friulano|Tocai, Vermentino, Sangiovese, Nobile di Montepulciano, Bolgheri|Sassicaia, Morellino di Scansano, Vernaccia di San Gimignano, Verdicchio, Passerina, Pecorino, Orvieto, Sagrantino di Montefalco, Frascati, Falanghina, Greco di Tufo, Fiano di Avellino, Taurasi, Aglianico, Negroamaro, Salice Salentino, Cirò, Etna Rosso, Marsala, Passito di Pantelleria, Cannonau",
+        60: "Gattinara, Ghemme, Carema, Boca, Bramaterra, Freisa, Grignolino, Ruchè, Timorasso, Erbaluce di Caluso, Brachetto d'Acqui, Sforzato di Valtellina|Sfursat, Inferno, Sassella, Oltrepò Pavese, Bonarda, Gutturnio, Pignoletto, Albana di Romagna, Custoza, Recioto, Raboso, Picolit, Schioppettino, Refosco, Malvasia, Vitovska, Rossese di Dolceacqua, Pigato, Ormeasco, Sciacchetrà, Carmignano, Pomino, Montecucco, Rosso Conero, Lacrima di Morro d'Alba, Rosso Piceno, Cesanese, Est! Est!! Est!!!, Tintilia, Cerasuolo d'Abruzzo, Trebbiano, Castel del Monte, Nero di Troia, Susumaniello, Magliocco, Gaglioppo, Cerasuolo di Vittoria, Frappato, Nerello Mascalese, Grillo, Catarratto, Zibibbo,Inzolia, Carignano del Sulcis, Monica di Sardegna, Nuragus, Vernaccia di Oristano",
+        85: "Fara, Lessona, Sizzano, Pelaverga di Verduno, Nascetta, Vespolina, Croatina, Groppello, Marzemino, Nosiola, Schiava, Kerner, Sylvaner, Vespaiolo, Durello, Torcolato, Fior d'Arancio, Terrano, Tazzelenghe, Pignolo, Bianchello del Metauro, Ciliegiolo, Pugnitello, Grechetto, Torgiano, Gamay del Trasimeno, Bellone, Cacchione, Biancolella, Forastera, Piedirosso, Lacryma Christi, Asprinio d'Aversa, Pallagrello, Casavecchia, Pampanuto, Bombino, Verdeca, Minutolo, Mantonico, Pecorello, Perricone, Carricante, Minnella,Malvasia delle Lipari, Faro, Mamertino, Bovale, Nasco, Semidano, Torbato, Cagnulari",
+        100: "Avanà, Becuet, Baratuciat, Blanc de Morgex|Prié Blanc, Fumin, Petit Rouge, Cornalin, Mayolet, Vuillermin, Rossola, Pignola, Merlara, Enantio, Foja Tonda, Casetta, Recantina, Grapariol, Boschera, Ucelùt, Scimiscià, Pollera Nera, Barsaglina, Foglia Tonda, Colorino, Mammolo, Orpicchio, Centesimino, Famoso, Longanesi|Bursôn, Sagrantino Passito, Caprettone, Catalanesca, Fenile, Ripoli, Ginestra, Sciascinoso, Tintore di Tramonti, Coda di Volpe, Notardomenico, Ottavianello, Prunesta, Nocera, Nieddera, Girò, Caddiu, Arvisionadu"
+      }
     }
   ];
 
+  // Mappa difficoltà domande ("easy" | "medium" | "hard") per tutte le categorie
+  const DIFFICULTY_BY_ID = {
+    // FACILI
+    sistema_solare: "easy",
+    stati_mondo: "easy",
+    regioni_italia: "easy",
+    capoluoghi_italia: "easy",
+    mammiferi: "easy",
+    uccelli: "easy",
+    animali_marini: "easy",
+    insetti_aracnidi: "easy",
+    frutti: "easy",
+    razze_cani: "easy",
+    videogiochi_famosi: "easy",
+    film_disney_pixar: "easy",
+    supereroi: "easy",
+    strumenti_musicali: "easy",
+    formati_pasta: "easy",
+    ingredienti_pizza: "easy",
+    dolci_italiani: "easy",
+    sport_olimpici: "easy",
+    squadre_calcio: "easy",
+    marche_auto: "easy",
+    professioni: "easy",
+    colori: "easy",
+    oggetti_cucina: "easy",
+    capi_abbigliamento: "easy",
+    mezzi_trasporto: "easy",
+    app_social: "easy",
+    verdure_ortaggi: "easy",
+    festivita_ricorrenze: "easy",
+    elementi_meteo_natura: "easy",
+    dessert_frutta_secca_gelato: "easy",
+    mobili_arredamento: "easy",
+    marche_tecnologia: "easy",
+    materie_scolastiche: "easy",
+    oggetti_scuola_ufficio: "easy",
+
+    // MEDIE
+    organi_corpo: "medium",
+    dinosauri: "medium",
+    invenzioni_storia: "medium",
+    elementi_spazio_astronomia: "medium",
+    cose_nello_spazio_scifi: "medium",
+    parti_astronave_auto: "medium",
+    capitali_europee: "medium",
+    isole_mondo: "medium",
+    fiori_piante: "medium",
+    lingue_mondo: "medium",
+    monumenti_mondo: "medium",
+    mari_oceani: "medium",
+    rettili_anfibi: "medium",
+    personaggi_videogiochi: "medium",
+    anime_manga: "medium",
+    cantanti_italiani: "medium",
+    star_wars_lotr_hp: "medium",
+    giochi_tavolo_carte: "medium",
+    mitologia: "medium",
+    generi_musicali: "medium",
+    serie_tv: "medium",
+    cartoni_animati_occidentali: "medium",
+    oscar_film_famosi: "medium",
+    supercattivi_cinema_fumetti: "medium",
+    creature_fantasy_horror: "medium",
+    formaggi_italiani: "medium",
+    bevande_cocktail: "medium",
+    spezie_erbe: "medium",
+    piatti_tipici_italiani: "medium",
+    marchi_moda_lusso: "medium",
+    sportivi_leggendari: "medium",
+    feste_giochi_infanzia: "medium",
+
+    // DIFFICILI
+    costellazioni: "hard",
+    elementi_chimici: "hard",
+    stelle_famose: "hard",
+    linguaggi_programmazione: "hard",
+    missioni_spaziali: "hard",
+    scienziati_famosi: "hard",
+    unita_misura: "hard",
+    pietre_minerali: "hard",
+    fiumi_mondo: "hard",
+    montagne_vulcani: "hard",
+    personaggi_storici: "hard",
+    alberi_bosco_frutto: "hard",
+    fiumi_laghi_italiani: "hard",
+    capitali_mondo_extra_eu: "hard",
+    registi_cinema: "hard",
+    scrittori_poeti: "hard",
+    pittori_artisti: "hard",
+    danze_balli: "hard",
+    ossa_scheletro: "hard",
+    filosofi_pensatori: "hard",
+    imperatori_romani: "hard",
+    compositori_classici: "hard",
+    stati_usa: "hard",
+    deserti_mondo: "hard",
+    valute_monete: "hard",
+    vini_vitigni_italiani: "hard"
+  };
+
   // Compilazione del database in memoria con indice O(1) e statistiche
   const TIER_META = {
-    10:  { key: "plankton", label: "POLVERE COSMICA", points: 10, shards: 1, css: "t-plankton" },
-    15:  { key: "clever",   label: "TROPPO FURBO",    points: 15, shards: 2, css: "t-clever"   },
-    30:  { key: "schooler", label: "METEORA",         points: 30, shards: 3, css: "t-schooler" },
-    60:  { key: "rare",     label: "COMETA RARA",     points: 60, shards: 6, css: "t-rare"     },
-    85:  { key: "deep",     label: "NEBULOSA OSCURA", points: 85, shards: 10, css: "t-deep"    },
-    100: { key: "quasar",   label: "UNO SU UN QUASAR!", points: 100, shards: 18, css: "t-quasar" }
+    10:  { key: "plankton", label: "Comune",            points: 10, shards: 1, css: "t-plankton" },
+    15:  { key: "clever",   label: "Scontata",          points: 15, shards: 2, css: "t-clever"   },
+    30:  { key: "schooler", label: "Buona",             points: 30, shards: 3, css: "t-schooler" },
+    60:  { key: "rare",     label: "Rara",              points: 60, shards: 6, css: "t-rare"     },
+    85:  { key: "deep",     label: "Molto Rara",        points: 85, shards: 10, css: "t-deep"    },
+    100: { key: "quasar",   label: "Uno su un Quasar!", points: 100, shards: 18, css: "t-quasar" }
   };
 
   function basicNormalize(str) {
@@ -1157,6 +1398,7 @@
     return {
       id: cat.id,
       pack: cat.pack,
+      difficulty: cat.difficulty || DIFFICULTY_BY_ID[cat.id] || "medium",
       prompt: cat.prompt,
       entries: entries,
       exactMap: exactMap
@@ -1170,10 +1412,17 @@
     return COMPILED_CATEGORIES[0];
   }
 
-  function getCategoriesForPack(pack) {
-    if (!pack || pack === "all") return COMPILED_CATEGORIES;
-    const filtered = COMPILED_CATEGORIES.filter(function (c) { return c.pack === pack; });
-    return filtered.length > 0 ? filtered : COMPILED_CATEGORIES;
+  function getCategoriesForPack(pack, difficulty) {
+    let list = COMPILED_CATEGORIES;
+    if (difficulty && difficulty !== "all") {
+      const byDiff = list.filter(function (c) { return c.difficulty === difficulty; });
+      if (byDiff.length > 0) list = byDiff;
+    }
+    if (pack && pack !== "all") {
+      const byPack = list.filter(function (c) { return c.pack === pack; });
+      if (byPack.length > 0) list = byPack;
+    }
+    return list;
   }
 
   window.AstroDB = {
