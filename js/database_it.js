@@ -1770,7 +1770,7 @@
   let totalCanonicalAnswers = 0;
   let totalAliases = 0;
 
-  const COMPILED_CATEGORIES = RAW_CATEGORIES.map(function (cat) {
+  function compileSingleCategory(cat) {
     const entries = [];
     const exactMap = Object.create(null);
     const seenCanonical = Object.create(null);
@@ -1825,7 +1825,23 @@
       entries: entries,
       exactMap: exactMap
     };
-  });
+  }
+
+  const COMPILED_CATEGORIES = RAW_CATEGORIES.map(compileSingleCategory);
+  const REGISTERED_IDS = Object.create(null);
+  COMPILED_CATEGORIES.forEach(function (c) { REGISTERED_IDS[c.id] = true; });
+
+  function registerExtraCategories(extraList) {
+    if (!Array.isArray(extraList)) return;
+    extraList.forEach(function (cat) {
+      if (!cat || !cat.id || REGISTERED_IDS[cat.id]) return;
+      REGISTERED_IDS[cat.id] = true;
+      COMPILED_CATEGORIES.push(compileSingleCategory(cat));
+    });
+    window.AstroDB.stats.categoryCount = COMPILED_CATEGORIES.length;
+    window.AstroDB.stats.canonicalCount = totalCanonicalAnswers;
+    window.AstroDB.stats.aliasCount = totalAliases;
+  }
 
   function getCategoryById(id) {
     for (let i = 0; i < COMPILED_CATEGORIES.length; i++) {
@@ -1853,6 +1869,7 @@
     basicNormalize: basicNormalize,
     getCategoryById: getCategoryById,
     getCategoriesForPack: getCategoriesForPack,
+    registerExtraCategories: registerExtraCategories,
     stats: {
       categoryCount: COMPILED_CATEGORIES.length,
       canonicalCount: totalCanonicalAnswers,

@@ -15,8 +15,9 @@
 
   function computeEscalationSpeed(fuseType, sequenceNum, passesInSeq) {
     if (fuseType !== "escalating") return 1.0;
-    const raw = 1.0 + Math.max(0, sequenceNum - 1) * 0.25 + Math.max(0, passesInSeq) * 0.14;
-    return Math.min(3.4, Number(raw.toFixed(2)));
+    // Ogni nuova domanda riparte sempre da 1.0x (velocità normale) e accelera solo durante la domanda corrente
+    const raw = 1.0 + Math.max(0, passesInSeq) * 0.16;
+    return Math.min(3.2, Number(raw.toFixed(2)));
   }
 
   function loadProfile() {
@@ -724,14 +725,9 @@
     return chosen;
   }
 
-  function rollHiddenFuseMs(sequenceNum) {
+  function rollHiddenFuseMs() {
     const preset = FUSE_PRESETS[room.settings.fuse] || FUSE_PRESETS.classic;
-    let raw = preset.minMs + Math.random() * (preset.maxMs - preset.minMs);
-    if (room.settings.fuse === "escalating" && sequenceNum > 1) {
-      const shrink = Math.max(0.58, 1 - (sequenceNum - 1) * 0.08);
-      raw *= shrink;
-    }
-    return Math.round(raw);
+    return Math.round(preset.minMs + Math.random() * (preset.maxMs - preset.minMs));
   }
 
   function hostStartMatch() {
