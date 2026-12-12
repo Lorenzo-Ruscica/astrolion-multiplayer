@@ -870,12 +870,12 @@
 
   function rollRoundModifier(players, categoryId, lastModId, enabled, sequenceNum, roundsWithoutMod, hadRoundModPrev) {
     if (!enabled) return null;
-    // Mai due round consecutivi che iniziano entrambi con un modificatore
-    if (hadRoundModPrev) return null;
 
-    let chance = sequenceNum <= 1 ? 0.15 : 0.22;
-    if ((roundsWithoutMod || 0) >= 3) {
-      chance = 0.45; // assicura che nella partita comunque escano
+    let chance = sequenceNum <= 1 ? 0.25 : 0.34;
+    if (hadRoundModPrev) {
+      chance = 0.12; // raro ma possibile avere due round di fila con modificatore
+    } else if ((roundsWithoutMod || 0) >= 2) {
+      chance = 0.60; // evita troppi round di fila senza eventi
     }
     if (Math.random() > chance) return null;
 
@@ -1102,12 +1102,12 @@
     // Massimo 1 modificatore/imprevisto per round e mai sovrapposto a un modificatore attivo
     if (m._hadRoundMod || m.activeModifier) return out;
     if ((m._midEventsInSeq || 0) >= 1) return out;
-    if (m.passesInSeq < 4) return out;
+    if (m.passesInSeq < 3) return out;
 
     const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
     if (aliveCount < 2) return out;
 
-    const chance = m._hadAnyModPrevSeq ? 0.05 : 0.10;
+    const chance = m._hadAnyModPrevSeq ? 0.10 : 0.16;
     if (Math.random() > chance) return out;
 
     const pool = [
