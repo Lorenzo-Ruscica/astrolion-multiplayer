@@ -773,8 +773,8 @@
       {
         id: "double_pts",
         icon: "💎",
-        title: "PIOGGIA DI STELLE",
-        desc: "Tutte le risposte valgono Punti x2!",
+        title: "PUNTI x2",
+        desc: "Tutte le risposte valgono punti e frammenti doppi!",
         color: "#ffe45e",
         sound: "heal",
         stageClass: "mod-double",
@@ -783,8 +783,8 @@
       {
         id: "blackout",
         icon: "🙈",
-        title: "BLACKOUT RADAR",
-        desc: "Parole già usate oscurate: vai a memoria!",
+        title: "PAROLE NASCOSTE",
+        desc: "Risposte già usate oscurate: vai a memoria!",
         color: "#5b7aff",
         sound: "default",
         stageClass: "",
@@ -793,8 +793,8 @@
       {
         id: "heal_hunt",
         icon: "💚",
-        title: "CACCIA ALLA VITA",
-        desc: "Prima risposta Rara (60+) = +1 ♥ (o +50 pt)",
+        title: "RISPOSTA RARA = +1 ♥",
+        desc: "Prima risposta da 60+ pt cura +1 vita (o +50 pt)",
         color: "#12f29d",
         sound: "heal",
         stageClass: "",
@@ -808,8 +808,8 @@
       pool.push({
         id: "forbid_letter",
         icon: "🚫",
-        title: "LETTERA VIETATA: " + upper,
-        desc: "Vietate risposte che iniziano con «" + upper + "»!",
+        title: "VIETATA LA LETTERA " + upper,
+        desc: "Niente risposte che iniziano con «" + upper + "»!",
         color: "#ff3370",
         sound: "danger",
         stageClass: "",
@@ -822,8 +822,8 @@
       pool.push({
         id: "random_target",
         icon: "🎲",
-        title: "TELETRASPORTO",
-        desc: "La bomba salta su un giocatore a caso!",
+        title: "TURNI A CASO",
+        desc: "La bomba salta su un giocatore casuale!",
         color: "#22e6ff",
         sound: "default",
         stageClass: "",
@@ -832,8 +832,8 @@
       pool.push({
         id: "reverse",
         icon: "🔄",
-        title: "ORBITA INVERSA",
-        desc: "La Supernova gira in senso antiorario!",
+        title: "GIRO AL CONTRARIO",
+        desc: "La bomba gira in senso antiorario!",
         color: "#df57f7",
         sound: "default",
         stageClass: "mod-reverse",
@@ -845,7 +845,7 @@
       pool.push({
         id: "critical_bomb",
         icon: "☠️",
-        title: "SUPERNOVA CRITICA",
+        title: "BOMBA -2 VITE",
         desc: "Se esplode toglie 2 ♥ invece di 1!",
         color: "#ff3370",
         sound: "danger",
@@ -899,8 +899,8 @@
       m.activeModifier = {
         id: "turbo",
         icon: "⚡",
-        title: "TURBO SOLARE",
-        desc: "Miccia accelerata a 1.55x!",
+        title: "BOMBA VELOCE 1.55x",
+        desc: "La miccia corre molto più veloce!",
         color: "#ff8c24",
         sound: "danger",
         stageClass: "mod-turbo",
@@ -910,7 +910,7 @@
       out.midEvent = {
         id: "turbo",
         icon: "⚡",
-        text: "TURBO SOLARE! Miccia a 1.55x per 3 turni!",
+        text: "BOMBA VELOCE 1.55x! Per 3 turni!",
         color: "#ff8c24",
         sound: "danger"
       };
@@ -918,8 +918,8 @@
       m.activeModifier = {
         id: "freeze",
         icon: "🧊",
-        title: "ZERO ASSOLUTO",
-        desc: "Supernova congelata a 0.55x!",
+        title: "BOMBA LENTA 0.55x",
+        desc: "La miccia rallenta quasi a metà!",
         color: "#67e8f9",
         sound: "freeze",
         stageClass: "mod-freeze",
@@ -929,7 +929,7 @@
       out.midEvent = {
         id: "freeze",
         icon: "🧊",
-        text: "ZERO ASSOLUTO! Bomba rallentata per 3 turni!",
+        text: "BOMBA LENTA 0.55x! Respiro per 3 turni!",
         color: "#67e8f9",
         sound: "freeze"
       };
@@ -937,8 +937,8 @@
       m.activeModifier = {
         id: "zero_g",
         icon: "🙃",
-        title: "GRAVITÀ ZERO",
-        desc: "Arena capovolta sottosopra!",
+        title: "ARENA CAPOVOLTA",
+        desc: "Schermo a testa in giù a 180°!",
         color: "#df57f7",
         sound: "default",
         stageClass: "mod-zero-g",
@@ -947,7 +947,7 @@
       out.midEvent = {
         id: "zero_g",
         icon: "🙃",
-        text: "GRAVITÀ ZERO! Arena a testa in giù!",
+        text: "ARENA CAPOVOLTA! Schermo a testa in giù!",
         color: "#df57f7",
         sound: "default"
       };
@@ -955,8 +955,8 @@
       m.activeModifier = {
         id: "blackout",
         icon: "🙈",
-        title: "BLACKOUT RADAR",
-        desc: "Parole già usate oscurate!",
+        title: "PAROLE NASCOSTE",
+        desc: "Risposte già usate oscurate!",
         color: "#5b7aff",
         sound: "default",
         stageClass: "",
@@ -965,7 +965,7 @@
       out.midEvent = {
         id: "blackout",
         icon: "🙈",
-        text: "BLACKOUT RADAR! Parole oscurate per 3 turni!",
+        text: "PAROLE NASCOSTE! Tutto oscurato per 3 turni!",
         color: "#5b7aff",
         sound: "default"
       };
@@ -973,8 +973,8 @@
       m.activeModifier = {
         id: "random_target",
         icon: "🎲",
-        title: "TELETRASPORTO",
-        desc: "La bomba salta su un giocatore a caso!",
+        title: "TURNI A CASO",
+        desc: "La bomba salta su un giocatore casuale!",
         color: "#22e6ff",
         sound: "default",
         stageClass: "",
@@ -983,7 +983,7 @@
       out.midEvent = {
         id: "random_target",
         icon: "🎲",
-        text: "TELETRASPORTO! Prossimi 4 bersagli casuali!",
+        text: "TURNI A CASO! Prossimi 4 bersagli casuali!",
         color: "#22e6ff",
         sound: "default"
       };
@@ -993,8 +993,8 @@
         m.activeModifier = {
           id: "reverse",
           icon: "🔄",
-          title: "ORBITA INVERSA",
-          desc: m.direction === -1 ? "Senso antiorario!" : "Senso orario ripristinato!",
+          title: "GIRO AL CONTRARIO",
+          desc: m.direction === -1 ? "La bomba gira in senso antiorario!" : "Senso orario ripristinato!",
           color: "#df57f7",
           sound: "default",
           stageClass: m.direction === -1 ? "mod-reverse" : "",
@@ -1004,7 +1004,7 @@
       out.midEvent = {
         id: "reverse",
         icon: "🔄",
-        text: "ORBITA INVERSA! La bomba cambia senso!",
+        text: "GIRO AL CONTRARIO! La bomba cambia senso!",
         color: "#df57f7",
         sound: "default"
       };
@@ -1015,7 +1015,7 @@
       out.midEvent = {
         id: "hyper_skip",
         icon: "🦘",
-        text: "IPER-SALTO! Salta " + skippedName + "!",
+        text: "SALTA UN GIOCATORE! Saltato " + skippedName + "!",
         color: "#12f29d",
         sound: "default"
       };
@@ -1024,7 +1024,7 @@
       out.midEvent = {
         id: "boomerang",
         icon: "🪃",
-        text: "BOOMERANG! Risponde ancora " + player.name + "!",
+        text: "TOCCA ANCORA A " + player.name + "! Rispondi di nuovo!",
         color: "#ffc425",
         sound: "danger"
       };
@@ -1622,8 +1622,8 @@
       }
     } else if (m.direction === -1) {
       $("arena-modifier-icon").textContent = "🔄";
-      $("arena-modifier-title").textContent = "ORBITA INVERSA";
-      $("arena-modifier-desc").textContent = "La Supernova gira in senso antiorario!";
+      $("arena-modifier-title").textContent = "GIRO AL CONTRARIO";
+      $("arena-modifier-desc").textContent = "La bomba gira in senso antiorario!";
       bar.style.borderColor = "#df57f7";
       $("arena-modifier-title").style.color = "#df57f7";
       $("arena-modifier-turns").classList.add("hidden");
@@ -2157,7 +2157,7 @@
         }
 
         if (dir === -1) {
-          const revText = "↺ INVERSA";
+          const revText = "↺ AL CONTRARIO";
           ctx.font = "bold 11px Silkscreen, monospace";
           ctx.textAlign = "center";
           const rw = Math.ceil(ctx.measureText(revText).width) + 12;
