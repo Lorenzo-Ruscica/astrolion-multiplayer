@@ -937,6 +937,35 @@ body.crt-on .crt-overlay {
   box-shadow: 0 0 16px rgba(223, 87, 247, 0.35), 0 6px 0 #000;
 }
 
+.orbital-stage-wrap.mod-hidden-fuse {
+  border-color: #94a3b8;
+  box-shadow: 0 0 16px rgba(148, 163, 184, 0.3), 0 6px 0 #000;
+}
+
+.orbital-stage-wrap.mod-no-buffer {
+  border-color: #fb7185;
+  box-shadow: 0 0 18px rgba(251, 113, 133, 0.38), 0 6px 0 #000;
+}
+
+.orbital-stage-wrap.mod-leader {
+  border-color: var(--amber);
+  box-shadow: 0 0 18px rgba(255, 196, 37, 0.35), 0 6px 0 #000;
+}
+
+.arena-prompt-box.mod-blink-prompt .prompt-question {
+  animation: blinkPrompt 2.4s ease-in-out infinite;
+}
+
+@keyframes blinkPrompt {
+  0%, 48%, 100% { opacity: 1; }
+  60%, 88% { opacity: 0.04; }
+}
+
+.arena-console.mod-password .answer-input {
+  letter-spacing: 3px;
+  border-color: var(--quasar);
+}
+
 .used-chips-wrap.mod-blackout .used-chip {
   color: transparent;
   background: #111730;

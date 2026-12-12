@@ -776,6 +776,98 @@
     return candidates[Math.floor(Math.random() * candidates.length)];
   }
 
+  function getCategoryModifierStats(categoryId) {
+    const cat = window.AstroDB.getCategoryById(categoryId);
+    const res = { minLen7Ok: false, maxLen6Ok: false, noCommonOk: false, requiredChar: null };
+    if (!cat || !cat.entries || cat.entries.length < 25) return res;
+
+    const total = cat.entries.length;
+    let len7Total = 0, len7Common = 0;
+    let len6Total = 0, len6Common = 0;
+    let tier30Plus = 0;
+    const reqLetters = ["r", "t", "s", "n", "l", "c", "m", "p", "d", "v", "g", "b"];
+    const charCounts = Object.create(null);
+    reqLetters.forEach(function (ch) { charCounts[ch] = { total: 0, common: 0 }; });
+
+    for (let i = 0; i < total; i++) {
+      const e = cat.entries[i];
+      const clean = String(e.canonicalKey || "").replace(/[^a-z0-9]/g, "");
+      if (clean.length >= 7) {
+        len7Total++;
+        if (e.tier <= 30) len7Common++;
+      }
+      if (clean.length <= 6 && clean.length >= 2) {
+        len6Total++;
+        if (e.tier <= 30) len6Common++;
+      }
+      if (e.tier >= 30) tier30Plus++;
+
+      for (let j = 0; j < reqLetters.length; j++) {
+        const ch = reqLetters[j];
+        if (clean.indexOf(ch) !== -1) {
+          charCounts[ch].total++;
+          if (e.tier <= 30) charCounts[ch].common++;
+        }
+      }
+    }
+
+    res.minLen7Ok = len7Total >= 20 && len7Common >= 4;
+    res.maxLen6Ok = len6Total >= 18 && len6Common >= 4;
+    res.noCommonOk = tier30Plus >= 22;
+
+    const validReq = reqLetters.filter(function (ch) {
+      return charCounts[ch].total >= 22 && charCounts[ch].common >= 6 && (total - charCounts[ch].total) >= Math.max(5, Math.floor(total * 0.2));
+    });
+    if (validReq.length > 0) {
+      res.requiredChar = validReq[Math.floor(Math.random() * validReq.length)];
+    }
+    return res;
+  }
+
+  function getActiveValidationOptions(m) {
+    const mod = m && m.activeModifier;
+    if (!mod) return {};
+    return {
+      forbiddenInitial: mod.id === "forbid_letter" ? mod.letter : null,
+      minLen: mod.id === "min_len_7" ? 7 : 0,
+      maxLen: mod.id === "max_len_6" ? 6 : 0,
+      requiredChar: mod.id === "must_contain_char" ? mod.requiredChar : null,
+      minTier: mod.id === "no_common" ? 30 : 0,
+      avoidTier10: mod.id === "common_boomerang"
+    };
+  }
+
+  function findLeaderAliveIndex(players) {
+    let bestIdx = -1;
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i];
+      if (!p.alive) continue;
+      if (bestIdx === -1) {
+        bestIdx = i;
+      } else {
+        const cur = players[bestIdx];
+        if (p.hearts > cur.hearts || (p.hearts === cur.hearts && (p.points || 0) > (cur.points || 0))) {
+          bestIdx = i;
+        }
+      }
+    }
+    return bestIdx === -1 ? 0 : bestIdx;
+  }
+
+  function shufflePlayersArray(players) {
+    if (!players || players.length < 3) return;
+    const before = players.map(function (p) { return p.id; }).join(",");
+    for (let attempt = 0; attempt < 5; attempt++) {
+      for (let i = players.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = players[i];
+        players[i] = players[j];
+        players[j] = tmp;
+      }
+      if (players.map(function (p) { return p.id; }).join(",") !== before) break;
+    }
+  }
+
   function rollRoundModifier(players, categoryId, lastModId, enabled, sequenceNum, roundsWithoutMod, hadRoundModPrev) {
     if (!enabled) return null;
     // Mai due round consecutivi che iniziano entrambi con un modificatore
@@ -791,6 +883,7 @@
     const aliveCount = alive.length;
     const hasMultiHeart = alive.some(function (p) { return p.hearts >= 2; });
     const forbiddenLetter = pickForbiddenLetterForCategory(categoryId);
+    const catStats = getCategoryModifierStats(categoryId);
 
     const pool = [
       {
@@ -823,6 +916,66 @@
         stageClass: "",
         turnsLeft: 0,
         healedDone: false
+      },
+      {
+        id: "common_boomerang",
+        icon: "⚠️",
+        title: "PAROLA BANALE = TOCCA ANCORA A TE",
+        desc: "Se dai una risposta Comune (10 pt) devi risponderne un'altra!",
+        color: "#ffc425",
+        sound: "danger",
+        stageClass: "",
+        turnsLeft: 0
+      },
+      {
+        id: "hidden_fuse",
+        icon: "💣",
+        title: "MICCIA NASCOSTA",
+        desc: "La bomba non cambia colore né accelera i beep: tensione pura!",
+        color: "#94a3b8",
+        sound: "danger",
+        stageClass: "mod-hidden-fuse",
+        turnsLeft: 0
+      },
+      {
+        id: "no_buffer",
+        icon: "⏳",
+        title: "NIENTE SCUDO 8 SECONDI",
+        desc: "Passando la bomba il tempo residuo NON si rialza a 8 secondi!",
+        color: "#fb7185",
+        sound: "danger",
+        stageClass: "mod-no-buffer",
+        turnsLeft: 0
+      },
+      {
+        id: "rare_shield",
+        icon: "🛡️",
+        title: "RISPOSTA RARA = SCUDO",
+        desc: "Con una risposta Molto Rara (85+) pari la tua prossima esplosione!",
+        color: "#22e6ff",
+        sound: "heal",
+        stageClass: "",
+        turnsLeft: 0
+      },
+      {
+        id: "steal_points",
+        icon: "💰",
+        title: "RISPOSTA RARA = RUBA 50 PT",
+        desc: "Ogni risposta Rara (60+) ruba 50 punti al primo in classifica!",
+        color: "#ffe45e",
+        sound: "heal",
+        stageClass: "mod-double",
+        turnsLeft: 0
+      },
+      {
+        id: "blink_prompt",
+        icon: "🔦",
+        title: "DOMANDA A INTERMITTENZA",
+        desc: "La domanda in alto sparisce e riappare ogni 2 secondi!",
+        color: "#22e6ff",
+        sound: "default",
+        stageClass: "",
+        turnsLeft: 0
       }
     ];
 
@@ -837,6 +990,60 @@
         sound: "danger",
         stageClass: "",
         letter: forbiddenLetter,
+        turnsLeft: 0
+      });
+    }
+
+    if (catStats.minLen7Ok) {
+      pool.push({
+        id: "min_len_7",
+        icon: "📏",
+        title: "MINIMO 7 LETTERE",
+        desc: "Valgono solo risposte lunghe almeno 7 lettere!",
+        color: "#22e6ff",
+        sound: "default",
+        stageClass: "",
+        turnsLeft: 0
+      });
+    }
+
+    if (catStats.maxLen6Ok) {
+      pool.push({
+        id: "max_len_6",
+        icon: "🤏",
+        title: "MASSIMO 6 LETTERE",
+        desc: "Valgono solo risposte corte da massimo 6 lettere!",
+        color: "#ffc425",
+        sound: "default",
+        stageClass: "",
+        turnsLeft: 0
+      });
+    }
+
+    if (catStats.requiredChar) {
+      const reqUp = catStats.requiredChar.toUpperCase();
+      pool.push({
+        id: "must_contain_char",
+        icon: "🔤",
+        title: "DEVE CONTENERE LA «" + reqUp + "»",
+        desc: "Ogni risposta deve contenere la lettera «" + reqUp + "»!",
+        color: "#df57f7",
+        sound: "default",
+        stageClass: "",
+        requiredChar: catStats.requiredChar,
+        turnsLeft: 0
+      });
+    }
+
+    if (catStats.noCommonOk) {
+      pool.push({
+        id: "no_common",
+        icon: "🎯",
+        title: "VIETATE LE RISPOSTE BANALI",
+        desc: "Le risposte Comuni (10) e Scontate (15) non valgono: serve 30+!",
+        color: "#ff3370",
+        sound: "danger",
+        stageClass: "",
         turnsLeft: 0
       });
     }
@@ -883,7 +1090,14 @@
   }
 
   function maybeRollMidTurnModifier(m, prevIndex, player) {
-    const out = { midEvent: null, skipSteps: 1, forceSelf: false };
+    const out = {
+      midEvent: null,
+      skipSteps: 1,
+      forceSelf: false,
+      doShuffle: false,
+      swappedCategory: null,
+      introMs: MOD_MID_INTRO_MS
+    };
     if (!m.modifiersEnabled) return out;
     // Massimo 1 modificatore/imprevisto per round e mai sovrapposto a un modificatore attivo
     if (m._hadRoundMod || m.activeModifier) return out;
@@ -896,9 +1110,12 @@
     const chance = m._hadAnyModPrevSeq ? 0.05 : 0.10;
     if (Math.random() > chance) return out;
 
-    const pool = ["turbo", "freeze", "zero_g", "blackout", "boomerang"];
+    const pool = [
+      "turbo", "freeze", "zero_g", "blackout", "boomerang",
+      "swap_prompt", "double_answer", "password_input", "hidden_fuse", "blink_prompt"
+    ];
     if (aliveCount >= 3) {
-      pool.push("reverse", "hyper_skip", "random_target");
+      pool.push("reverse", "hyper_skip", "random_target", "shuffle_seats", "hunt_leader");
     }
 
     const filtered = pool.filter(function (id) { return id !== m._lastModId; });
@@ -1042,6 +1259,134 @@
         color: "#ffc425",
         sound: "danger"
       };
+    } else if (chosen === "swap_prompt") {
+      const newCat = pickNextCategory();
+      if (newCat && newCat.id !== m.categoryId) {
+        m.categoryId = newCat.id;
+        m.prompt = newCat.prompt;
+        m.usedCanonicalMap = Object.create(null);
+        m.usedWordsList = [];
+        out.swappedCategory = { categoryId: newCat.id, prompt: newCat.prompt };
+        out.introMs = 2800;
+        out.midEvent = {
+          id: "swap_prompt",
+          icon: "🌀",
+          text: "CAMBIO DOMANDA AL VOLO! " + newCat.prompt,
+          color: "#22e6ff",
+          sound: "danger"
+        };
+      } else {
+        out.forceSelf = true;
+        out.midEvent = {
+          id: "boomerang",
+          icon: "🪃",
+          text: "TOCCA ANCORA A " + player.name + "! Rispondi di nuovo!",
+          color: "#ffc425",
+          sound: "danger"
+        };
+      }
+    } else if (chosen === "double_answer") {
+      m.activeModifier = {
+        id: "double_answer",
+        icon: "⚡",
+        title: "2 RISPOSTE PER PASSARE",
+        desc: "Servono 2 parole valide di fila per passare la bomba!",
+        color: "#ffc425",
+        sound: "danger",
+        stageClass: "",
+        turnsLeft: 3,
+        comboLeft: 2
+      };
+      out.midEvent = {
+        id: "double_answer",
+        icon: "⚡",
+        text: "2 RISPOSTE PER PASSARE! Per i prossimi 3 turni!",
+        color: "#ffc425",
+        sound: "danger"
+      };
+    } else if (chosen === "shuffle_seats") {
+      out.doShuffle = true;
+      out.midEvent = {
+        id: "shuffle_seats",
+        icon: "🔀",
+        text: "TUTTI MESCOLATI! Ordine sul cerchio rimescolato!",
+        color: "#12f29d",
+        sound: "default"
+      };
+    } else if (chosen === "hunt_leader") {
+      const leaderIdx = findLeaderAliveIndex(m.players);
+      const leaderName = m.players[leaderIdx] ? m.players[leaderIdx].name : "il leader";
+      m.activeModifier = {
+        id: "hunt_leader",
+        icon: "👑",
+        title: "TUTTI CONTRO IL LEADER",
+        desc: "La bomba rimbalza sempre verso " + leaderName + "!",
+        color: "#ffc425",
+        sound: "danger",
+        stageClass: "mod-leader",
+        turnsLeft: 4
+      };
+      out.midEvent = {
+        id: "hunt_leader",
+        icon: "👑",
+        text: "TUTTI CONTRO IL LEADER! Bersaglio su " + leaderName + "!",
+        color: "#ffc425",
+        sound: "danger"
+      };
+    } else if (chosen === "password_input") {
+      m.activeModifier = {
+        id: "password_input",
+        icon: "🔒",
+        title: "SCRITTURA NASCOSTA (••••)",
+        desc: "Mentre scrivi vedi solo pallini: fidati della tastiera!",
+        color: "#df57f7",
+        sound: "default",
+        stageClass: "",
+        turnsLeft: 3
+      };
+      out.midEvent = {
+        id: "password_input",
+        icon: "🔒",
+        text: "SCRITTURA NASCOSTA! Input oscurato per 3 turni!",
+        color: "#df57f7",
+        sound: "default"
+      };
+    } else if (chosen === "hidden_fuse") {
+      m.activeModifier = {
+        id: "hidden_fuse",
+        icon: "💣",
+        title: "MICCIA NASCOSTA",
+        desc: "La bomba non cambia colore né accelera i beep!",
+        color: "#94a3b8",
+        sound: "danger",
+        stageClass: "mod-hidden-fuse",
+        turnsLeft: 3
+      };
+      out.midEvent = {
+        id: "hidden_fuse",
+        icon: "💣",
+        text: "MICCIA NASCOSTA! Nessun segnale per 3 turni!",
+        color: "#94a3b8",
+        sound: "danger"
+      };
+    } else if (chosen === "blink_prompt") {
+      m.activeModifier = {
+        id: "blink_prompt",
+        icon: "🔦",
+        title: "DOMANDA A INTERMITTENZA",
+        desc: "La domanda sparisce e riappare ogni 2 secondi!",
+        color: "#22e6ff",
+        sound: "default",
+        stageClass: "",
+        turnsLeft: 3
+      };
+      out.midEvent = {
+        id: "blink_prompt",
+        icon: "🔦",
+        text: "DOMANDA A INTERMITTENZA! Per i prossimi 3 turni!",
+        color: "#22e6ff",
+        sound: "default"
+      };
     }
 
     return out;
@@ -1093,6 +1438,7 @@
         skill: p.skill || room.settings.botSkill,
         hearts: Number(room.settings.lives) || 2,
         maxHearts: Number(room.settings.lives) || 2,
+        shield: false,
         alive: true,
         answersCount: 0,
         points: 0,
@@ -1276,12 +1622,8 @@
     const player = m.players[m.holderIndex];
     if (!player || !player.alive) return;
 
-    const forbiddenInitial = (m.activeModifier && m.activeModifier.id === "forbid_letter")
-      ? m.activeModifier.letter
-      : null;
-    const result = window.AstroValidator.validateAnswer(m.categoryId, rawText, m.usedCanonicalMap, {
-      forbiddenInitial: forbiddenInitial
-    });
+    const valOpts = getActiveValidationOptions(m);
+    const result = window.AstroValidator.validateAnswer(m.categoryId, rawText, m.usedCanonicalMap, valOpts);
 
     if (!result.ok) {
       if (playerId === window.AstroNet.peerId) {
@@ -1318,6 +1660,45 @@
       }
     }
 
+    let shieldGainedName = null;
+    if (m.activeModifier && m.activeModifier.id === "rare_shield" && result.tier >= 85 && !player.shield) {
+      player.shield = true;
+      shieldGainedName = player.name;
+    }
+
+    let stealInfo = null;
+    if (m.activeModifier && m.activeModifier.id === "steal_points" && result.tier >= 60) {
+      let bestVictim = null;
+      for (let i = 0; i < m.players.length; i++) {
+        const cand = m.players[i];
+        if (cand.id === player.id) continue;
+        if ((cand.points || 0) > 0 && (!bestVictim || cand.points > bestVictim.points)) {
+          bestVictim = cand;
+        }
+      }
+      if (bestVictim) {
+        const stolen = Math.min(50, bestVictim.points);
+        bestVictim.points -= stolen;
+        earnedPoints += stolen;
+        stealInfo = {
+          thiefName: player.name,
+          victimId: bestVictim.id,
+          victimName: bestVictim.name,
+          victimNewPoints: bestVictim.points,
+          amount: stolen
+        };
+      } else {
+        earnedPoints += 25;
+        stealInfo = {
+          thiefName: player.name,
+          victimId: null,
+          victimName: null,
+          victimNewPoints: 0,
+          amount: 25
+        };
+      }
+    }
+
     player.answersCount++;
     player.points += earnedPoints;
     player.shardsEarned += earnedShards;
@@ -1342,8 +1723,27 @@
     m.passesInSeq = (m.passesInSeq || 0) + 1;
     m.speedMult = computeEscalationSpeed(room.settings.fuse, m.sequenceNum, m.passesInSeq);
 
-    // Decrementa eventuali modificatori temporanei a turni
-    if (m.activeModifier && m.activeModifier.turnsLeft > 0) {
+    const prevIndex = m.holderIndex;
+    let commonBounceNotice = null;
+    let comboHoldNotice = null;
+    let holdSamePlayer = false;
+
+    // Modificatore "2 RISPOSTE PER PASSARE"
+    if (m.activeModifier && m.activeModifier.id === "double_answer") {
+      if ((m.activeModifier.comboLeft || 2) > 1) {
+        m.activeModifier.comboLeft = 1;
+        holdSamePlayer = true;
+        comboHoldNotice = "⚡ " + player.name + " (1/2) — Un'altra risposta per passare!";
+      } else {
+        m.activeModifier.turnsLeft--;
+        if (m.activeModifier.turnsLeft <= 0) {
+          m.activeModifier = null;
+        } else {
+          m.activeModifier.comboLeft = 2;
+        }
+      }
+    } else if (m.activeModifier && m.activeModifier.turnsLeft > 0) {
+      // Decrementa gli altri modificatori temporanei a turni
       m.activeModifier.turnsLeft--;
       if (m.activeModifier.turnsLeft <= 0) {
         if (m.activeModifier.id === "turbo" || m.activeModifier.id === "freeze") {
@@ -1353,23 +1753,49 @@
       }
     }
 
-    // Possibile imprevisto casuale durante la partita
-    const prevIndex = m.holderIndex;
-    const midRes = maybeRollMidTurnModifier(m, prevIndex, player);
+    // Modificatore "PAROLA BANALE = TOCCA ANCORA A TE"
+    if (!holdSamePlayer && m.activeModifier && m.activeModifier.id === "common_boomerang" && result.tier <= 10) {
+      holdSamePlayer = true;
+      commonBounceNotice = "⚠️ «" + result.canonical + "» è troppo banale! Tocca ancora a " + player.name + "!";
+    }
 
-    // Regola degli 8 secondi (sempre garantita anche su Boomerang!)
-    const minBufferMs = (Number(room.settings.minBuffer) || 8) * 1000;
-    if (m._fuseRemainingMs < minBufferMs) {
-      m._fuseRemainingMs = minBufferMs;
+    // Possibile imprevisto casuale durante la partita (solo se il turno sta passando)
+    const midRes = holdSamePlayer
+      ? { midEvent: null, skipSteps: 1, forceSelf: false, doShuffle: false, swappedCategory: null, introMs: 0 }
+      : maybeRollMidTurnModifier(m, prevIndex, player);
+
+    // Regola degli 8 secondi (disattivata con "NIENTE SCUDO 8 SECONDI", tranne piccolo margine su Boomerang/Cambio domanda)
+    const isNoBuffer = !!(m.activeModifier && m.activeModifier.id === "no_buffer");
+    if (!isNoBuffer) {
+      const minBufferMs = (Number(room.settings.minBuffer) || 8) * 1000;
+      if (m._fuseRemainingMs < minBufferMs) {
+        m._fuseRemainingMs = minBufferMs;
+      }
+    } else if (midRes.forceSelf || midRes.swappedCategory) {
+      if (m._fuseRemainingMs < 3500) m._fuseRemainingMs = 3500;
     }
 
     let nextIndex;
-    if (midRes.forceSelf) {
+    if (holdSamePlayer || midRes.forceSelf) {
       nextIndex = prevIndex;
+    } else if (m.activeModifier && m.activeModifier.id === "hunt_leader") {
+      const leaderIdx = findLeaderAliveIndex(m.players);
+      nextIndex = leaderIdx !== prevIndex
+        ? leaderIdx
+        : getNextAliveIndex(prevIndex, m.direction || 1, 1);
     } else if (m.activeModifier && m.activeModifier.id === "random_target") {
       nextIndex = pickRandomAliveIndex(prevIndex);
     } else {
       nextIndex = getNextAliveIndex(prevIndex, m.direction || 1, midRes.skipSteps);
+    }
+
+    let shuffledPlayerIds = null;
+    const targetNextId = m.players[nextIndex].id;
+    if (midRes.doShuffle) {
+      shufflePlayersArray(m.players);
+      shuffledPlayerIds = m.players.map(function (pl) { return pl.id; });
+      const newIdx = m.players.findIndex(function (pl) { return pl.id === targetNextId; });
+      if (newIdx !== -1) nextIndex = newIdx;
     }
 
     m.holderIndex = nextIndex;
@@ -1377,6 +1803,7 @@
     m.liveTypingText = "";
 
     const pauseForMod = !!midRes.midEvent;
+    const pauseDuration = pauseForMod ? (midRes.introMs || MOD_MID_INTRO_MS) : 0;
     if (pauseForMod) {
       m.phase = "MOD_INTRO";
     }
@@ -1403,9 +1830,16 @@
       direction: m.direction || 1,
       activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
       midEvent: midRes.midEvent,
+      swappedCategory: midRes.swappedCategory,
+      shuffledPlayerIds: shuffledPlayerIds,
+      comboHoldNotice: comboHoldNotice,
+      commonBounceNotice: commonBounceNotice,
       pauseForMod: pauseForMod,
-      introMs: pauseForMod ? MOD_MID_INTRO_MS : 0,
+      introMs: pauseDuration,
       healedInfo: healedInfo,
+      shieldGainedName: shieldGainedName,
+      playerShield: !!player.shield,
+      stealInfo: stealInfo,
       playerHearts: player.hearts,
       playerStats: {
         answersCount: player.answersCount,
@@ -1417,7 +1851,7 @@
     applyAcceptedAnswerEvent(eventPayload);
     broadcastRoomPacket(eventPayload);
     if (pauseForMod) {
-      hostScheduleModIntroResume(MOD_MID_INTRO_MS);
+      hostScheduleModIntroResume(pauseDuration);
     } else {
       scheduleBotIfNeeded();
     }
@@ -1433,7 +1867,13 @@
 
     m.phase = "EXPLOSION";
     const victim = m.players[m.holderIndex];
-    const dmg = (m.activeModifier && m.activeModifier.id === "critical_bomb") ? 2 : 1;
+    let dmg = (m.activeModifier && m.activeModifier.id === "critical_bomb") ? 2 : 1;
+    let shieldBlocked = false;
+    if (victim.shield) {
+      victim.shield = false;
+      dmg = 0;
+      shieldBlocked = true;
+    }
     victim.hearts = Math.max(0, victim.hearts - dmg);
     let eliminated = false;
     if (victim.hearts <= 0) {
@@ -1449,6 +1889,7 @@
       victimName: victim.name,
       victimIndex: m.holderIndex,
       damage: dmg,
+      shieldBlocked: shieldBlocked,
       remainingHearts: victim.hearts,
       eliminated: eliminated
     };
@@ -1614,16 +2055,19 @@
     const holder = m.players[m.holderIndex];
     if (!holder || !holder.isBot || !holder.alive) return;
 
-    const botForbidden = (m.activeModifier && m.activeModifier.id === "forbid_letter")
-      ? m.activeModifier.letter
-      : null;
+    const botOpts = getActiveValidationOptions(m);
 
     cancelActiveBotFn = window.AstroBots.scheduleBotTurn({
       categoryId: m.categoryId,
       usedCanonicalMap: m.usedCanonicalMap,
       skill: holder.skill || room.settings.botSkill,
       speedMult: (m.speedMult || 1.0) * (m.modSpeedMult || 1.0),
-      forbiddenInitial: botForbidden,
+      forbiddenInitial: botOpts.forbiddenInitial || null,
+      minLen: botOpts.minLen || 0,
+      maxLen: botOpts.maxLen || 0,
+      requiredChar: botOpts.requiredChar || null,
+      minTier: botOpts.minTier || 0,
+      avoidTier10: !!botOpts.avoidTier10,
       onTyping: function (partial) {
         if (!room || !room.match || room.match.holderId !== holder.id) return;
         if (room.settings.liveTyping) {
@@ -1729,12 +2173,21 @@
     const stage = $("orbital-stage-wrap");
     const usedWrap = $("used-answers-list");
     const feedWrap = $("arena-answer-feed");
+    const promptBox = $("arena-prompt-box");
+    const consoleEl = $("arena-console");
+    const inputEl = $("input-answer");
     if (!bar || !stage || !usedWrap) return;
 
-    const modClasses = ["mod-zero-g", "mod-turbo", "mod-freeze", "mod-critical", "mod-double", "mod-reverse"];
+    const modClasses = [
+      "mod-zero-g", "mod-turbo", "mod-freeze", "mod-critical", "mod-double", "mod-reverse",
+      "mod-hidden-fuse", "mod-no-buffer", "mod-leader"
+    ];
     modClasses.forEach(function (c) { stage.classList.remove(c); });
     usedWrap.classList.remove("mod-blackout");
     if (feedWrap) feedWrap.classList.remove("mod-blackout");
+    if (promptBox) promptBox.classList.remove("mod-blink-prompt");
+    if (consoleEl) consoleEl.classList.remove("mod-password");
+    if (inputEl && inputEl.type !== "text") inputEl.type = "text";
 
     if (!room || !room.match) {
       bar.classList.add("hidden");
@@ -1752,7 +2205,12 @@
       $("arena-modifier-title").style.color = mod.color || "#df57f7";
 
       const turnsEl = $("arena-modifier-turns");
-      if (mod.turnsLeft && mod.turnsLeft > 0) {
+      if (mod.id === "double_answer" && mod.turnsLeft > 0) {
+        const stepTag = (mod.comboLeft === 1) ? " · 1/2 fatta!" : "";
+        turnsEl.textContent = mod.turnsLeft + (mod.turnsLeft === 1 ? " turno" : " turni") + stepTag;
+        turnsEl.style.color = mod.color || "#ffc425";
+        turnsEl.classList.remove("hidden");
+      } else if (mod.turnsLeft && mod.turnsLeft > 0) {
         turnsEl.textContent = mod.turnsLeft + (mod.turnsLeft === 1 ? " turno" : " turni");
         turnsEl.style.color = mod.color || "#df57f7";
         turnsEl.classList.remove("hidden");
@@ -1769,6 +2227,13 @@
       if (mod.id === "blackout") {
         usedWrap.classList.add("mod-blackout");
         if (feedWrap) feedWrap.classList.add("mod-blackout");
+      }
+      if (mod.id === "blink_prompt" && promptBox) {
+        promptBox.classList.add("mod-blink-prompt");
+      }
+      if (mod.id === "password_input") {
+        if (consoleEl) consoleEl.classList.add("mod-password");
+        if (inputEl) inputEl.type = "password";
       }
     } else if (m.direction === -1) {
       $("arena-modifier-icon").textContent = "🔄";
@@ -1830,6 +2295,8 @@
     const holder = m.players.find(function (p) { return p.id === m.holderId; });
     const isMyTurn = m.phase === "TURN" && m.holderId === window.AstroNet.peerId;
     const isBlackout = !!(m.activeModifier && m.activeModifier.id === "blackout");
+    const isPassword = !!(m.activeModifier && m.activeModifier.id === "password_input");
+    const comboNeedsOneMore = !!(m.activeModifier && m.activeModifier.id === "double_answer" && m.activeModifier.comboLeft === 1);
     if (m.phase === "MOD_INTRO") {
       const nextIsMe = m.holderId === window.AstroNet.peerId;
       $("holder-name-label").textContent = nextIsMe
@@ -1838,11 +2305,12 @@
       $("holder-typing-preview").textContent = "";
       return;
     }
+    const extraTag = comboNeedsOneMore ? " (ancora 1 risposta!)" : "";
     $("holder-name-label").textContent = isMyTurn
-      ? "È IL TUO TURNO!"
-      : (holder ? "Turno di " + holder.name : "");
+      ? ("È IL TUO TURNO!" + extraTag)
+      : (holder ? "Turno di " + holder.name + extraTag : "");
     $("holder-typing-preview").textContent = (!isMyTurn && m.liveTypingText)
-      ? (isBlackout ? "« ??? »" : "« " + m.liveTypingText + "▌ »")
+      ? (isBlackout ? "« ??? »" : (isPassword ? "« " + "•".repeat(m.liveTypingText.length) + " »" : "« " + m.liveTypingText + "▌ »"))
       : "";
   }
 
@@ -1884,9 +2352,31 @@
     const m = room.match;
     if (!m) return;
 
-    m.usedCanonicalMap[ev.canonicalKey] = ev.playerName;
-    if (m.usedWordsList.indexOf(ev.canonical) === -1) {
-      m.usedWordsList.unshift(ev.canonical);
+    if (Array.isArray(ev.shuffledPlayerIds) && ev.shuffledPlayerIds.length === m.players.length) {
+      const byId = Object.create(null);
+      m.players.forEach(function (pl) { byId[pl.id] = pl; });
+      const reordered = [];
+      ev.shuffledPlayerIds.forEach(function (id) {
+        if (byId[id]) reordered.push(byId[id]);
+      });
+      if (reordered.length === m.players.length) {
+        m.players = reordered;
+      }
+    }
+
+    if (ev.swappedCategory && ev.swappedCategory.categoryId) {
+      m.categoryId = ev.swappedCategory.categoryId;
+      m.prompt = ev.swappedCategory.prompt;
+      m.usedCanonicalMap = Object.create(null);
+      m.usedWordsList = [];
+      $("used-answers-list").innerHTML = "";
+      $("input-answer").value = "";
+      $("answer-feedback").textContent = "";
+    } else {
+      m.usedCanonicalMap[ev.canonicalKey] = ev.playerName;
+      if (m.usedWordsList.indexOf(ev.canonical) === -1) {
+        m.usedWordsList.unshift(ev.canonical);
+      }
     }
     m.holderIndex = ev.nextHolderIndex;
     m.holderId = ev.nextHolderId;
@@ -1905,11 +2395,20 @@
     if (p && typeof ev.playerHearts === "number") {
       p.hearts = ev.playerHearts;
     }
+    if (p && typeof ev.playerShield === "boolean") {
+      p.shield = ev.playerShield;
+    }
+    if (ev.stealInfo && ev.stealInfo.victimId) {
+      const v = m.players.find(function (pl) { return pl.id === ev.stealInfo.victimId; });
+      if (v) v.points = ev.stealInfo.victimNewPoints;
+    }
 
-    const chip = document.createElement("span");
-    chip.className = "used-chip";
-    chip.textContent = ev.canonical;
-    $("used-answers-list").prepend(chip);
+    if (!ev.swappedCategory) {
+      const chip = document.createElement("span");
+      chip.className = "used-chip";
+      chip.textContent = ev.canonical;
+      $("used-answers-list").prepend(chip);
+    }
 
     const entryEl = document.createElement("div");
     entryEl.className = "feed-entry";
@@ -1940,6 +2439,20 @@
         ? "💚 " + escapeHtml(ev.healedInfo.playerName) + " recupera +1 ♥!"
         : "💚 " + escapeHtml(ev.healedInfo.playerName) + " full vite: +" + ev.healedInfo.bonus + " pt bonus!";
       showArenaFloatingBanner(healMsg, "#12f29d", 2400);
+    } else if (ev.shieldGainedName) {
+      window.AstroAudio.playModifier("heal");
+      showArenaFloatingBanner("🛡️ " + escapeHtml(ev.shieldGainedName) + " ottiene uno SCUDO!", "#22e6ff", 2400);
+    } else if (ev.stealInfo) {
+      window.AstroAudio.playModifier("heal");
+      const stealMsg = ev.stealInfo.victimName
+        ? "💰 " + escapeHtml(ev.stealInfo.thiefName) + " ruba " + ev.stealInfo.amount + " pt a " + escapeHtml(ev.stealInfo.victimName) + "!"
+        : "💰 " + escapeHtml(ev.stealInfo.thiefName) + " trova un tesoro: +" + ev.stealInfo.amount + " pt!";
+      showArenaFloatingBanner(stealMsg, "#ffe45e", 2400);
+    } else if (ev.commonBounceNotice) {
+      window.AstroAudio.playModifier("danger");
+      showArenaFloatingBanner(escapeHtml(ev.commonBounceNotice), "#ffc425", 2200);
+    } else if (ev.comboHoldNotice) {
+      showArenaFloatingBanner(escapeHtml(ev.comboHoldNotice), "#ffc425", 1800);
     }
 
     if (ev.pauseForMod && ev.midEvent) {
@@ -1971,7 +2484,7 @@
         ev.midEvent.color || "#df57f7",
         2500
       );
-    } else if (!ev.healedInfo && ev.tier === 100) {
+    } else if (!ev.healedInfo && !ev.shieldGainedName && !ev.stealInfo && !ev.commonBounceNotice && !ev.comboHoldNotice && ev.tier === 100) {
       showArenaFloatingBanner(
         "✦ UNO SU UN QUASAR! «" + escapeHtml(ev.canonical) + "» (" + escapeHtml(ev.playerName) + ")",
         "#df57f7",
@@ -1982,18 +2495,21 @@
     if (ev.playerId === window.AstroNet.peerId) {
       $("input-answer").value = "";
       const fb = $("answer-feedback");
-      fb.textContent = "✓ " + ev.canonical + " (" + ev.tierLabel + " +" + ev.points + ")";
-      fb.className = "answer-feedback ok";
+      if (ev.commonBounceNotice) {
+        fb.textContent = "⚠️ Troppo comune! Dai un'altra risposta per passare!";
+        fb.className = "answer-feedback err";
+      } else if (ev.comboHoldNotice) {
+        fb.textContent = "⚡ 1/2 fatta! Scrivi un'altra risposta per passare!";
+        fb.className = "answer-feedback ok";
+      } else {
+        fb.textContent = "✓ " + ev.canonical + " (" + ev.tierLabel + " +" + ev.points + ")";
+        fb.className = "answer-feedback ok";
+      }
     } else if (ev.nextHolderId === window.AstroNet.peerId && !ev.pauseForMod) {
       window.AstroAudio.playTurnAlert();
       const draft = $("input-answer").value.trim();
       if (draft) {
-        const forbid = (m.activeModifier && m.activeModifier.id === "forbid_letter")
-          ? m.activeModifier.letter
-          : null;
-        const check = window.AstroValidator.validateAnswer(m.categoryId, draft, m.usedCanonicalMap, {
-          forbiddenInitial: forbid
-        });
+        const check = window.AstroValidator.validateAnswer(m.categoryId, draft, m.usedCanonicalMap, getActiveValidationOptions(m));
         if (!check.ok && (check.reason === "duplicate" || check.reason === "modifier_blocked")) {
           const fb = $("answer-feedback");
           fb.textContent = check.reason === "modifier_blocked"
@@ -2018,14 +2534,19 @@
     const victim = m.players.find(function (p) { return p.id === ev.victimId; });
     if (victim) {
       victim.hearts = ev.remainingHearts;
+      if (ev.shieldBlocked) victim.shield = false;
       if (ev.eliminated) victim.alive = false;
     }
 
     arenaFx.explodingUntil = Date.now() + 1900;
     spawnSupernovaParticles();
-    window.AstroAudio.playExplosion();
+    if (ev.shieldBlocked) {
+      window.AstroAudio.playModifier("heal");
+    } else {
+      window.AstroAudio.playExplosion();
+    }
 
-    if (profile.settings.shake) {
+    if (profile.settings.shake && !ev.shieldBlocked) {
       const stage = $("orbital-stage-wrap");
       stage.classList.remove("screen-shake");
       void stage.offsetWidth;
@@ -2033,7 +2554,13 @@
     }
 
     const dmg = ev.damage || 1;
-    if (ev.eliminated) {
+    if (ev.shieldBlocked) {
+      showArenaFloatingBanner(
+        "🛡️ SCUDO! " + escapeHtml(ev.victimName) + " para l'esplosione!",
+        "#22e6ff",
+        2100
+      );
+    } else if (ev.eliminated) {
       if (ev.victimId === window.AstroNet.peerId) {
         window.AstroAudio.playEliminated();
       }
@@ -2302,28 +2829,40 @@
 
         ctx.clearRect(0, 0, w, h);
 
+        const dir = m.direction || 1;
+        const modId = m.activeModifier ? m.activeModifier.id : "";
+        const isHiddenFuse = modId === "hidden_fuse";
+        const displayHeat = isHiddenFuse ? 0.22 : m.heat;
+
         const effectiveSpd = (m.speedMult || 1.0) * (m.modSpeedMult || 1.0);
         if (m.phase === "TURN") {
-          const spdFactor = Math.sqrt(Math.max(0.4, effectiveSpd));
-          const intervalMs = Math.max(115, (880 - m.heat * 670) / spdFactor);
-          if (now - lastBeepAt >= intervalMs) {
-            lastBeepAt = now;
-            window.AstroAudio.playTick(Math.min(1, m.heat * spdFactor * 0.9));
+          if (isHiddenFuse) {
+            if (now - lastBeepAt >= 760) {
+              lastBeepAt = now;
+              window.AstroAudio.playTick(0.14);
+            }
+          } else {
+            const spdFactor = Math.sqrt(Math.max(0.4, effectiveSpd));
+            const intervalMs = Math.max(115, (880 - m.heat * 670) / spdFactor);
+            if (now - lastBeepAt >= intervalMs) {
+              lastBeepAt = now;
+              window.AstroAudio.playTick(Math.min(1, m.heat * spdFactor * 0.9));
+            }
           }
         }
 
         // Anello orbitale (cambia verso e tinta in base ai modificatori attivi)
-        const dir = m.direction || 1;
-        const modId = m.activeModifier ? m.activeModifier.id : "";
         ctx.fillStyle = modId === "freeze"
           ? "rgba(103, 232, 249, 0.55)"
           : (modId === "turbo"
             ? "rgba(255, 140, 36, 0.55)"
-            : (modId === "critical_bomb"
+            : (modId === "critical_bomb" || modId === "no_buffer"
               ? "rgba(255, 51, 112, 0.52)"
-              : (modId === "double_pts"
+              : (modId === "double_pts" || modId === "steal_points" || modId === "hunt_leader"
                 ? "rgba(255, 228, 94, 0.48)"
-                : (dir === -1 ? "rgba(223, 87, 247, 0.52)" : "rgba(82, 113, 255, 0.28)"))));
+                : (isHiddenFuse
+                  ? "rgba(148, 163, 184, 0.45)"
+                  : (dir === -1 ? "rgba(223, 87, 247, 0.52)" : "rgba(82, 113, 255, 0.28)")))));
         for (let d = 0; d < 56; d++) {
           const a = (d / 56) * Math.PI * 2 + now * 0.00025 * dir;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
@@ -2336,7 +2875,9 @@
 
         if (m.phase === "TURN") {
           const beamSteps = 18;
-          ctx.fillStyle = m.heat > 0.7 ? "#ff3370" : (m.heat > 0.38 ? "#ffc425" : "#22e6ff");
+          ctx.fillStyle = isHiddenFuse
+            ? "#94a3b8"
+            : (m.heat > 0.7 ? "#ff3370" : (m.heat > 0.38 ? "#ffc425" : "#22e6ff"));
           for (let s = 2; s < beamSteps - 1; s++) {
             const t = s / beamSteps;
             const bx = Math.round((cx + (holderSeat.x - cx) * t) / 4) * 4;
@@ -2362,7 +2903,7 @@
         }
 
         const isExploding = Date.now() < arenaFx.explodingUntil;
-        window.AstroSprites.drawSupernovaCore(ctx, cx, cy, m.heat, now, isExploding);
+        window.AstroSprites.drawSupernovaCore(ctx, cx, cy, displayHeat, now, isExploding);
 
         // Indicatore pixel velocità (Modalità Accelerazione o modificatore Turbo / Zero Assoluto)
         if (m.isEscalating || (m.modSpeedMult && m.modSpeedMult !== 1.0)) {
@@ -2398,6 +2939,7 @@
         }
 
         const avatarSize = total > 10 ? 34 : 42;
+        const leaderIdx = modId === "hunt_leader" ? findLeaderAliveIndex(m.players) : -1;
         for (let i = 0; i < total; i++) {
           const p = m.players[i];
           const seat = getSeatCoords(i, total, cx, cy, rx, ry);
@@ -2409,8 +2951,8 @@
             : (isMe ? "rgba(34, 230, 255, 0.22)" : "rgba(18, 26, 62, 0.85)");
           ctx.fillRect(seat.x - 34, seat.y - 26, 68, 52);
 
-          ctx.strokeStyle = isHolder ? "#ff3370" : (isMe ? "#22e6ff" : "#324696");
-          ctx.lineWidth = isHolder ? 3 : 2;
+          ctx.strokeStyle = isHolder ? "#ff3370" : (p.shield && p.alive ? "#12f29d" : (isMe ? "#22e6ff" : "#324696"));
+          ctx.lineWidth = isHolder || (p.shield && p.alive) ? 3 : 2;
           ctx.strokeRect(seat.x - 34, seat.y - 26, 68, 52);
 
           window.AstroSprites.drawAvatar(ctx, p.avatar, seat.x, seat.y - 4, avatarSize, {
@@ -2426,14 +2968,21 @@
             hx += 16;
           }
 
+          if (p.shield && p.alive) {
+            ctx.font = "15px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("🛡️", seat.x + 28, seat.y - 16);
+          }
+
           // Targhetta Nome Pilota in font pixel nitido con fondino scuro
+          const displayName = (i === leaderIdx && p.alive) ? ("👑 " + p.name) : p.name;
           ctx.font = "bold 12px Silkscreen, monospace";
           ctx.textAlign = "center";
-          const textW = Math.ceil(ctx.measureText(p.name).width) + 12;
+          const textW = Math.ceil(ctx.measureText(displayName).width) + 12;
           ctx.fillStyle = "rgba(4, 6, 16, 0.9)";
           ctx.fillRect(Math.round(seat.x - textW / 2), seat.y - 45, textW, 17);
           ctx.fillStyle = !p.alive ? "#7583a8" : (isHolder ? "#ffc425" : (isMe ? "#22e6ff" : "#ffffff"));
-          ctx.fillText(p.name, seat.x, seat.y - 32);
+          ctx.fillText(displayName, seat.x, seat.y - 32);
         }
 
         for (let i = arenaFx.particles.length - 1; i >= 0; i--) {

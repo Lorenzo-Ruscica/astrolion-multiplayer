@@ -126,19 +126,62 @@
       };
     }
 
-    // 3. Controllo modificatore lettera iniziale vietata (se attivo)
-    if (options && options.forbiddenInitial) {
-      const forbid = String(options.forbiddenInitial).toLowerCase();
-      const canonBare = stripLeadingArticle(matchedEntry.canonicalKey);
-      const firstA = matchedEntry.canonicalKey ? matchedEntry.canonicalKey[0] : "";
-      const firstB = canonBare ? canonBare[0] : "";
-      const firstRaw = normBare ? normBare[0] : (normFull ? normFull[0] : "");
-      if (firstA === forbid || firstB === forbid || firstRaw === forbid) {
+    // 3. Controllo modificatori sulle parole (se attivi)
+    if (options) {
+      const cleanLetters = String(matchedEntry.canonicalKey || "").replace(/[^a-z0-9]/g, "");
+
+      if (options.forbiddenInitial) {
+        const forbid = String(options.forbiddenInitial).toLowerCase();
+        const canonBare = stripLeadingArticle(matchedEntry.canonicalKey);
+        const firstA = matchedEntry.canonicalKey ? matchedEntry.canonicalKey[0] : "";
+        const firstB = canonBare ? canonBare[0] : "";
+        const firstRaw = normBare ? normBare[0] : (normFull ? normFull[0] : "");
+        if (firstA === forbid || firstB === forbid || firstRaw === forbid) {
+          return {
+            ok: false,
+            reason: "modifier_blocked",
+            canonical: matchedEntry.canonical,
+            message: "🚫 Lettera «" + forbid.toUpperCase() + "» vietata in questo round!"
+          };
+        }
+      }
+
+      if (options.minLen && cleanLetters.length < options.minLen) {
         return {
           ok: false,
           reason: "modifier_blocked",
           canonical: matchedEntry.canonical,
-          message: "🚫 Lettera «" + forbid.toUpperCase() + "» vietata in questo round!"
+          message: "📏 Servono almeno " + options.minLen + " lettere! («" + matchedEntry.canonical + "» ne ha " + cleanLetters.length + ")"
+        };
+      }
+
+      if (options.maxLen && cleanLetters.length > options.maxLen) {
+        return {
+          ok: false,
+          reason: "modifier_blocked",
+          canonical: matchedEntry.canonical,
+          message: "🤏 Massimo " + options.maxLen + " lettere! («" + matchedEntry.canonical + "» ne ha " + cleanLetters.length + ")"
+        };
+      }
+
+      if (options.requiredChar) {
+        const req = String(options.requiredChar).toLowerCase();
+        if (cleanLetters.indexOf(req) === -1) {
+          return {
+            ok: false,
+            reason: "modifier_blocked",
+            canonical: matchedEntry.canonical,
+            message: "🔤 La risposta deve contenere la lettera «" + req.toUpperCase() + "»!"
+          };
+        }
+      }
+
+      if (options.minTier && matchedEntry.tier < options.minTier) {
+        return {
+          ok: false,
+          reason: "modifier_blocked",
+          canonical: matchedEntry.canonical,
+          message: "🎯 «" + matchedEntry.canonical + "» è troppo banale! Serve almeno Buona (30+)!"
         };
       }
     }

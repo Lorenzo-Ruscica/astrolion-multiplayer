@@ -91,7 +91,13 @@
     if (!cat) return null;
     const profile = SKILL_PROFILES[skillKey] || SKILL_PROFILES.normal;
     const used = usedCanonicalMap || {};
-    const forbid = options && options.forbiddenInitial ? String(options.forbiddenInitial).toLowerCase() : "";
+    const opt = options || {};
+    const forbid = opt.forbiddenInitial ? String(opt.forbiddenInitial).toLowerCase() : "";
+    const reqChar = opt.requiredChar ? String(opt.requiredChar).toLowerCase() : "";
+    const minLen = Number(opt.minLen) || 0;
+    const maxLen = Number(opt.maxLen) || 0;
+    const minTier = Number(opt.minTier) || 0;
+    const avoidTier10 = !!opt.avoidTier10 && skillKey === "hard";
 
     const available = [];
     let totalWeight = 0;
@@ -99,13 +105,21 @@
     for (let i = 0; i < cat.entries.length; i++) {
       const e = cat.entries[i];
       if (used[e.canonicalKey]) continue;
+      const cleanLetters = String(e.canonicalKey || "").replace(/[^a-z0-9]/g, "");
       if (forbid) {
         const bare = stripBotArticle(e.canonicalKey);
         if ((e.canonicalKey && e.canonicalKey[0] === forbid) || (bare && bare[0] === forbid)) {
           continue;
         }
       }
-      const w = profile.tierWeights[e.tier] || 0;
+      if (minLen && cleanLetters.length < minLen) continue;
+      if (maxLen && cleanLetters.length > maxLen) continue;
+      if (reqChar && cleanLetters.indexOf(reqChar) === -1) continue;
+      if (minTier && e.tier < minTier) continue;
+
+      let w = profile.tierWeights[e.tier] || 0;
+      if (minTier && w === 0 && e.tier >= minTier) w = 1;
+      if (avoidTier10 && e.tier <= 10) w = Math.floor(w * 0.15);
       if (w <= 0) continue;
       available.push({ entry: e, weight: w });
       totalWeight += w;
@@ -147,7 +161,12 @@
     const stumbled = Math.random() < profile.stumbleChance + Math.min(0.25, usedCount * 0.012) + Math.max(0, speedMult - 1.5) * 0.08;
 
     const chosenWord = pickBotAnswer(params.categoryId, params.usedCanonicalMap, skillKey, {
-      forbiddenInitial: params.forbiddenInitial || null
+      forbiddenInitial: params.forbiddenInitial || null,
+      minLen: params.minLen || 0,
+      maxLen: params.maxLen || 0,
+      requiredChar: params.requiredChar || null,
+      minTier: params.minTier || 0,
+      avoidTier10: !!params.avoidTier10
     });
     const thinkMs =
       (profile.thinkMinMs + Math.random() * (profile.thinkMaxMs - profile.thinkMinMs)) / paceDiv +
