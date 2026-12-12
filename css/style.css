@@ -981,6 +981,89 @@ body.crt-on .crt-overlay {
   letter-spacing: 1px;
 }
 
+/* Overlay pausa lettura Modificatore */
+.mod-intro-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  background: rgba(5, 8, 22, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  pointer-events: none;
+}
+
+.mod-intro-card {
+  width: 100%;
+  max-width: 470px;
+  background: linear-gradient(180deg, #1a2252 0%, #0b1029 100%);
+  border: 4px solid var(--quasar);
+  box-shadow: 0 0 0 4px #020308, 0 0 28px rgba(0, 0, 0, 0.85);
+  padding: 20px 22px;
+  text-align: center;
+  animation: modifierPop 0.22s steps(4);
+}
+
+.mod-intro-kicker {
+  display: inline-block;
+  font-family: var(--font-pixel-ui);
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+  background: rgba(6, 8, 20, 0.85);
+  border: 2px solid var(--border-mid);
+  padding: 3px 10px;
+  margin-bottom: 10px;
+}
+
+.mod-intro-icon {
+  font-size: 40px;
+  line-height: 1.1;
+  margin-bottom: 6px;
+}
+
+.mod-intro-title {
+  display: block;
+  font-family: var(--font-pixel-title);
+  font-size: 17px;
+  line-height: 1.35;
+  color: var(--amber);
+  text-shadow: 3px 3px 0 #000;
+  margin-bottom: 8px;
+}
+
+.mod-intro-desc {
+  font-family: var(--font-pixel-body);
+  font-size: 25px;
+  color: #ffffff;
+  line-height: 1.25;
+  margin-bottom: 14px;
+}
+
+.mod-intro-progress-wrap {
+  width: 100%;
+  height: 10px;
+  background: #060918;
+  border: 2px solid var(--border-mid);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.mod-intro-progress-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--cyan);
+  transform-origin: left center;
+}
+
+.mod-intro-hint {
+  display: block;
+  font-family: var(--font-pixel-ui);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
 .arena-floating-banner {
   position: absolute;
   top: 14px;

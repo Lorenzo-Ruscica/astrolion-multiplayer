@@ -83,7 +83,11 @@
   let directoryAnnounceInterval = null;
   let hostTickInterval = null;
   let cancelActiveBotFn = null;
+  let modIntroTimer = null;
   let lastBeepAt = 0;
+
+  const MOD_ROUND_INTRO_MS = 3000;
+  const MOD_MID_INTRO_MS = 2200;
 
   const arenaFx = {
     particles: [],
@@ -255,6 +259,8 @@
 
   function teardownCurrentRoom() {
     if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+    if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+    hideModIntroOverlay();
     if (hostTickInterval) { clearInterval(hostTickInterval); hostTickInterval = null; }
     if (directoryAnnounceInterval) { clearInterval(directoryAnnounceInterval); directoryAnnounceInterval = null; }
     if (matchmakingTimer) { clearInterval(matchmakingTimer); matchmakingTimer = null; }
@@ -601,8 +607,18 @@
       room.match.activeModifier = pkt.activeModifier || null;
       room.match.direction = pkt.direction || 1;
       room.match.modSpeedMult = pkt.modSpeedMult || 1.0;
-      updateModifierUI();
-      updateHolderStripUI();
+      if (pkt.resumeTurn && room.match.phase === "MOD_INTRO") {
+        applyTurnResumeEvent({
+          sequenceNum: room.match.sequenceNum,
+          holderIndex: room.match.holderIndex,
+          holderId: room.match.holderId
+        });
+      } else {
+        updateModifierUI();
+        updateHolderStripUI();
+      }
+    } else if (pkt.type === "TURN_RESUME" && room.match) {
+      applyTurnResumeEvent(pkt);
     } else if (pkt.type === "TYPING_SYNC" && room.match) {
       room.match.liveTypingText = pkt.text || "";
       updateHolderStripUI();
@@ -1090,10 +1106,12 @@
     const modifiersOn = room.settings.modifiers !== false;
     const initMod = rollRoundModifier(matchPlayers, cat.id, null, modifiersOn);
     const initDir = (initMod && initMod.id === "reverse") ? -1 : 1;
+    const initPhase = initMod ? "MOD_INTRO" : "TURN";
 
     room.match = {
       sequenceNum: 1,
-      phase: "TURN",
+      phase: initPhase,
+      introMs: initMod ? MOD_ROUND_INTRO_MS : 0,
       categoryId: cat.id,
       prompt: cat.prompt,
       players: matchPlayers,
@@ -1123,7 +1141,30 @@
     broadcastRoomPacket({ type: "MATCH_START", match: buildPublicMatchSnapshot() });
     enterArenaScreen();
     startHostGameLoop();
-    scheduleBotIfNeeded();
+    if (initPhase === "MOD_INTRO") {
+      hostScheduleModIntroResume(MOD_ROUND_INTRO_MS);
+    } else {
+      scheduleBotIfNeeded();
+    }
+  }
+
+  function hostScheduleModIntroResume(durationMs) {
+    if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+    modIntroTimer = setTimeout(function () {
+      modIntroTimer = null;
+      if (!room || !room.isHost || room.state !== "PLAYING" || !room.match) return;
+      if (room.match.phase !== "MOD_INTRO") return;
+      const m = room.match;
+      const payload = {
+        type: "TURN_RESUME",
+        sequenceNum: m.sequenceNum,
+        holderIndex: m.holderIndex,
+        holderId: m.holderId
+      };
+      applyTurnResumeEvent(payload);
+      broadcastRoomPacket(payload);
+      scheduleBotIfNeeded();
+    }, durationMs || MOD_ROUND_INTRO_MS);
   }
 
   function buildPublicMatchSnapshot() {
@@ -1131,6 +1172,7 @@
     return {
       sequenceNum: m.sequenceNum,
       phase: m.phase,
+      introMs: m.introMs || 0,
       categoryId: m.categoryId,
       prompt: m.prompt,
       players: m.players,
@@ -1331,6 +1373,11 @@
     m.holderId = m.players[nextIndex].id;
     m.liveTypingText = "";
 
+    const pauseForMod = !!midRes.midEvent;
+    if (pauseForMod) {
+      m.phase = "MOD_INTRO";
+    }
+
     const eventPayload = {
       type: "ANSWER_ACCEPTED",
       playerId: player.id,
@@ -1353,6 +1400,8 @@
       direction: m.direction || 1,
       activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
       midEvent: midRes.midEvent,
+      pauseForMod: pauseForMod,
+      introMs: pauseForMod ? MOD_MID_INTRO_MS : 0,
       healedInfo: healedInfo,
       playerHearts: player.hearts,
       playerStats: {
@@ -1364,7 +1413,11 @@
 
     applyAcceptedAnswerEvent(eventPayload);
     broadcastRoomPacket(eventPayload);
-    scheduleBotIfNeeded();
+    if (pauseForMod) {
+      hostScheduleModIntroResume(MOD_MID_INTRO_MS);
+    } else {
+      scheduleBotIfNeeded();
+    }
   }
 
   function hostTriggerSupernovaExplosion() {
@@ -1373,6 +1426,7 @@
     if (m.phase !== "TURN") return;
 
     if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+    if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
 
     m.phase = "EXPLOSION";
     const victim = m.players[m.holderIndex];
@@ -1424,6 +1478,7 @@
   }
 
   function hostStartNextSequence() {
+    if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
     const m = room.match;
     const cat = pickNextCategory();
     const nextIdx = m.players[m.holderIndex].alive ? m.holderIndex : getNextAliveIndex(m.holderIndex, 1, 1);
@@ -1431,6 +1486,7 @@
     const newFuse = rollHiddenFuseMs(nextSeqNum);
     const nextMod = rollRoundModifier(m.players, cat.id, m._lastModId, m.modifiersEnabled);
     const nextDir = (nextMod && nextMod.id === "reverse") ? -1 : 1;
+    const nextPhase = nextMod ? "MOD_INTRO" : "TURN";
 
     m.sequenceNum = nextSeqNum;
     m.passesInSeq = 0;
@@ -1440,7 +1496,8 @@
     m.activeModifier = nextMod;
     if (nextMod) m._lastModId = nextMod.id;
     m._lastMidModPass = 0;
-    m.phase = "TURN";
+    m.phase = nextPhase;
+    m.introMs = nextMod ? MOD_ROUND_INTRO_MS : 0;
     m.categoryId = cat.id;
     m.prompt = cat.prompt;
     m.holderIndex = nextIdx;
@@ -1455,6 +1512,8 @@
     const seqPayload = {
       type: "NEW_SEQUENCE",
       sequenceNum: m.sequenceNum,
+      phase: m.phase,
+      introMs: m.introMs,
       categoryId: m.categoryId,
       prompt: m.prompt,
       holderIndex: m.holderIndex,
@@ -1467,7 +1526,11 @@
 
     applyNewSequenceEvent(seqPayload);
     broadcastRoomPacket(seqPayload);
-    scheduleBotIfNeeded();
+    if (nextPhase === "MOD_INTRO") {
+      hostScheduleModIntroResume(MOD_ROUND_INTRO_MS);
+    } else {
+      scheduleBotIfNeeded();
+    }
   }
 
   function hostHandlePlayerDisconnectInMatch(peerId) {
@@ -1491,6 +1554,7 @@
 
   function hostFinishMatch(winner) {
     if (!room || !room.isHost || !room.match) return;
+    if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
     const m = room.match;
     m.phase = "ENDED";
     room.state = "RESULTS";
@@ -1569,6 +1633,56 @@
   }
 
   // ==================== UI ARENA PULITA ====================
+  function hideModIntroOverlay() {
+    const ov = $("arena-mod-intro");
+    if (ov) ov.classList.add("hidden");
+  }
+
+  function showModIntroOverlay(opts) {
+    const ov = $("arena-mod-intro");
+    const card = $("mod-intro-card");
+    const fill = $("mod-intro-progress-fill");
+    if (!ov || !card) return;
+
+    const color = opts.color || "#df57f7";
+    const dur = Math.max(800, opts.durationMs || MOD_ROUND_INTRO_MS);
+
+    $("mod-intro-kicker").textContent = opts.kicker || "MODIFICATORE DEL ROUND";
+    $("mod-intro-icon").textContent = opts.icon || "⚡";
+    $("mod-intro-title").textContent = opts.title || "MODIFICATORE";
+    $("mod-intro-title").style.color = color;
+    $("mod-intro-desc").textContent = opts.desc || "";
+    $("mod-intro-hint").textContent = opts.hint || "Il round parte tra poco...";
+    card.style.borderColor = color;
+
+    if (fill) {
+      fill.style.transition = "none";
+      fill.style.background = color;
+      fill.style.transform = "scaleX(1)";
+      void fill.offsetWidth;
+      fill.style.transition = "transform " + dur + "ms linear";
+      fill.style.transform = "scaleX(0)";
+    }
+
+    ov.classList.remove("hidden");
+    window.AstroAudio.playModifier(opts.sound || "default");
+  }
+
+  function applyTurnResumeEvent(ev) {
+    hideModIntroOverlay();
+    if (!room || !room.match) return;
+    const m = room.match;
+    if (ev && typeof ev.holderIndex === "number") m.holderIndex = ev.holderIndex;
+    if (ev && ev.holderId) m.holderId = ev.holderId;
+    m.phase = "TURN";
+
+    if (m.holderId === window.AstroNet.peerId) {
+      window.AstroAudio.playTurnAlert();
+    }
+    refreshArenaHUD();
+    focusInputIfMyTurn();
+  }
+
   function enterArenaScreen() {
     arenaFx.particles = [];
     arenaFx.passBolt = null;
@@ -1579,22 +1693,24 @@
     $("input-answer").value = "";
     $("answer-feedback").textContent = "";
     $("arena-event-banner").classList.add("hidden");
+    hideModIntroOverlay();
 
     switchScreen("screen-arena");
     refreshArenaHUD();
     focusInputIfMyTurn();
 
-    if (room && room.match && room.match.activeModifier) {
+    if (room && room.match && room.match.phase === "MOD_INTRO" && room.match.activeModifier) {
       const mod = room.match.activeModifier;
-      setTimeout(function () {
-        if (!room || room.state !== "PLAYING" || !room.match || !room.match.activeModifier) return;
-        window.AstroAudio.playModifier(mod.sound);
-        showArenaFloatingBanner(
-          mod.icon + " " + escapeHtml(mod.title) + " · " + escapeHtml(mod.desc),
-          mod.color,
-          2600
-        );
-      }, 320);
+      showModIntroOverlay({
+        kicker: "MODIFICATORE DEL ROUND",
+        icon: mod.icon,
+        title: mod.title,
+        desc: mod.desc,
+        color: mod.color,
+        sound: mod.sound,
+        durationMs: room.match.introMs || MOD_ROUND_INTRO_MS,
+        hint: "Leggi l'effetto: il round parte tra poco..."
+      });
     }
   }
 
@@ -1680,6 +1796,10 @@
       $("input-answer").placeholder = "Sei stato eliminato (spettatore)";
       $("input-answer").disabled = true;
       $("btn-submit-answer").disabled = true;
+    } else if (m.phase === "MOD_INTRO") {
+      $("input-answer").placeholder = "Leggi il modificatore... Avvio tra poco!";
+      $("input-answer").disabled = false;
+      $("btn-submit-answer").disabled = true;
     } else if (isMyTurn) {
       $("input-answer").placeholder = "Tocca a te! Scrivi la risposta e premi Invio...";
       $("input-answer").disabled = false;
@@ -1700,6 +1820,14 @@
     const holder = m.players.find(function (p) { return p.id === m.holderId; });
     const isMyTurn = m.phase === "TURN" && m.holderId === window.AstroNet.peerId;
     const isBlackout = !!(m.activeModifier && m.activeModifier.id === "blackout");
+    if (m.phase === "MOD_INTRO") {
+      const nextIsMe = m.holderId === window.AstroNet.peerId;
+      $("holder-name-label").textContent = nextIsMe
+        ? "⏳ Preparati! Inizi tu..."
+        : (holder ? "⏳ Preparati! Inizia " + holder.name + "..." : "⏳ Preparati...");
+      $("holder-typing-preview").textContent = "";
+      return;
+    }
     $("holder-name-label").textContent = isMyTurn
       ? "È IL TUO TURNO!"
       : (holder ? "Turno di " + holder.name : "");
@@ -1792,12 +1920,40 @@
 
     window.AstroAudio.playRarity(ev.tierKey);
 
+    if (ev.pauseForMod) {
+      m.phase = "MOD_INTRO";
+    }
+
     if (ev.healedInfo) {
       window.AstroAudio.playModifier("heal");
       const healMsg = ev.healedInfo.type === "heart"
         ? "💚 " + escapeHtml(ev.healedInfo.playerName) + " recupera +1 ♥!"
         : "💚 " + escapeHtml(ev.healedInfo.playerName) + " full vite: +" + ev.healedInfo.bonus + " pt bonus!";
       showArenaFloatingBanner(healMsg, "#12f29d", 2400);
+    }
+
+    if (ev.pauseForMod && ev.midEvent) {
+      const mod = m.activeModifier;
+      let introTitle = "";
+      let introDesc = "";
+      if (mod && mod.id === ev.midEvent.id) {
+        introTitle = mod.title;
+        introDesc = mod.desc;
+      } else {
+        const parts = String(ev.midEvent.text || "").split("!");
+        introTitle = (parts[0] || "IMPREVISTO").trim() + "!";
+        introDesc = parts.slice(1).join("!").trim();
+      }
+      showModIntroOverlay({
+        kicker: "⚡ IMPREVISTO IN CORSA!",
+        icon: ev.midEvent.icon,
+        title: introTitle,
+        desc: introDesc,
+        color: ev.midEvent.color || "#df57f7",
+        sound: ev.midEvent.sound || "default",
+        durationMs: ev.introMs || MOD_MID_INTRO_MS,
+        hint: "Miccia in pausa: si riparte tra poco..."
+      });
     } else if (ev.midEvent) {
       window.AstroAudio.playModifier(ev.midEvent.sound);
       showArenaFloatingBanner(
@@ -1805,7 +1961,7 @@
         ev.midEvent.color || "#df57f7",
         2500
       );
-    } else if (ev.tier === 100) {
+    } else if (!ev.healedInfo && ev.tier === 100) {
       showArenaFloatingBanner(
         "✦ UNO SU UN QUASAR! «" + escapeHtml(ev.canonical) + "» (" + escapeHtml(ev.playerName) + ")",
         "#df57f7",
@@ -1818,7 +1974,7 @@
       const fb = $("answer-feedback");
       fb.textContent = "✓ " + ev.canonical + " (" + ev.tierLabel + " +" + ev.points + ")";
       fb.className = "answer-feedback ok";
-    } else if (ev.nextHolderId === window.AstroNet.peerId) {
+    } else if (ev.nextHolderId === window.AstroNet.peerId && !ev.pauseForMod) {
       window.AstroAudio.playTurnAlert();
       const draft = $("input-answer").value.trim();
       if (draft) {
@@ -1891,8 +2047,9 @@
   function applyNewSequenceEvent(ev) {
     const m = room.match;
     if (!m) return;
+    hideModIntroOverlay();
     m.sequenceNum = ev.sequenceNum;
-    m.phase = "TURN";
+    m.phase = ev.phase || "TURN";
     m.categoryId = ev.categoryId;
     m.prompt = ev.prompt;
     m.holderIndex = ev.holderIndex;
@@ -1910,14 +2067,25 @@
     $("input-answer").value = "";
     $("answer-feedback").textContent = "";
 
-    if (ev.holderId === window.AstroNet.peerId) {
+    if (m.phase === "TURN" && ev.holderId === window.AstroNet.peerId) {
       window.AstroAudio.playTurnAlert();
     }
 
     refreshArenaHUD();
     focusInputIfMyTurn();
 
-    if (m.activeModifier) {
+    if (m.phase === "MOD_INTRO" && m.activeModifier) {
+      showModIntroOverlay({
+        kicker: "MODIFICATORE DEL ROUND",
+        icon: m.activeModifier.icon,
+        title: m.activeModifier.title,
+        desc: m.activeModifier.desc,
+        color: m.activeModifier.color,
+        sound: m.activeModifier.sound,
+        durationMs: ev.introMs || MOD_ROUND_INTRO_MS,
+        hint: "Leggi l'effetto: il round parte tra poco..."
+      });
+    } else if (m.activeModifier) {
       window.AstroAudio.playModifier(m.activeModifier.sound);
       showArenaFloatingBanner(
         m.activeModifier.icon + " " + escapeHtml(m.activeModifier.title) + " · " + escapeHtml(m.activeModifier.desc),
@@ -1930,6 +2098,7 @@
   // ==================== RISULTATI & PODIO ====================
   function applyMatchOverEvent(ev) {
     if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+    hideModIntroOverlay();
     if (room) room.state = "RESULTS";
 
     window.AstroAudio.playVictory();
@@ -2689,10 +2858,21 @@
             syncLobbyToClients();
           } else if (room.state === "PLAYING" && room.match) {
             room.match.modifiersEnabled = enabled;
+            let resumeTurn = false;
             if (!enabled) {
               room.match.activeModifier = null;
               room.match.direction = 1;
               room.match.modSpeedMult = 1.0;
+              if (room.match.phase === "MOD_INTRO") {
+                if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+                resumeTurn = true;
+                applyTurnResumeEvent({
+                  sequenceNum: room.match.sequenceNum,
+                  holderIndex: room.match.holderIndex,
+                  holderId: room.match.holderId
+                });
+                scheduleBotIfNeeded();
+              }
             }
             updateModifierUI();
             updateHolderStripUI();
@@ -2701,7 +2881,8 @@
               modifiersEnabled: enabled,
               activeModifier: room.match.activeModifier,
               direction: room.match.direction,
-              modSpeedMult: room.match.modSpeedMult
+              modSpeedMult: room.match.modSpeedMult,
+              resumeTurn: resumeTurn
             });
             showToast(enabled ? "Modificatori casuali attivati" : "Modificatori casuali disattivati");
           }
