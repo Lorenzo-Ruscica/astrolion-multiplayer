@@ -85,6 +85,8 @@
   let cancelActiveBotFn = null;
   let modIntroTimer = null;
   let lastBeepAt = 0;
+  let pendingUpdateVer = null;
+  let notifiedUpdateVer = null;
 
   const MOD_ROUND_INTRO_MS = 3000;
   const MOD_MID_INTRO_MS = 2200;
@@ -117,6 +119,53 @@
     for (let i = 0; i < screens.length; i++) {
       screens[i].classList.toggle("active", screens[i].id === screenId);
     }
+    if (screenId === "screen-home" && pendingUpdateVer && !room) {
+      applyForcedUpdate(pendingUpdateVer);
+    }
+  }
+
+  function applyForcedUpdate(newVer) {
+    try {
+      const targetStr = String(newVer);
+      if (sessionStorage.getItem("astrolion_reloaded_ver") === targetStr) return;
+      sessionStorage.setItem("astrolion_reloaded_ver", targetStr);
+      const url = new URL(window.location.href);
+      url.searchParams.set("v", targetStr);
+      window.location.replace(url.toString());
+    } catch (e) {
+      window.location.reload();
+    }
+  }
+
+  function initAutoUpdater() {
+    if (typeof fetch !== "function") return;
+    const currentVer = Number(window.ASTROLION_VERSION) || 18;
+
+    function checkVersion() {
+      fetch("version.json?t=" + Date.now(), { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !data.version) return;
+          const latest = Number(data.version);
+          if (latest > currentVer) {
+            pendingUpdateVer = latest;
+            if (!room) {
+              showToast("🔄 Aggiornamento v" + latest + " in corso...");
+              setTimeout(function () { applyForcedUpdate(latest); }, 350);
+            } else if (notifiedUpdateVer !== latest) {
+              notifiedUpdateVer = latest;
+              showToast("🆕 Nuova versione pronta (si aggiorna al menu)");
+            }
+          }
+        })
+        .catch(function () {});
+    }
+
+    setTimeout(checkVersion, 1200);
+    setInterval(checkVersion, 30000);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) checkVersion();
+    });
   }
 
   // ==================== PROFILO & TOPBAR ====================
@@ -3455,6 +3504,7 @@
     refreshProfileUI();
     bindEvents();
     startArenaRenderLoop();
+    initAutoUpdater();
 
     window.AstroNet.init(function (state) {
       const dot = $("net-status-dot");
