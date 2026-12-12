@@ -776,9 +776,16 @@
     return candidates[Math.floor(Math.random() * candidates.length)];
   }
 
-  function rollRoundModifier(players, categoryId, lastModId, enabled) {
+  function rollRoundModifier(players, categoryId, lastModId, enabled, sequenceNum, roundsWithoutMod, hadRoundModPrev) {
     if (!enabled) return null;
-    if (Math.random() > 0.45) return null;
+    // Mai due round consecutivi che iniziano entrambi con un modificatore
+    if (hadRoundModPrev) return null;
+
+    let chance = sequenceNum <= 1 ? 0.15 : 0.22;
+    if ((roundsWithoutMod || 0) >= 3) {
+      chance = 0.45; // assicura che nella partita comunque escano
+    }
+    if (Math.random() > chance) return null;
 
     const alive = players.filter(function (p) { return p.alive; });
     const aliveCount = alive.length;
@@ -878,30 +885,20 @@
   function maybeRollMidTurnModifier(m, prevIndex, player) {
     const out = { midEvent: null, skipSteps: 1, forceSelf: false };
     if (!m.modifiersEnabled) return out;
-    if (m.passesInSeq < 2) return out;
-    if (m.passesInSeq - (m._lastMidModPass || 0) < 3) return out;
+    // Massimo 1 modificatore/imprevisto per round e mai sovrapposto a un modificatore attivo
+    if (m._hadRoundMod || m.activeModifier) return out;
+    if ((m._midEventsInSeq || 0) >= 1) return out;
+    if (m.passesInSeq < 4) return out;
 
     const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
     if (aliveCount < 2) return out;
 
-    const hasActive = !!m.activeModifier;
-    const chance = hasActive ? 0.15 : 0.30;
+    const chance = m._hadAnyModPrevSeq ? 0.05 : 0.10;
     if (Math.random() > chance) return out;
 
-    let pool;
-    if (hasActive) {
-      pool = ["boomerang"];
-      if (aliveCount >= 3) {
-        pool.push("hyper_skip");
-        if (m.activeModifier.id !== "random_target") {
-          pool.push("reverse_flip");
-        }
-      }
-    } else {
-      pool = ["turbo", "freeze", "zero_g", "blackout", "boomerang"];
-      if (aliveCount >= 3) {
-        pool.push("reverse", "hyper_skip", "random_target");
-      }
+    const pool = ["turbo", "freeze", "zero_g", "blackout", "boomerang"];
+    if (aliveCount >= 3) {
+      pool.push("reverse", "hyper_skip", "random_target");
     }
 
     const filtered = pool.filter(function (id) { return id !== m._lastModId; });
@@ -910,6 +907,9 @@
 
     m._lastMidModPass = m.passesInSeq;
     m._lastModId = chosen;
+    m._midEventsInSeq = (m._midEventsInSeq || 0) + 1;
+    m._hadAnyModInSeq = true;
+    m._roundsWithoutMod = 0;
 
     if (chosen === "turbo") {
       m.activeModifier = {
@@ -1003,20 +1003,18 @@
         color: "#22e6ff",
         sound: "default"
       };
-    } else if (chosen === "reverse" || chosen === "reverse_flip") {
+    } else if (chosen === "reverse") {
       m.direction = -(m.direction || 1);
-      if (!hasActive) {
-        m.activeModifier = {
-          id: "reverse",
-          icon: "🔄",
-          title: "GIRO AL CONTRARIO",
-          desc: m.direction === -1 ? "La bomba gira in senso antiorario!" : "Senso orario ripristinato!",
-          color: "#df57f7",
-          sound: "default",
-          stageClass: m.direction === -1 ? "mod-reverse" : "",
-          turnsLeft: 0
-        };
-      }
+      m.activeModifier = {
+        id: "reverse",
+        icon: "🔄",
+        title: "GIRO AL CONTRARIO",
+        desc: m.direction === -1 ? "La bomba gira in senso antiorario!" : "Senso orario ripristinato!",
+        color: "#df57f7",
+        sound: "default",
+        stageClass: m.direction === -1 ? "mod-reverse" : "",
+        turnsLeft: 0
+      };
       out.midEvent = {
         id: "reverse",
         icon: "🔄",
@@ -1104,7 +1102,7 @@
     });
 
     const modifiersOn = room.settings.modifiers !== false;
-    const initMod = rollRoundModifier(matchPlayers, cat.id, null, modifiersOn);
+    const initMod = rollRoundModifier(matchPlayers, cat.id, null, modifiersOn, 1, 0, false);
     const initDir = (initMod && initMod.id === "reverse") ? -1 : 1;
     const initPhase = initMod ? "MOD_INTRO" : "TURN";
 
@@ -1132,6 +1130,11 @@
       activeModifier: initMod,
       _lastModId: initMod ? initMod.id : null,
       _lastMidModPass: 0,
+      _hadRoundMod: !!initMod,
+      _hadAnyModInSeq: !!initMod,
+      _hadAnyModPrevSeq: false,
+      _roundsWithoutMod: initMod ? 0 : 1,
+      _midEventsInSeq: 0,
       isEscalating: room.settings.fuse === "escalating",
       _fuseTotalMs: fuseMs,
       _fuseRemainingMs: fuseMs,
@@ -1484,7 +1487,9 @@
     const nextIdx = m.players[m.holderIndex].alive ? m.holderIndex : getNextAliveIndex(m.holderIndex, 1, 1);
     const nextSeqNum = m.sequenceNum + 1;
     const newFuse = rollHiddenFuseMs(nextSeqNum);
-    const nextMod = rollRoundModifier(m.players, cat.id, m._lastModId, m.modifiersEnabled);
+    const prevHadAnyMod = !!m._hadAnyModInSeq;
+    const roundsDry = prevHadAnyMod ? 0 : (m._roundsWithoutMod || 0);
+    const nextMod = rollRoundModifier(m.players, cat.id, m._lastModId, m.modifiersEnabled, nextSeqNum, roundsDry, !!m._hadRoundMod);
     const nextDir = (nextMod && nextMod.id === "reverse") ? -1 : 1;
     const nextPhase = nextMod ? "MOD_INTRO" : "TURN";
 
@@ -1496,6 +1501,11 @@
     m.activeModifier = nextMod;
     if (nextMod) m._lastModId = nextMod.id;
     m._lastMidModPass = 0;
+    m._hadAnyModPrevSeq = prevHadAnyMod;
+    m._hadRoundMod = !!nextMod;
+    m._hadAnyModInSeq = !!nextMod;
+    m._roundsWithoutMod = nextMod ? 0 : (roundsDry + 1);
+    m._midEventsInSeq = 0;
     m.phase = nextPhase;
     m.introMs = nextMod ? MOD_ROUND_INTRO_MS : 0;
     m.categoryId = cat.id;
