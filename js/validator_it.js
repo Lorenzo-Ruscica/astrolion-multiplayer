@@ -56,8 +56,9 @@
    * @param {string} categoryId
    * @param {string} rawInput
    * @param {Object} usedCanonicalMap mappa { canonicalKey: playerName }
+   * @param {Object} [options] opzioni modificatori (es. { forbiddenInitial: "m" })
    */
-  function validateAnswer(categoryId, rawInput, usedCanonicalMap) {
+  function validateAnswer(categoryId, rawInput, usedCanonicalMap, options) {
     const cat = window.AstroDB.getCategoryById(categoryId);
     if (!cat) {
       return { ok: false, reason: "invalid_category", message: "Categoria non trovata." };
@@ -125,7 +126,24 @@
       };
     }
 
-    // 3. Controllo risposta già usata nel round corrente (anche tramite sinonimo/alias!)
+    // 3. Controllo modificatore lettera iniziale vietata (se attivo)
+    if (options && options.forbiddenInitial) {
+      const forbid = String(options.forbiddenInitial).toLowerCase();
+      const canonBare = stripLeadingArticle(matchedEntry.canonicalKey);
+      const firstA = matchedEntry.canonicalKey ? matchedEntry.canonicalKey[0] : "";
+      const firstB = canonBare ? canonBare[0] : "";
+      const firstRaw = normBare ? normBare[0] : (normFull ? normFull[0] : "");
+      if (firstA === forbid || firstB === forbid || firstRaw === forbid) {
+        return {
+          ok: false,
+          reason: "modifier_blocked",
+          canonical: matchedEntry.canonical,
+          message: "🚫 Lettera «" + forbid.toUpperCase() + "» vietata in questo round!"
+        };
+      }
+    }
+
+    // 4. Controllo risposta già usata nel round corrente (anche tramite sinonimo/alias!)
     const usedMap = usedCanonicalMap || {};
     if (usedMap[matchedEntry.canonicalKey]) {
       const owner = usedMap[matchedEntry.canonicalKey];

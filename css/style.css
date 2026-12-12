@@ -860,6 +860,125 @@ body.crt-on .crt-overlay {
   height: auto;
   aspect-ratio: 760 / 470;
   display: block;
+  transition: transform 0.5s steps(6);
+}
+
+/* ==================== MODIFICATORI CASUALI IN ARENA ==================== */
+.arena-modifier-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: linear-gradient(90deg, rgba(16, 22, 54, 0.96) 0%, rgba(28, 20, 62, 0.96) 50%, rgba(16, 22, 54, 0.96) 100%);
+  border: 3px solid var(--quasar);
+  box-shadow: 0 4px 0 #000;
+  animation: modifierPop 0.25s steps(4);
+}
+
+.arena-modifier-bar .mod-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.arena-modifier-bar .mod-title {
+  font-family: var(--font-pixel-ui);
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  text-shadow: 2px 2px 0 #000;
+}
+
+.arena-modifier-bar .mod-desc {
+  font-family: var(--font-pixel-body);
+  font-size: 22px;
+  color: var(--text-main);
+}
+
+.arena-modifier-bar .mod-turns {
+  font-family: var(--font-pixel-ui);
+  font-size: 11px;
+  padding: 2px 8px;
+  background: rgba(6, 8, 20, 0.85);
+  border: 2px solid currentColor;
+}
+
+@keyframes modifierPop {
+  0% { transform: scale(0.92); opacity: 0.2; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.orbital-stage-wrap.mod-zero-g #arena-canvas {
+  transform: rotate(180deg);
+}
+
+.orbital-stage-wrap.mod-turbo {
+  border-color: #ff8c24;
+  box-shadow: 0 0 18px rgba(255, 140, 36, 0.35), 0 6px 0 #000;
+}
+
+.orbital-stage-wrap.mod-freeze {
+  border-color: #67e8f9;
+  box-shadow: 0 0 18px rgba(103, 232, 249, 0.38), 0 6px 0 #000;
+}
+
+.orbital-stage-wrap.mod-critical {
+  border-color: var(--crimson);
+  box-shadow: 0 0 22px rgba(255, 51, 112, 0.48), 0 6px 0 #000;
+}
+
+.orbital-stage-wrap.mod-double {
+  border-color: var(--quasar-gold);
+  box-shadow: 0 0 18px rgba(255, 228, 94, 0.34), 0 6px 0 #000;
+}
+
+.orbital-stage-wrap.mod-reverse {
+  border-color: var(--quasar);
+  box-shadow: 0 0 16px rgba(223, 87, 247, 0.35), 0 6px 0 #000;
+}
+
+.used-chips-wrap.mod-blackout .used-chip {
+  color: transparent;
+  background: #111730;
+  border-color: #324696;
+  position: relative;
+  user-select: none;
+  min-width: 58px;
+}
+
+.used-chips-wrap.mod-blackout .used-chip::after {
+  content: "████";
+  color: #4f67c8;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+
+.answer-feed-list.mod-blackout .feed-word {
+  color: transparent;
+  background: #111730;
+  border: 1px solid #324696;
+  padding: 0 6px;
+  position: relative;
+  user-select: none;
+  display: inline-block;
+  min-width: 58px;
+}
+
+.answer-feed-list.mod-blackout .feed-word::after {
+  content: "████";
+  color: #4f67c8;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  letter-spacing: 1px;
 }
 
 .arena-floating-banner {

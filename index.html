@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&family=VT323&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=10" />
+  <link rel="stylesheet" href="css/style.css?v=11" />
 </head>
 <body>
   <!-- Sfondo Spazio Pixel Animato -->
@@ -262,6 +262,11 @@
             <input type="checkbox" id="chk-live-typing" checked />
           </div>
 
+          <div class="setting-group toggle-line">
+            <label for="chk-modifiers">Modificatori casuali</label>
+            <input type="checkbox" id="chk-modifiers" checked />
+          </div>
+
           <div class="lobby-action-footer">
             <button class="pixel-btn btn-crimson btn-launch" id="btn-start-match">
               Avvia Partita
@@ -291,6 +296,14 @@
           <div class="arena-right-controls">
             <button class="pixel-btn btn-ghost" id="btn-quit-match">Esci</button>
           </div>
+        </div>
+
+        <!-- Barra Modificatore Attivo (visibile solo quando scatta un evento) -->
+        <div class="arena-modifier-bar hidden" id="arena-modifier-bar">
+          <span class="mod-icon" id="arena-modifier-icon">⚡</span>
+          <strong class="mod-title" id="arena-modifier-title">MODIFICATORE</strong>
+          <span class="mod-desc" id="arena-modifier-desc"></span>
+          <span class="mod-turns hidden" id="arena-modifier-turns"></span>
         </div>
 
         <!-- Arena Centrale + Colonna Risposte -->
@@ -439,6 +452,10 @@
             <span class="tier-pill t-quasar">Uno su un Quasar · 100</span>
           </div>
         </div>
+        <div class="rule-item">
+          <strong>5. Modificatori casuali</strong>
+          <p>Durante la partita possono attivarsi imprevisti casuali (orbita inversa, turbo, ghiaccio, blackout, punti x2, gravità zero...). Puoi disattivarli in qualsiasi momento nelle Impostazioni.</p>
+        </div>
       </div>
     </div>
   </div>
@@ -467,22 +484,26 @@
           <span>Vibrazione esplosioni</span>
           <input type="checkbox" id="opt-shake" checked />
         </label>
+        <label class="setting-toggle-row">
+          <span>Modificatori casuali</span>
+          <input type="checkbox" id="opt-modifiers" checked />
+        </label>
       </div>
     </div>
   </div>
 
   <div id="global-toast" class="global-toast hidden"></div>
 
-  <script src="js/audio.js?v=10"></script>
-  <script src="js/sprites.js?v=10"></script>
-  <script src="js/database_it.js?v=10"></script>
-  <script src="js/database_extra_1.js?v=10"></script>
-  <script src="js/database_extra_2.js?v=10"></script>
-  <script src="js/database_extra_3.js?v=10"></script>
-  <script src="js/database_extra_4.js?v=10"></script>
-  <script src="js/validator_it.js?v=10"></script>
-  <script src="js/network.js?v=10"></script>
-  <script src="js/bots_it.js?v=10"></script>
-  <script src="js/game.js?v=10"></script>
+  <script src="js/audio.js?v=11"></script>
+  <script src="js/sprites.js?v=11"></script>
+  <script src="js/database_it.js?v=11"></script>
+  <script src="js/database_extra_1.js?v=11"></script>
+  <script src="js/database_extra_2.js?v=11"></script>
+  <script src="js/database_extra_3.js?v=11"></script>
+  <script src="js/database_extra_4.js?v=11"></script>
+  <script src="js/validator_it.js?v=11"></script>
+  <script src="js/network.js?v=11"></script>
+  <script src="js/bots_it.js?v=11"></script>
+  <script src="js/game.js?v=11"></script>
 </body>
 </html>

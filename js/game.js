@@ -36,7 +36,7 @@
       totalPoints: 0,
       quasarHits: 0,
       rarestEver: null,
-      settings: { sfx: true, music: true, crt: false, shake: true }
+      settings: { sfx: true, music: true, crt: false, shake: true, modifiers: true }
     };
     try {
       const raw = localStorage.getItem(PROFILE_KEY) || localStorage.getItem("astrolion_profile_it_v1");
@@ -133,6 +133,7 @@
     $("opt-music").checked = !!profile.settings.music;
     $("opt-crt").checked = !!profile.settings.crt;
     $("opt-shake").checked = !!profile.settings.shake;
+    if ($("opt-modifiers")) $("opt-modifiers").checked = profile.settings.modifiers !== false;
     $("audio-btn-label").textContent = profile.settings.sfx || profile.settings.music ? "🔊" : "🔇";
 
     window.AstroAudio.setSfx(profile.settings.sfx);
@@ -290,7 +291,8 @@
       qDiff: profile.preferredDiff || "all",
       pack: "all",
       botSkill: mode === "ranked" ? (profile.elo >= 1200 ? "hard" : "normal") : "normal",
-      liveTyping: true
+      liveTyping: true,
+      modifiers: profile.settings.modifiers !== false
     };
 
     room = {
@@ -435,7 +437,8 @@
         qDiff: "all",
         pack: "all",
         botSkill: "normal",
-        liveTyping: true
+        liveTyping: true,
+        modifiers: true
       },
       players: [me],
       chat: [],
@@ -591,6 +594,15 @@
       room.match.heat = pkt.heat;
       room.match.holderId = pkt.holderId;
       if (pkt.speedMult) room.match.speedMult = pkt.speedMult;
+      if (pkt.modSpeedMult) room.match.modSpeedMult = pkt.modSpeedMult;
+      if (pkt.direction) room.match.direction = pkt.direction;
+    } else if (pkt.type === "MODIFIER_SYNC" && room.match) {
+      room.match.modifiersEnabled = !!pkt.modifiersEnabled;
+      room.match.activeModifier = pkt.activeModifier || null;
+      room.match.direction = pkt.direction || 1;
+      room.match.modSpeedMult = pkt.modSpeedMult || 1.0;
+      updateModifierUI();
+      updateHolderStripUI();
     } else if (pkt.type === "TYPING_SYNC" && room.match) {
       room.match.liveTypingText = pkt.text || "";
       updateHolderStripUI();
@@ -688,6 +700,10 @@
     $("set-pack").disabled = !isHost || room.mode === "ranked";
     $("chk-live-typing").checked = !!room.settings.liveTyping;
     $("chk-live-typing").disabled = !isHost;
+    if ($("chk-modifiers")) {
+      $("chk-modifiers").checked = room.settings.modifiers !== false;
+      $("chk-modifiers").disabled = !isHost;
+    }
   }
 
   function updateSegmentedControl(containerId, activeVal, enabled) {
@@ -708,6 +724,313 @@
     line.innerHTML = '<strong style="color:' + color + '">' + escapeHtml(author) + ':</strong> ' + escapeHtml(text);
     feed.appendChild(line);
     feed.scrollTop = feed.scrollHeight;
+  }
+
+  // ==================== MODIFICATORI CASUALI ====================
+  function stripModArticle(normStr) {
+    return String(normStr || "").replace(/^(il|lo|la|i|gli|le|un|uno|una|l)\s+/, "").trim();
+  }
+
+  function pickForbiddenLetterForCategory(categoryId) {
+    const cat = window.AstroDB.getCategoryById(categoryId);
+    if (!cat || !cat.entries || cat.entries.length < 30) return null;
+
+    const total = cat.entries.length;
+    const stats = Object.create(null);
+
+    for (let i = 0; i < total; i++) {
+      const e = cat.entries[i];
+      const f1 = e.canonicalKey ? e.canonicalKey[0] : "";
+      const bare = stripModArticle(e.canonicalKey);
+      const f2 = bare ? bare[0] : "";
+      const seen = Object.create(null);
+      if (f1 >= "a" && f1 <= "z") seen[f1] = true;
+      if (f2 >= "a" && f2 <= "z") seen[f2] = true;
+      Object.keys(seen).forEach(function (ch) {
+        if (!stats[ch]) stats[ch] = { total: 0, common: 0 };
+        stats[ch].total++;
+        if (e.tier <= 30) stats[ch].common++;
+      });
+    }
+
+    const candidates = Object.keys(stats).filter(function (ch) {
+      return stats[ch].common >= 2 && (total - stats[ch].total) >= 22;
+    });
+    if (candidates.length === 0) return null;
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  function rollRoundModifier(players, categoryId, lastModId, enabled) {
+    if (!enabled) return null;
+    if (Math.random() > 0.45) return null;
+
+    const alive = players.filter(function (p) { return p.alive; });
+    const aliveCount = alive.length;
+    const hasMultiHeart = alive.some(function (p) { return p.hearts >= 2; });
+    const forbiddenLetter = pickForbiddenLetterForCategory(categoryId);
+
+    const pool = [
+      {
+        id: "double_pts",
+        icon: "💎",
+        title: "PIOGGIA DI STELLE",
+        desc: "Tutte le risposte valgono Punti x2!",
+        color: "#ffe45e",
+        sound: "heal",
+        stageClass: "mod-double",
+        turnsLeft: 0
+      },
+      {
+        id: "blackout",
+        icon: "🙈",
+        title: "BLACKOUT RADAR",
+        desc: "Parole già usate oscurate: vai a memoria!",
+        color: "#5b7aff",
+        sound: "default",
+        stageClass: "",
+        turnsLeft: 0
+      },
+      {
+        id: "heal_hunt",
+        icon: "💚",
+        title: "CACCIA ALLA VITA",
+        desc: "Prima risposta Rara (60+) = +1 ♥ (o +50 pt)",
+        color: "#12f29d",
+        sound: "heal",
+        stageClass: "",
+        turnsLeft: 0,
+        healedDone: false
+      }
+    ];
+
+    if (forbiddenLetter) {
+      const upper = forbiddenLetter.toUpperCase();
+      pool.push({
+        id: "forbid_letter",
+        icon: "🚫",
+        title: "LETTERA VIETATA: " + upper,
+        desc: "Vietate risposte che iniziano con «" + upper + "»!",
+        color: "#ff3370",
+        sound: "danger",
+        stageClass: "",
+        letter: forbiddenLetter,
+        turnsLeft: 0
+      });
+    }
+
+    if (aliveCount >= 3) {
+      pool.push({
+        id: "random_target",
+        icon: "🎲",
+        title: "TELETRASPORTO",
+        desc: "La bomba salta su un giocatore a caso!",
+        color: "#22e6ff",
+        sound: "default",
+        stageClass: "",
+        turnsLeft: 0
+      });
+      pool.push({
+        id: "reverse",
+        icon: "🔄",
+        title: "ORBITA INVERSA",
+        desc: "La Supernova gira in senso antiorario!",
+        color: "#df57f7",
+        sound: "default",
+        stageClass: "mod-reverse",
+        turnsLeft: 0
+      });
+    }
+
+    if (hasMultiHeart) {
+      pool.push({
+        id: "critical_bomb",
+        icon: "☠️",
+        title: "SUPERNOVA CRITICA",
+        desc: "Se esplode toglie 2 ♥ invece di 1!",
+        color: "#ff3370",
+        sound: "danger",
+        stageClass: "mod-critical",
+        turnsLeft: 0
+      });
+    }
+
+    const filtered = pool.filter(function (item) { return item.id !== lastModId; });
+    const list = filtered.length > 0 ? filtered : pool;
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  function maybeRollMidTurnModifier(m, prevIndex, player) {
+    const out = { midEvent: null, skipSteps: 1, forceSelf: false };
+    if (!m.modifiersEnabled) return out;
+    if (m.passesInSeq < 2) return out;
+    if (m.passesInSeq - (m._lastMidModPass || 0) < 3) return out;
+
+    const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
+    if (aliveCount < 2) return out;
+
+    const hasActive = !!m.activeModifier;
+    const chance = hasActive ? 0.15 : 0.30;
+    if (Math.random() > chance) return out;
+
+    let pool;
+    if (hasActive) {
+      pool = ["boomerang"];
+      if (aliveCount >= 3) {
+        pool.push("hyper_skip");
+        if (m.activeModifier.id !== "random_target") {
+          pool.push("reverse_flip");
+        }
+      }
+    } else {
+      pool = ["turbo", "freeze", "zero_g", "blackout", "boomerang"];
+      if (aliveCount >= 3) {
+        pool.push("reverse", "hyper_skip", "random_target");
+      }
+    }
+
+    const filtered = pool.filter(function (id) { return id !== m._lastModId; });
+    const list = filtered.length > 0 ? filtered : pool;
+    const chosen = list[Math.floor(Math.random() * list.length)];
+
+    m._lastMidModPass = m.passesInSeq;
+    m._lastModId = chosen;
+
+    if (chosen === "turbo") {
+      m.activeModifier = {
+        id: "turbo",
+        icon: "⚡",
+        title: "TURBO SOLARE",
+        desc: "Miccia accelerata a 1.55x!",
+        color: "#ff8c24",
+        sound: "danger",
+        stageClass: "mod-turbo",
+        turnsLeft: 3
+      };
+      m.modSpeedMult = 1.55;
+      out.midEvent = {
+        id: "turbo",
+        icon: "⚡",
+        text: "TURBO SOLARE! Miccia a 1.55x per 3 turni!",
+        color: "#ff8c24",
+        sound: "danger"
+      };
+    } else if (chosen === "freeze") {
+      m.activeModifier = {
+        id: "freeze",
+        icon: "🧊",
+        title: "ZERO ASSOLUTO",
+        desc: "Supernova congelata a 0.55x!",
+        color: "#67e8f9",
+        sound: "freeze",
+        stageClass: "mod-freeze",
+        turnsLeft: 3
+      };
+      m.modSpeedMult = 0.55;
+      out.midEvent = {
+        id: "freeze",
+        icon: "🧊",
+        text: "ZERO ASSOLUTO! Bomba rallentata per 3 turni!",
+        color: "#67e8f9",
+        sound: "freeze"
+      };
+    } else if (chosen === "zero_g") {
+      m.activeModifier = {
+        id: "zero_g",
+        icon: "🙃",
+        title: "GRAVITÀ ZERO",
+        desc: "Arena capovolta sottosopra!",
+        color: "#df57f7",
+        sound: "default",
+        stageClass: "mod-zero-g",
+        turnsLeft: 3
+      };
+      out.midEvent = {
+        id: "zero_g",
+        icon: "🙃",
+        text: "GRAVITÀ ZERO! Arena a testa in giù!",
+        color: "#df57f7",
+        sound: "default"
+      };
+    } else if (chosen === "blackout") {
+      m.activeModifier = {
+        id: "blackout",
+        icon: "🙈",
+        title: "BLACKOUT RADAR",
+        desc: "Parole già usate oscurate!",
+        color: "#5b7aff",
+        sound: "default",
+        stageClass: "",
+        turnsLeft: 3
+      };
+      out.midEvent = {
+        id: "blackout",
+        icon: "🙈",
+        text: "BLACKOUT RADAR! Parole oscurate per 3 turni!",
+        color: "#5b7aff",
+        sound: "default"
+      };
+    } else if (chosen === "random_target") {
+      m.activeModifier = {
+        id: "random_target",
+        icon: "🎲",
+        title: "TELETRASPORTO",
+        desc: "La bomba salta su un giocatore a caso!",
+        color: "#22e6ff",
+        sound: "default",
+        stageClass: "",
+        turnsLeft: 4
+      };
+      out.midEvent = {
+        id: "random_target",
+        icon: "🎲",
+        text: "TELETRASPORTO! Prossimi 4 bersagli casuali!",
+        color: "#22e6ff",
+        sound: "default"
+      };
+    } else if (chosen === "reverse" || chosen === "reverse_flip") {
+      m.direction = -(m.direction || 1);
+      if (!hasActive) {
+        m.activeModifier = {
+          id: "reverse",
+          icon: "🔄",
+          title: "ORBITA INVERSA",
+          desc: m.direction === -1 ? "Senso antiorario!" : "Senso orario ripristinato!",
+          color: "#df57f7",
+          sound: "default",
+          stageClass: m.direction === -1 ? "mod-reverse" : "",
+          turnsLeft: 0
+        };
+      }
+      out.midEvent = {
+        id: "reverse",
+        icon: "🔄",
+        text: "ORBITA INVERSA! La bomba cambia senso!",
+        color: "#df57f7",
+        sound: "default"
+      };
+    } else if (chosen === "hyper_skip") {
+      const skippedIdx = getNextAliveIndex(prevIndex, m.direction || 1, 1);
+      const skippedName = m.players[skippedIdx] ? m.players[skippedIdx].name : "";
+      out.skipSteps = 2;
+      out.midEvent = {
+        id: "hyper_skip",
+        icon: "🦘",
+        text: "IPER-SALTO! Salta " + skippedName + "!",
+        color: "#12f29d",
+        sound: "default"
+      };
+    } else if (chosen === "boomerang") {
+      out.forceSelf = true;
+      out.midEvent = {
+        id: "boomerang",
+        icon: "🪃",
+        text: "BOOMERANG! Risponde ancora " + player.name + "!",
+        color: "#ffc425",
+        sound: "danger"
+      };
+    }
+
+    return out;
   }
 
   // ==================== GAMEPLAY HOST ====================
@@ -764,6 +1087,10 @@
       };
     });
 
+    const modifiersOn = room.settings.modifiers !== false;
+    const initMod = rollRoundModifier(matchPlayers, cat.id, null, modifiersOn);
+    const initDir = (initMod && initMod.id === "reverse") ? -1 : 1;
+
     room.match = {
       sequenceNum: 1,
       phase: "TURN",
@@ -780,6 +1107,12 @@
       eliminationCounter: 0,
       passesInSeq: 0,
       speedMult: initSpeed,
+      modSpeedMult: 1.0,
+      direction: initDir,
+      modifiersEnabled: modifiersOn,
+      activeModifier: initMod,
+      _lastModId: initMod ? initMod.id : null,
+      _lastMidModPass: 0,
       isEscalating: room.settings.fuse === "escalating",
       _fuseTotalMs: fuseMs,
       _fuseRemainingMs: fuseMs,
@@ -808,6 +1141,10 @@
       feedEntries: m.feedEntries,
       rarestInMatch: m.rarestInMatch,
       speedMult: m.speedMult || 1.0,
+      modSpeedMult: m.modSpeedMult || 1.0,
+      direction: m.direction || 1,
+      modifiersEnabled: !!m.modifiersEnabled,
+      activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
       isEscalating: !!m.isEscalating,
       heat: m.heat
     };
@@ -833,7 +1170,8 @@
       if (m.phase !== "TURN") return;
 
       const spd = m.speedMult || 1.0;
-      m._fuseRemainingMs -= dt * spd;
+      const modSpd = m.modSpeedMult || 1.0;
+      m._fuseRemainingMs -= dt * spd * modSpd;
       const rawRatio = 1 - Math.max(0, m._fuseRemainingMs) / Math.max(6000, m._fuseTotalMs);
       m.heat = Math.max(0.08, Math.min(0.98, rawRatio));
 
@@ -844,7 +1182,9 @@
           type: "MATCH_TICK",
           heat: m.heat,
           holderId: m.holderId,
-          speedMult: spd
+          speedMult: spd,
+          modSpeedMult: modSpd,
+          direction: m.direction || 1
         });
       }
 
@@ -854,14 +1194,32 @@
     }, 80);
   }
 
-  function getNextAliveIndex(fromIdx) {
+  function getNextAliveIndex(fromIdx, dir, steps) {
     const players = room.match.players;
     const n = players.length;
-    for (let step = 1; step <= n; step++) {
-      const idx = (fromIdx + step) % n;
-      if (players[idx].alive) return idx;
+    const stepDir = dir === -1 ? -1 : 1;
+    const targetSteps = Math.max(1, steps || 1);
+    let found = 0;
+    let lastAlive = fromIdx;
+    for (let s = 1; s <= n * 2; s++) {
+      const idx = ((fromIdx + s * stepDir) % n + n) % n;
+      if (players[idx].alive) {
+        lastAlive = idx;
+        found++;
+        if (found >= targetSteps) return idx;
+      }
     }
-    return fromIdx;
+    return lastAlive;
+  }
+
+  function pickRandomAliveIndex(excludeIdx) {
+    const players = room.match.players;
+    const candidates = [];
+    for (let i = 0; i < players.length; i++) {
+      if (players[i].alive && i !== excludeIdx) candidates.push(i);
+    }
+    if (candidates.length === 0) return excludeIdx;
+    return candidates[Math.floor(Math.random() * candidates.length)];
   }
 
   function hostProcessAnswerSubmission(playerId, rawText) {
@@ -872,7 +1230,12 @@
     const player = m.players[m.holderIndex];
     if (!player || !player.alive) return;
 
-    const result = window.AstroValidator.validateAnswer(m.categoryId, rawText, m.usedCanonicalMap);
+    const forbiddenInitial = (m.activeModifier && m.activeModifier.id === "forbid_letter")
+      ? m.activeModifier.letter
+      : null;
+    const result = window.AstroValidator.validateAnswer(m.categoryId, rawText, m.usedCanonicalMap, {
+      forbiddenInitial: forbiddenInitial
+    });
 
     if (!result.ok) {
       if (playerId === window.AstroNet.peerId) {
@@ -893,9 +1256,25 @@
     m.usedCanonicalMap[result.canonicalKey] = player.name;
     m.usedWordsList.unshift(result.canonical);
 
+    const isDoublePts = !!(m.activeModifier && m.activeModifier.id === "double_pts");
+    let earnedPoints = isDoublePts ? result.points * 2 : result.points;
+    const earnedShards = isDoublePts ? result.shards * 2 : result.shards;
+
+    let healedInfo = null;
+    if (m.activeModifier && m.activeModifier.id === "heal_hunt" && !m.activeModifier.healedDone && result.tier >= 60) {
+      m.activeModifier.healedDone = true;
+      if (player.hearts < player.maxHearts) {
+        player.hearts++;
+        healedInfo = { type: "heart", playerName: player.name };
+      } else {
+        earnedPoints += 50;
+        healedInfo = { type: "bonus", playerName: player.name, bonus: 50 };
+      }
+    }
+
     player.answersCount++;
-    player.points += result.points;
-    player.shardsEarned += result.shards;
+    player.points += earnedPoints;
+    player.shardsEarned += earnedShards;
 
     if (!m.rarestInMatch || result.points > m.rarestInMatch.points) {
       m.rarestInMatch = {
@@ -911,14 +1290,36 @@
     m.passesInSeq = (m.passesInSeq || 0) + 1;
     m.speedMult = computeEscalationSpeed(room.settings.fuse, m.sequenceNum, m.passesInSeq);
 
-    // Regola degli 8 secondi (in modalità crescente si riduce insieme all'accelerazione)
+    // Decrementa eventuali modificatori temporanei a turni
+    if (m.activeModifier && m.activeModifier.turnsLeft > 0) {
+      m.activeModifier.turnsLeft--;
+      if (m.activeModifier.turnsLeft <= 0) {
+        if (m.activeModifier.id === "turbo" || m.activeModifier.id === "freeze") {
+          m.modSpeedMult = 1.0;
+        }
+        m.activeModifier = null;
+      }
+    }
+
+    // Possibile imprevisto casuale durante la partita
+    const prevIndex = m.holderIndex;
+    const midRes = maybeRollMidTurnModifier(m, prevIndex, player);
+
+    // Regola degli 8 secondi (sempre garantita anche su Boomerang!)
     const minBufferMs = (Number(room.settings.minBuffer) || 8) * 1000;
     if (m._fuseRemainingMs < minBufferMs) {
       m._fuseRemainingMs = minBufferMs;
     }
 
-    const prevIndex = m.holderIndex;
-    const nextIndex = getNextAliveIndex(prevIndex);
+    let nextIndex;
+    if (midRes.forceSelf) {
+      nextIndex = prevIndex;
+    } else if (m.activeModifier && m.activeModifier.id === "random_target") {
+      nextIndex = pickRandomAliveIndex(prevIndex);
+    } else {
+      nextIndex = getNextAliveIndex(prevIndex, m.direction || 1, midRes.skipSteps);
+    }
+
     m.holderIndex = nextIndex;
     m.holderId = m.players[nextIndex].id;
     m.liveTypingText = "";
@@ -932,14 +1333,21 @@
       tier: result.tier,
       tierKey: result.tierKey,
       tierLabel: result.tierLabel,
-      points: result.points,
-      shards: result.shards,
+      points: earnedPoints,
+      shards: earnedShards,
+      doublePts: isDoublePts,
       cssClass: result.cssClass,
       autocorrected: result.autocorrected,
       fromIndex: prevIndex,
       nextHolderIndex: nextIndex,
       nextHolderId: m.holderId,
       speedMult: m.speedMult,
+      modSpeedMult: m.modSpeedMult || 1.0,
+      direction: m.direction || 1,
+      activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
+      midEvent: midRes.midEvent,
+      healedInfo: healedInfo,
+      playerHearts: player.hearts,
       playerStats: {
         answersCount: player.answersCount,
         points: player.points
@@ -961,7 +1369,8 @@
 
     m.phase = "EXPLOSION";
     const victim = m.players[m.holderIndex];
-    victim.hearts = Math.max(0, victim.hearts - 1);
+    const dmg = (m.activeModifier && m.activeModifier.id === "critical_bomb") ? 2 : 1;
+    victim.hearts = Math.max(0, victim.hearts - dmg);
     let eliminated = false;
     if (victim.hearts <= 0) {
       victim.alive = false;
@@ -975,6 +1384,7 @@
       victimId: victim.id,
       victimName: victim.name,
       victimIndex: m.holderIndex,
+      damage: dmg,
       remainingHearts: victim.hearts,
       eliminated: eliminated
     };
@@ -1009,13 +1419,20 @@
   function hostStartNextSequence() {
     const m = room.match;
     const cat = pickNextCategory();
-    const nextIdx = m.players[m.holderIndex].alive ? m.holderIndex : getNextAliveIndex(m.holderIndex);
+    const nextIdx = m.players[m.holderIndex].alive ? m.holderIndex : getNextAliveIndex(m.holderIndex, 1, 1);
     const nextSeqNum = m.sequenceNum + 1;
     const newFuse = rollHiddenFuseMs(nextSeqNum);
+    const nextMod = rollRoundModifier(m.players, cat.id, m._lastModId, m.modifiersEnabled);
+    const nextDir = (nextMod && nextMod.id === "reverse") ? -1 : 1;
 
     m.sequenceNum = nextSeqNum;
     m.passesInSeq = 0;
     m.speedMult = computeEscalationSpeed(room.settings.fuse, m.sequenceNum, 0);
+    m.modSpeedMult = 1.0;
+    m.direction = nextDir;
+    m.activeModifier = nextMod;
+    if (nextMod) m._lastModId = nextMod.id;
+    m._lastMidModPass = 0;
     m.phase = "TURN";
     m.categoryId = cat.id;
     m.prompt = cat.prompt;
@@ -1035,7 +1452,10 @@
       prompt: m.prompt,
       holderIndex: m.holderIndex,
       holderId: m.holderId,
-      speedMult: m.speedMult
+      speedMult: m.speedMult,
+      modSpeedMult: m.modSpeedMult,
+      direction: m.direction,
+      activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null
     };
 
     applyNewSequenceEvent(seqPayload);
@@ -1096,11 +1516,16 @@
     const holder = m.players[m.holderIndex];
     if (!holder || !holder.isBot || !holder.alive) return;
 
+    const botForbidden = (m.activeModifier && m.activeModifier.id === "forbid_letter")
+      ? m.activeModifier.letter
+      : null;
+
     cancelActiveBotFn = window.AstroBots.scheduleBotTurn({
       categoryId: m.categoryId,
       usedCanonicalMap: m.usedCanonicalMap,
       skill: holder.skill || room.settings.botSkill,
-      speedMult: m.speedMult || 1.0,
+      speedMult: (m.speedMult || 1.0) * (m.modSpeedMult || 1.0),
+      forbiddenInitial: botForbidden,
       onTyping: function (partial) {
         if (!room || !room.match || room.match.holderId !== holder.id) return;
         if (room.settings.liveTyping) {
@@ -1134,6 +1559,83 @@
     switchScreen("screen-arena");
     refreshArenaHUD();
     focusInputIfMyTurn();
+
+    if (room && room.match && room.match.activeModifier) {
+      const mod = room.match.activeModifier;
+      setTimeout(function () {
+        if (!room || room.state !== "PLAYING" || !room.match || !room.match.activeModifier) return;
+        window.AstroAudio.playModifier(mod.sound);
+        showArenaFloatingBanner(
+          mod.icon + " " + escapeHtml(mod.title) + " · " + escapeHtml(mod.desc),
+          mod.color,
+          2600
+        );
+      }, 320);
+    }
+  }
+
+  function updateModifierUI() {
+    const bar = $("arena-modifier-bar");
+    const stage = $("orbital-stage-wrap");
+    const usedWrap = $("used-answers-list");
+    const feedWrap = $("arena-answer-feed");
+    if (!bar || !stage || !usedWrap) return;
+
+    const modClasses = ["mod-zero-g", "mod-turbo", "mod-freeze", "mod-critical", "mod-double", "mod-reverse"];
+    modClasses.forEach(function (c) { stage.classList.remove(c); });
+    usedWrap.classList.remove("mod-blackout");
+    if (feedWrap) feedWrap.classList.remove("mod-blackout");
+
+    if (!room || !room.match) {
+      bar.classList.add("hidden");
+      return;
+    }
+
+    const m = room.match;
+    const mod = m.activeModifier;
+
+    if (mod) {
+      $("arena-modifier-icon").textContent = mod.icon || "⚡";
+      $("arena-modifier-title").textContent = mod.title || "MODIFICATORE";
+      $("arena-modifier-desc").textContent = mod.desc || "";
+      bar.style.borderColor = mod.color || "#df57f7";
+      $("arena-modifier-title").style.color = mod.color || "#df57f7";
+
+      const turnsEl = $("arena-modifier-turns");
+      if (mod.turnsLeft && mod.turnsLeft > 0) {
+        turnsEl.textContent = mod.turnsLeft + (mod.turnsLeft === 1 ? " turno" : " turni");
+        turnsEl.style.color = mod.color || "#df57f7";
+        turnsEl.classList.remove("hidden");
+      } else if (mod.id === "heal_hunt" && mod.healedDone) {
+        turnsEl.textContent = "✓ Presa!";
+        turnsEl.style.color = "#12f29d";
+        turnsEl.classList.remove("hidden");
+      } else {
+        turnsEl.classList.add("hidden");
+      }
+
+      bar.classList.remove("hidden");
+      if (mod.stageClass) stage.classList.add(mod.stageClass);
+      if (mod.id === "blackout") {
+        usedWrap.classList.add("mod-blackout");
+        if (feedWrap) feedWrap.classList.add("mod-blackout");
+      }
+    } else if (m.direction === -1) {
+      $("arena-modifier-icon").textContent = "🔄";
+      $("arena-modifier-title").textContent = "ORBITA INVERSA";
+      $("arena-modifier-desc").textContent = "La Supernova gira in senso antiorario!";
+      bar.style.borderColor = "#df57f7";
+      $("arena-modifier-title").style.color = "#df57f7";
+      $("arena-modifier-turns").classList.add("hidden");
+      bar.classList.remove("hidden");
+      stage.classList.add("mod-reverse");
+    } else {
+      bar.classList.add("hidden");
+    }
+
+    if (m.direction === -1 && !stage.classList.contains("mod-reverse")) {
+      stage.classList.add("mod-reverse");
+    }
   }
 
   function refreshArenaHUD() {
@@ -1164,6 +1666,7 @@
       $("btn-submit-answer").disabled = true;
     }
 
+    updateModifierUI();
     updateHolderStripUI();
   }
 
@@ -1172,11 +1675,12 @@
     const m = room.match;
     const holder = m.players.find(function (p) { return p.id === m.holderId; });
     const isMyTurn = m.phase === "TURN" && m.holderId === window.AstroNet.peerId;
+    const isBlackout = !!(m.activeModifier && m.activeModifier.id === "blackout");
     $("holder-name-label").textContent = isMyTurn
       ? "È IL TUO TURNO!"
       : (holder ? "Turno di " + holder.name : "");
     $("holder-typing-preview").textContent = (!isMyTurn && m.liveTypingText)
-      ? "« " + m.liveTypingText + "▌ »"
+      ? (isBlackout ? "« ??? »" : "« " + m.liveTypingText + "▌ »")
       : "";
   }
 
@@ -1225,6 +1729,9 @@
     m.holderIndex = ev.nextHolderIndex;
     m.holderId = ev.nextHolderId;
     if (ev.speedMult) m.speedMult = ev.speedMult;
+    if (typeof ev.modSpeedMult === "number") m.modSpeedMult = ev.modSpeedMult;
+    if (ev.direction) m.direction = ev.direction;
+    if (ev.activeModifier !== undefined) m.activeModifier = ev.activeModifier;
     m.liveTypingText = "";
     m.rarestInMatch = ev.rarestInMatch;
 
@@ -1232,6 +1739,9 @@
     if (p && ev.playerStats) {
       p.answersCount = ev.playerStats.answersCount;
       p.points = ev.playerStats.points;
+    }
+    if (p && typeof ev.playerHearts === "number") {
+      p.hearts = ev.playerHearts;
     }
 
     const chip = document.createElement("span");
@@ -1241,10 +1751,11 @@
 
     const entryEl = document.createElement("div");
     entryEl.className = "feed-entry";
+    const ptsPrefix = ev.doublePts ? "💎 +" : "+";
     entryEl.innerHTML =
       '<div class="feed-entry-top">' +
         '<span class="feed-word">' + escapeHtml(ev.canonical) + '</span>' +
-        '<span class="tier-pill ' + ev.cssClass + '">' + ev.tierLabel + ' +' + ev.points + '</span>' +
+        '<span class="tier-pill ' + ev.cssClass + '">' + ev.tierLabel + ' ' + ptsPrefix + ev.points + '</span>' +
       '</div>' +
       '<small style="color:#a9b8e0">' + escapeHtml(ev.playerName) + '</small>';
     $("arena-answer-feed").prepend(entryEl);
@@ -1257,7 +1768,20 @@
 
     window.AstroAudio.playRarity(ev.tierKey);
 
-    if (ev.tier === 100) {
+    if (ev.healedInfo) {
+      window.AstroAudio.playModifier("heal");
+      const healMsg = ev.healedInfo.type === "heart"
+        ? "💚 " + escapeHtml(ev.healedInfo.playerName) + " recupera +1 ♥!"
+        : "💚 " + escapeHtml(ev.healedInfo.playerName) + " full vite: +" + ev.healedInfo.bonus + " pt bonus!";
+      showArenaFloatingBanner(healMsg, "#12f29d", 2400);
+    } else if (ev.midEvent) {
+      window.AstroAudio.playModifier(ev.midEvent.sound);
+      showArenaFloatingBanner(
+        ev.midEvent.icon + " " + escapeHtml(ev.midEvent.text),
+        ev.midEvent.color || "#df57f7",
+        2500
+      );
+    } else if (ev.tier === 100) {
       showArenaFloatingBanner(
         "✦ UNO SU UN QUASAR! «" + escapeHtml(ev.canonical) + "» (" + escapeHtml(ev.playerName) + ")",
         "#df57f7",
@@ -1274,10 +1798,17 @@
       window.AstroAudio.playTurnAlert();
       const draft = $("input-answer").value.trim();
       if (draft) {
-        const check = window.AstroValidator.validateAnswer(m.categoryId, draft, m.usedCanonicalMap);
-        if (!check.ok && check.reason === "duplicate") {
+        const forbid = (m.activeModifier && m.activeModifier.id === "forbid_letter")
+          ? m.activeModifier.letter
+          : null;
+        const check = window.AstroValidator.validateAnswer(m.categoryId, draft, m.usedCanonicalMap, {
+          forbiddenInitial: forbid
+        });
+        if (!check.ok && (check.reason === "duplicate" || check.reason === "modifier_blocked")) {
           const fb = $("answer-feedback");
-          fb.textContent = "⚠ Parola appena usata, cambiala!";
+          fb.textContent = check.reason === "modifier_blocked"
+            ? check.message
+            : "⚠ Parola appena usata, cambiala!";
           fb.className = "answer-feedback err";
         }
       }
@@ -1311,15 +1842,21 @@
       stage.classList.add("screen-shake");
     }
 
+    const dmg = ev.damage || 1;
     if (ev.eliminated) {
       if (ev.victimId === window.AstroNet.peerId) {
         window.AstroAudio.playEliminated();
       }
-      showArenaFloatingBanner("💥 " + escapeHtml(ev.victimName) + " eliminato!", "#ff3370", 2000);
+      showArenaFloatingBanner(
+        (dmg >= 2 ? "☠️ " : "💥 ") + escapeHtml(ev.victimName) + " eliminato!",
+        "#ff3370",
+        2000
+      );
     } else {
       showArenaFloatingBanner(
-        "💥 Esplosa su " + escapeHtml(ev.victimName) + " (-1 ♥)",
-        "#ffc425",
+        (dmg >= 2 ? "☠️ Esplosione CRITICA su " : "💥 Esplosa su ") +
+          escapeHtml(ev.victimName) + " (-" + dmg + " ♥)",
+        dmg >= 2 ? "#ff3370" : "#ffc425",
         1900
       );
     }
@@ -1337,6 +1874,9 @@
     m.holderIndex = ev.holderIndex;
     m.holderId = ev.holderId;
     if (ev.speedMult) m.speedMult = ev.speedMult;
+    m.modSpeedMult = typeof ev.modSpeedMult === "number" ? ev.modSpeedMult : 1.0;
+    m.direction = ev.direction || 1;
+    m.activeModifier = ev.activeModifier || null;
     m.liveTypingText = "";
     m.usedCanonicalMap = Object.create(null);
     m.usedWordsList = [];
@@ -1352,6 +1892,15 @@
 
     refreshArenaHUD();
     focusInputIfMyTurn();
+
+    if (m.activeModifier) {
+      window.AstroAudio.playModifier(m.activeModifier.sound);
+      showArenaFloatingBanner(
+        m.activeModifier.icon + " " + escapeHtml(m.activeModifier.title) + " · " + escapeHtml(m.activeModifier.desc),
+        m.activeModifier.color,
+        2600
+      );
+    }
   }
 
   // ==================== RISULTATI & PODIO ====================
@@ -1526,8 +2075,9 @@
 
         ctx.clearRect(0, 0, w, h);
 
+        const effectiveSpd = (m.speedMult || 1.0) * (m.modSpeedMult || 1.0);
         if (m.phase === "TURN") {
-          const spdFactor = Math.sqrt(m.speedMult || 1.0);
+          const spdFactor = Math.sqrt(Math.max(0.4, effectiveSpd));
           const intervalMs = Math.max(115, (880 - m.heat * 670) / spdFactor);
           if (now - lastBeepAt >= intervalMs) {
             lastBeepAt = now;
@@ -1535,10 +2085,20 @@
           }
         }
 
-        // Anello orbitale
-        ctx.fillStyle = "rgba(82, 113, 255, 0.28)";
+        // Anello orbitale (cambia verso e tinta in base ai modificatori attivi)
+        const dir = m.direction || 1;
+        const modId = m.activeModifier ? m.activeModifier.id : "";
+        ctx.fillStyle = modId === "freeze"
+          ? "rgba(103, 232, 249, 0.55)"
+          : (modId === "turbo"
+            ? "rgba(255, 140, 36, 0.55)"
+            : (modId === "critical_bomb"
+              ? "rgba(255, 51, 112, 0.52)"
+              : (modId === "double_pts"
+                ? "rgba(255, 228, 94, 0.48)"
+                : (dir === -1 ? "rgba(223, 87, 247, 0.52)" : "rgba(82, 113, 255, 0.28)"))));
         for (let d = 0; d < 56; d++) {
-          const a = (d / 56) * Math.PI * 2 + now * 0.00025;
+          const a = (d / 56) * Math.PI * 2 + now * 0.00025 * dir;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
           const oy = Math.round((cy + Math.sin(a) * ry) / 3) * 3;
           ctx.fillRect(ox, oy, 3, 3);
@@ -1577,20 +2137,37 @@
         const isExploding = Date.now() < arenaFx.explodingUntil;
         window.AstroSprites.drawSupernovaCore(ctx, cx, cy, m.heat, now, isExploding);
 
-        // Indicatore pixel velocità in Modalità Accelerazione
-        if (m.isEscalating) {
-          const spdVal = (m.speedMult || 1.0).toFixed(1) + "x";
-          const spdText = "⚡ " + spdVal;
+        // Indicatore pixel velocità (Modalità Accelerazione o modificatore Turbo / Zero Assoluto)
+        if (m.isEscalating || (m.modSpeedMult && m.modSpeedMult !== 1.0)) {
+          const spdVal = effectiveSpd.toFixed(1) + "x";
+          const spdIcon = effectiveSpd < 0.95 ? "🧊 " : "⚡ ";
+          const spdText = spdIcon + spdVal;
           ctx.font = "bold 13px Silkscreen, monospace";
           ctx.textAlign = "center";
           const bw = Math.ceil(ctx.measureText(spdText).width) + 14;
           ctx.fillStyle = "rgba(4, 6, 16, 0.92)";
           ctx.fillRect(Math.round(cx - bw / 2), cy + 52, bw, 20);
-          ctx.strokeStyle = (m.speedMult || 1) >= 2.0 ? "#ff3370" : ((m.speedMult || 1) >= 1.4 ? "#ffc425" : "#df57f7");
+          ctx.strokeStyle = effectiveSpd < 0.95
+            ? "#67e8f9"
+            : (effectiveSpd >= 2.0 ? "#ff3370" : (effectiveSpd >= 1.4 ? "#ffc425" : "#df57f7"));
           ctx.lineWidth = 2;
           ctx.strokeRect(Math.round(cx - bw / 2), cy + 52, bw, 20);
           ctx.fillStyle = ctx.strokeStyle;
           ctx.fillText(spdText, cx, cy + 67);
+        }
+
+        if (dir === -1) {
+          const revText = "↺ INVERSA";
+          ctx.font = "bold 11px Silkscreen, monospace";
+          ctx.textAlign = "center";
+          const rw = Math.ceil(ctx.measureText(revText).width) + 12;
+          ctx.fillStyle = "rgba(4, 6, 16, 0.92)";
+          ctx.fillRect(Math.round(cx - rw / 2), cy - 72, rw, 18);
+          ctx.strokeStyle = "#df57f7";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(Math.round(cx - rw / 2), cy - 72, rw, 18);
+          ctx.fillStyle = "#df57f7";
+          ctx.fillText(revText, cx, cy - 59);
         }
 
         const avatarSize = total > 10 ? 34 : 42;
@@ -1888,6 +2465,18 @@
       syncLobbyToClients();
     });
 
+    if ($("chk-modifiers")) {
+      $("chk-modifiers").addEventListener("change", function () {
+        if (!room || !room.isHost) return;
+        const enabled = $("chk-modifiers").checked;
+        room.settings.modifiers = enabled;
+        profile.settings.modifiers = enabled;
+        saveProfile();
+        if ($("opt-modifiers")) $("opt-modifiers").checked = enabled;
+        syncLobbyToClients();
+      });
+    }
+
     $("btn-start-match").addEventListener("click", function () {
       window.AstroAudio.playClick();
       hostStartMatch();
@@ -2040,6 +2629,37 @@
       profile.settings.shake = $("opt-shake").checked;
       saveProfile();
     });
+    if ($("opt-modifiers")) {
+      $("opt-modifiers").addEventListener("change", function () {
+        const enabled = $("opt-modifiers").checked;
+        profile.settings.modifiers = enabled;
+        saveProfile();
+        if (room && room.isHost) {
+          room.settings.modifiers = enabled;
+          if ($("chk-modifiers")) $("chk-modifiers").checked = enabled;
+          if (room.state === "LOBBY") {
+            syncLobbyToClients();
+          } else if (room.state === "PLAYING" && room.match) {
+            room.match.modifiersEnabled = enabled;
+            if (!enabled) {
+              room.match.activeModifier = null;
+              room.match.direction = 1;
+              room.match.modSpeedMult = 1.0;
+            }
+            updateModifierUI();
+            updateHolderStripUI();
+            broadcastRoomPacket({
+              type: "MODIFIER_SYNC",
+              modifiersEnabled: enabled,
+              activeModifier: room.match.activeModifier,
+              direction: room.match.direction,
+              modSpeedMult: room.match.modSpeedMult
+            });
+            showToast(enabled ? "Modificatori casuali attivati" : "Modificatori casuali disattivati");
+          }
+        }
+      });
+    }
   }
 
   function boot() {

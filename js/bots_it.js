@@ -82,11 +82,16 @@
     };
   }
 
-  function pickBotAnswer(categoryId, usedCanonicalMap, skillKey) {
+  function stripBotArticle(normStr) {
+    return String(normStr || "").replace(/^(il|lo|la|i|gli|le|un|uno|una|l)\s+/, "").trim();
+  }
+
+  function pickBotAnswer(categoryId, usedCanonicalMap, skillKey, options) {
     const cat = window.AstroDB.getCategoryById(categoryId);
     if (!cat) return null;
     const profile = SKILL_PROFILES[skillKey] || SKILL_PROFILES.normal;
     const used = usedCanonicalMap || {};
+    const forbid = options && options.forbiddenInitial ? String(options.forbiddenInitial).toLowerCase() : "";
 
     const available = [];
     let totalWeight = 0;
@@ -94,6 +99,12 @@
     for (let i = 0; i < cat.entries.length; i++) {
       const e = cat.entries[i];
       if (used[e.canonicalKey]) continue;
+      if (forbid) {
+        const bare = stripBotArticle(e.canonicalKey);
+        if ((e.canonicalKey && e.canonicalKey[0] === forbid) || (bare && bare[0] === forbid)) {
+          continue;
+        }
+      }
       const w = profile.tierWeights[e.tier] || 0;
       if (w <= 0) continue;
       available.push({ entry: e, weight: w });
@@ -135,7 +146,9 @@
     const extraPressureDelay = Math.min(2200, usedCount * 95) / paceDiv;
     const stumbled = Math.random() < profile.stumbleChance + Math.min(0.25, usedCount * 0.012) + Math.max(0, speedMult - 1.5) * 0.08;
 
-    const chosenWord = pickBotAnswer(params.categoryId, params.usedCanonicalMap, skillKey);
+    const chosenWord = pickBotAnswer(params.categoryId, params.usedCanonicalMap, skillKey, {
+      forbiddenInitial: params.forbiddenInitial || null
+    });
     const thinkMs =
       (profile.thinkMinMs + Math.random() * (profile.thinkMaxMs - profile.thinkMinMs)) / paceDiv +
       extraPressureDelay +

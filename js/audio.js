@@ -190,6 +190,30 @@
       tone(740, 0.05, "triangle", 0.045, 980);
     },
 
+    playModifier: function (kind) {
+      if (kind === "danger") {
+        // Allarme acuto per Turbo / Supernova Critica / Boomerang
+        tone(520, 0.07, "sawtooth", 0.08, 660, 0);
+        tone(660, 0.07, "sawtooth", 0.08, 880, 0.08);
+        tone(880, 0.14, "square", 0.09, 620, 0.16);
+      } else if (kind === "freeze") {
+        // Suono cristallino discendente per Zero Assoluto
+        [1046.5, 880, 783.99, 659.25].forEach(function (f, i) {
+          tone(f, 0.09, "triangle", 0.075, null, i * 0.05);
+        });
+      } else if (kind === "heal") {
+        // Arpeggio curativo verde
+        [440, 554.37, 659.25, 880, 1108.73].forEach(function (f, i) {
+          tone(f, 0.11, "triangle", 0.085, null, i * 0.045);
+        });
+      } else {
+        // Jingle retro-sci-fi per evento casuale generico (inversione, teletrasporto, gravità, ecc.)
+        tone(392, 0.06, "square", 0.075, 587.33, 0);
+        tone(587.33, 0.06, "square", 0.075, 783.99, 0.065);
+        tone(783.99, 0.12, "triangle", 0.08, 1046.5, 0.13);
+      }
+    },
+
     startMusic: function () {
       if (ambientTimer || !musicEnabled) return;
       ambientTimer = setInterval(function () {
