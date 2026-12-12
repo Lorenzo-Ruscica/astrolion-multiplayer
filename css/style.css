@@ -1249,18 +1249,97 @@ body.crt-on .crt-overlay {
 }
 
 .rarest-highlight {
-  background: linear-gradient(90deg, #1e1035, #121c44);
-  border: 2px solid var(--quasar);
-  padding: 12px 16px;
-  margin-bottom: 16px;
-  text-align: center;
+  background: linear-gradient(180deg, #1e1038 0%, #101738 100%);
+  border: 3px solid var(--quasar);
+  box-shadow: 0 4px 0 #000;
+  padding: 14px 16px;
+  margin-bottom: 18px;
 }
 
 .rarest-tag {
   font-family: var(--font-pixel-ui);
-  font-size: 11px;
+  font-size: 13px;
   color: var(--quasar-gold);
-  margin-bottom: 6px;
+  margin-bottom: 10px;
+  text-align: center;
+  text-shadow: 2px 2px 0 #000;
+}
+
+.rarest-ranking-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.rarest-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  background: rgba(9, 13, 33, 0.9);
+  border: 2px solid #3c2669;
+  padding: 8px 12px;
+}
+
+.rarest-row.is-top {
+  border-color: var(--quasar-gold);
+  background: linear-gradient(90deg, rgba(66, 24, 96, 0.72), rgba(16, 24, 58, 0.92));
+}
+
+.rarest-row.is-mine {
+  border-left: 5px solid var(--cyan);
+}
+
+.rarest-pos {
+  font-family: var(--font-pixel-title);
+  font-size: 13px;
+  color: var(--amber);
+  text-align: center;
+}
+
+.rarest-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rarest-word {
+  font-family: var(--font-pixel-body);
+  font-size: 24px;
+  color: #ffffff;
+  line-height: 1.1;
+}
+
+.rarest-meta {
+  font-family: var(--font-pixel-body);
+  font-size: 18px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rarest-meta strong {
+  color: var(--cyan);
+  font-weight: normal;
+}
+
+.rarest-empty {
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 20px;
+  padding: 10px 0;
+}
+
+.results-section-label {
+  font-family: var(--font-pixel-ui);
+  font-size: 12px;
+  color: var(--cyan);
+  margin-bottom: 8px;
+  text-shadow: 2px 2px 0 #000;
 }
 
 .standings-table {

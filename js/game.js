@@ -1104,6 +1104,7 @@
       usedWordsList: [],
       feedEntries: [],
       rarestInMatch: null,
+      rareAnswersLog: [],
       eliminationCounter: 0,
       passesInSeq: 0,
       speedMult: initSpeed,
@@ -1276,15 +1277,21 @@
     player.points += earnedPoints;
     player.shardsEarned += earnedShards;
 
+    const answerRecord = {
+      word: result.canonical,
+      playerName: player.name,
+      playerId: player.id,
+      tier: result.tier,
+      points: result.points,
+      tierLabel: result.tierLabel,
+      cssClass: result.cssClass,
+      prompt: m.prompt
+    };
+    if (!m.rareAnswersLog) m.rareAnswersLog = [];
+    m.rareAnswersLog.push(answerRecord);
+
     if (!m.rarestInMatch || result.points > m.rarestInMatch.points) {
-      m.rarestInMatch = {
-        word: result.canonical,
-        playerName: player.name,
-        points: result.points,
-        tierLabel: result.tierLabel,
-        cssClass: result.cssClass,
-        prompt: m.prompt
-      };
+      m.rarestInMatch = answerRecord;
     }
 
     m.passesInSeq = (m.passesInSeq || 0) + 1;
@@ -1494,6 +1501,22 @@
       return b.points - a.points;
     });
 
+    const seenRareKeys = Object.create(null);
+    const rarestRanking = (m.rareAnswersLog || [])
+      .slice()
+      .sort(function (a, b) {
+        if ((b.tier || 0) !== (a.tier || 0)) return (b.tier || 0) - (a.tier || 0);
+        if ((b.points || 0) !== (a.points || 0)) return (b.points || 0) - (a.points || 0);
+        return String(b.word || "").length - String(a.word || "").length;
+      })
+      .filter(function (item) {
+        const key = (item.playerId || item.playerName) + "|" + String(item.word || "").toLowerCase();
+        if (seenRareKeys[key]) return false;
+        seenRareKeys[key] = true;
+        return true;
+      })
+      .slice(0, 8);
+
     const overPayload = {
       type: "MATCH_OVER",
       winner: winner,
@@ -1501,6 +1524,7 @@
       totalPlayers: m.players.length,
       sequencesPlayed: m.sequenceNum,
       rarestInMatch: m.rarestInMatch,
+      rarestRanking: rarestRanking,
       mode: room.mode
     };
 
@@ -1983,14 +2007,34 @@
       '<span class="reward-chip">+' + earnedShards + ' ✦</span>' +
       '<span class="reward-chip">Elo ' + eloSign + ' (' + profile.elo + ')</span>';
 
-    if (ev.rarestInMatch) {
-      $("rarest-highlight-body").innerHTML =
-        '<strong>«' + escapeHtml(ev.rarestInMatch.word) + '»</strong> di ' +
-        escapeHtml(ev.rarestInMatch.playerName) + ' ' +
-        '<span class="tier-pill ' + ev.rarestInMatch.cssClass + '">' +
-        ev.rarestInMatch.tierLabel + ' +' + ev.rarestInMatch.points + '</span>';
-    } else {
-      $("rarest-highlight-body").textContent = "—";
+    const rareListEl = $("rarest-ranking-list");
+    const rareList = Array.isArray(ev.rarestRanking) && ev.rarestRanking.length > 0
+      ? ev.rarestRanking
+      : (ev.rarestInMatch ? [ev.rarestInMatch] : []);
+
+    if (rareListEl) {
+      rareListEl.innerHTML = "";
+      if (rareList.length === 0) {
+        rareListEl.innerHTML = '<div class="rarest-empty">Nessuna risposta registrata in questa partita.</div>';
+      } else {
+        rareList.forEach(function (item, idx) {
+          const row = document.createElement("div");
+          const isMine = item.playerId && item.playerId === window.AstroNet.peerId;
+          row.className = "rarest-row" + (idx === 0 ? " is-top" : "") + (isMine ? " is-mine" : "");
+          const medal = idx === 0 ? "🥇" : (idx === 1 ? "🥈" : (idx === 2 ? "🥉" : "#" + (idx + 1)));
+          const promptText = item.prompt ? " · " + escapeHtml(item.prompt) : "";
+          row.innerHTML =
+            '<span class="rarest-pos">' + medal + '</span>' +
+            '<div class="rarest-info">' +
+              '<span class="rarest-word">«' + escapeHtml(item.word) + '»</span>' +
+              '<span class="rarest-meta" title="' + escapeHtml(item.prompt || "") + '">di <strong>' + escapeHtml(item.playerName) + '</strong>' + promptText + '</span>' +
+            '</div>' +
+            '<span class="tier-pill ' + escapeHtml(item.cssClass || "t-plankton") + '">' +
+              escapeHtml(item.tierLabel || "Comune") + ' · ' + (item.points || item.tier || 10) +
+            '</span>';
+          rareListEl.appendChild(row);
+        });
+      }
     }
 
     const table = $("results-standings");
@@ -2009,11 +2053,15 @@
 
     const rankPos = myStandingIdx !== -1 ? myStandingIdx + 1 : 1;
     const heartsIcons = meInMatch && meInMatch.hearts > 0 ? "❤️".repeat(meInMatch.hearts) : "💥";
+    const topRareLine = rareList.length > 0
+      ? "\nParola più rara: «" + rareList[0].word + "» (" + rareList[0].playerName + " · " + rareList[0].tierLabel + ")"
+      : "";
     arenaFx.lastResultSummary =
       "🪐 ASTROLION 🇮🇹\n" +
       "Posizione: #" + rankPos + "/" + ev.totalPlayers + " " + heartsIcons + "\n" +
       "Risposte: " + (meInMatch ? meInMatch.answersCount : 0) +
-      " · Punti: " + (meInMatch ? meInMatch.points || 0 : 0) + "\n" +
+      " · Punti: " + (meInMatch ? meInMatch.points || 0 : 0) +
+      topRareLine + "\n" +
       "Elo: " + profile.elo + " (" + eloSign + ")";
 
     $("share-toast").classList.add("hidden");
