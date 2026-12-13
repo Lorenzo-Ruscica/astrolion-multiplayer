@@ -3035,6 +3035,8 @@
     const inputEl = $("input-answer");
     if (!bar || !stage || !usedWrap) return;
 
+    const shell = stage.parentElement;
+    if (shell) shell.classList.remove("is-zero-g");
     const modClasses = [
       "mod-zero-g", "mod-turbo", "mod-freeze", "mod-critical", "mod-double", "mod-reverse",
       "mod-hidden-fuse", "mod-no-buffer", "mod-leader", "mod-mega",
@@ -3101,6 +3103,9 @@
       };
       const resolvedStageClass = mod.stageClass || fallbackStageMap[mod.id] || "";
       if (resolvedStageClass) stage.classList.add(resolvedStageClass);
+      if (mod.id === "zero_g" && shell) {
+        shell.classList.add("is-zero-g");
+      }
       if (mod.id === "blackout") {
         usedWrap.classList.add("mod-blackout");
         if (feedWrap) feedWrap.classList.add("mod-blackout");
@@ -3784,11 +3789,13 @@
     const w = canvas ? canvas.width : (window.innerWidth || 1280);
     const h = canvas ? canvas.height : (window.innerHeight || 760);
     const cx = Math.floor(w / 2);
-    const cy = Math.floor(h / 2) - 4;
-    const availHalfH = Math.floor((h - 265) / 2);
-    const ry = Math.min(275, Math.max(122, availHalfH));
-    const availHalfW = Math.floor(w * 0.35);
-    const rx = Math.min(470, Math.max(185, availHalfW));
+    const cy = Math.floor(h * 0.52);
+    const availBottomH = Math.floor(h - cy - 148);
+    const availTopH = Math.floor(cy - 92);
+    const ry = Math.min(270, Math.max(118, Math.min(availBottomH, availTopH)));
+    const sideFeedMargin = w > 960 ? 256 : 64;
+    const availHalfW = Math.min(Math.floor(w * 0.36), Math.floor(w / 2 - sideFeedMargin));
+    const rx = Math.min(490, Math.max(195, availHalfW));
     return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry };
   }
 
@@ -3869,7 +3876,20 @@
   }
 
   function getSeatCoords(index, total, cx, cy, rx, ry) {
-    const angle = -Math.PI / 2 + (index / Math.max(1, total)) * Math.PI * 2;
+    if (total <= 1) {
+      return { x: Math.round(cx + rx * 0.85), y: cy };
+    }
+    if (total === 2) {
+      // 1v1 faccia a faccia a sinistra e destra della stella centrale (spazio sopra libero per la domanda!)
+      return {
+        x: Math.round(cx + (index === 0 ? -1 : 1) * rx * 0.84),
+        y: cy
+      };
+    }
+    // Arco aperto in alto (lascia un corridoio di ~98° sopra la stella centrale libero per la domanda!)
+    const gapHalf = 0.86;
+    const span = Math.PI * 2 - gapHalf * 2;
+    const angle = -Math.PI / 2 + gapHalf + (index / (total - 1)) * span;
     return {
       x: Math.round(cx + Math.cos(angle) * rx),
       y: Math.round(cy + Math.sin(angle) * ry)
@@ -4083,19 +4103,24 @@
         const orbitSpin = now * 0.00028 * dir * Math.min(2.4, Math.max(0.45, effectiveSpd));
         for (let d = 0; d < 64; d++) {
           const a = (d / 64) * Math.PI * 2 + orbitSpin;
+          // Attenua i puntini dell'orbita nel varco superiore occupato dalla domanda
+          const topDist = Math.abs(Math.atan2(Math.sin(a + Math.PI / 2), Math.cos(a + Math.PI / 2)));
+          const inTopArch = topDist < 0.72;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
           const oy = Math.round((cy + Math.sin(a) * ry) / 3) * 3;
           ctx.fillStyle = orbitColor;
-          ctx.globalAlpha = (d % 4 === 0) ? 0.82 : 0.34;
+          ctx.globalAlpha = inTopArch ? 0.10 : ((d % 4 === 0) ? 0.82 : 0.34);
           ctx.fillRect(ox, oy, d % 4 === 0 ? 4 : 3, d % 4 === 0 ? 4 : 3);
         }
         ctx.globalAlpha = 1;
 
-        // Frecce pixelate lungo l'orbita che mostrano chiaramente il senso di rotazione e la velocità
+        // Frecce pixelate lungo l'orbita (nascoste mentre attraversano il varco della domanda in alto)
         if (m.phase === "TURN" || m.phase === "MOD_INTRO") {
           ctx.fillStyle = orbitColor;
           for (let cIdx = 0; cIdx < 4; cIdx++) {
             const ca = (cIdx / 4) * Math.PI * 2 + orbitSpin * 2.4;
+            const cTopDist = Math.abs(Math.atan2(Math.sin(ca + Math.PI / 2), Math.cos(ca + Math.PI / 2)));
+            if (cTopDist < 0.78) continue;
             const px0 = cx + Math.cos(ca) * rx;
             const py0 = cy + Math.sin(ca) * ry;
             const tx = -Math.sin(ca) * dir;
@@ -4181,9 +4206,10 @@
           const pFrom = getSeatCoords(pb.fromIdx, total, cx, cy, rx, ry);
           const pTo = getSeatCoords(pb.toIdx, total, cx, cy, rx, ry);
           const t = Math.min(1, pb.progress);
-          // Leggera curvatura verso il centro/esterno per dare dinamismo arcade
-          const midX = (pFrom.x + pTo.x) * 0.5 + (pFrom.y - pTo.y) * 0.16;
-          const midY = (pFrom.y + pTo.y) * 0.5 + (pTo.x - pFrom.x) * 0.16;
+          // Se il passaggio attraversa da sx a dx nella metà alta, curva sotto la stella per non passare dietro la domanda!
+          const crossesTopArch = pFrom.y < cy && pTo.y < cy && ((pFrom.x - cx) * (pTo.x - cx) < 0);
+          const midX = crossesTopArch ? cx : ((pFrom.x + pTo.x) * 0.5 + (pFrom.y - pTo.y) * 0.16);
+          const midY = crossesTopArch ? (cy + 78) : ((pFrom.y + pTo.y) * 0.5 + (pTo.x - pFrom.x) * 0.16);
           const omt = 1 - t;
           const px = omt * omt * pFrom.x + 2 * omt * t * midX + t * t * pTo.x;
           const py = omt * omt * pFrom.y + 2 * omt * t * midY + t * t * pTo.y;
@@ -4243,8 +4269,10 @@
           speedMult: effectiveSpd
         });
 
-        // Badge minimali sotto/sopra il Nucleo (Countdown Mega Domanda / Velocità / Senso Antiorario)
+        // Badge minimali SOTTO il Nucleo (così sopra la stella c'è solo la Domanda, zero collisioni!)
+        let hasPrimaryBottomBadge = false;
         if (m.phase === "MEGA_RACE") {
+          hasPrimaryBottomBadge = true;
           const secLeft = typeof m.megaRemainingSec === "number" ? m.megaRemainingSec : 22;
           const megaText = "🌟 " + secLeft + "s";
           ctx.font = "bold 13px Silkscreen, monospace";
@@ -4254,6 +4282,7 @@
           ctx.fillStyle = secLeft <= 5 ? "#ff7aa3" : "#ffe45e";
           ctx.fillText(megaText, cx, cy + 71);
         } else if (m.isEscalating || (m.modSpeedMult && m.modSpeedMult !== 1.0)) {
+          hasPrimaryBottomBadge = true;
           const spdVal = effectiveSpd.toFixed(1) + "x";
           const spdIcon = effectiveSpd < 0.95 ? "🧊 " : "⚡ ";
           const spdText = spdIcon + spdVal;
@@ -4273,9 +4302,10 @@
           ctx.font = "bold 11px Silkscreen, monospace";
           ctx.textAlign = "center";
           const rw = Math.ceil(ctx.measureText(revText).width) + 16;
-          drawPixelPodBox(ctx, cx, cy - 64, rw, 20, "rgba(18, 8, 34, 0.95)", "#df57f7", null, 3);
+          const revY = hasPrimaryBottomBadge ? (cy + 90) : (cy + 64);
+          drawPixelPodBox(ctx, cx, revY, rw, 20, "rgba(18, 8, 34, 0.95)", "#df57f7", null, 3);
           ctx.fillStyle = "#f5d0fe";
-          ctx.fillText(revText, cx, cy - 60);
+          ctx.fillText(revText, cx, revY + 4);
         }
 
         // ==================== 8. POD DA BATTAGLIA DEI PILOTI ====================
