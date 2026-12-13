@@ -687,6 +687,8 @@
         updateModifierUI();
         updateHolderStripUI();
       }
+    } else if (pkt.type === "FORCED_MODIFIER" && room.match) {
+      applyForcedModifierEvent(pkt);
     } else if (pkt.type === "TURN_RESUME" && room.match) {
       applyTurnResumeEvent(pkt);
     } else if (pkt.type === "MEGA_START" && room.match) {
@@ -2293,6 +2295,280 @@
     return { ok: true, id: megaQ.id, prompt: megaQ.prompt };
   }
 
+  const ALL_MODIFIERS_META = [
+    { id: "double_pts",        kind: "round",   icon: "💎", title: "PUNTI x2",                          desc: "Tutte le risposte valgono punti e frammenti doppi!" },
+    { id: "blackout",          kind: "round",   icon: "🙈", title: "PAROLE NASCOSTE",                   desc: "Risposte già usate oscurate: vai a memoria!" },
+    { id: "heal_hunt",         kind: "round",   icon: "💚", title: "RISPOSTA RARA = +1 ♥",              desc: "Prima risposta da 60+ pt cura +1 vita (o +50 pt)" },
+    { id: "common_boomerang",  kind: "round",   icon: "⚠️", title: "PAROLA BANALE = TOCCA ANCORA A TE", desc: "Se dai una risposta Comune (10 pt) devi risponderne un'altra!" },
+    { id: "hidden_fuse",       kind: "round",   icon: "💣", title: "MICCIA NASCOSTA",                   desc: "La bomba non cambia colore né accelera i beep: tensione pura!" },
+    { id: "no_buffer",         kind: "round",   icon: "⏳", title: "NIENTE SCUDO 8 SECONDI",            desc: "Passando la bomba il tempo residuo NON si rialza a 8 secondi!" },
+    { id: "rare_shield",       kind: "round",   icon: "🛡️", title: "RISPOSTA RARA = SCUDO",             desc: "Con una risposta Molto Rara (85+) pari la tua prossima esplosione!" },
+    { id: "steal_points",      kind: "round",   icon: "💰", title: "RISPOSTA RARA = RUBA 50 PT",        desc: "Ogni risposta Rara (60+) ruba 50 punti al primo in classifica!" },
+    { id: "blink_prompt",      kind: "round",   icon: "🔦", title: "DOMANDA A INTERMITTENZA",           desc: "La domanda in alto sparisce e riappare ogni 2 secondi!" },
+    { id: "forbid_letter",     kind: "round",   icon: "🚫", title: "VIETATA UNA LETTERA",               desc: "Niente risposte che iniziano con la lettera vietata (opz: lettera)" },
+    { id: "min_len_7",         kind: "round",   icon: "📏", title: "MINIMO 7 LETTERE",                  desc: "Valgono solo risposte lunghe almeno 7 lettere!" },
+    { id: "max_len_6",         kind: "round",   icon: "🤏", title: "MASSIMO 6 LETTERE",                 desc: "Valgono solo risposte corte da massimo 6 lettere!" },
+    { id: "must_contain_char", kind: "round",   icon: "🔤", title: "DEVE CONTENERE UNA LETTERA",        desc: "Ogni risposta deve contenere una lettera scelta (opz: lettera)" },
+    { id: "no_common",         kind: "round",   icon: "🎯", title: "VIETATE LE RISPOSTE BANALI",        desc: "Le risposte Comuni (10) e Scontate (15) non valgono: serve 30+!" },
+    { id: "random_target",     kind: "round",   icon: "🎲", title: "TURNI A CASO",                      desc: "La bomba salta su un giocatore casuale!" },
+    { id: "reverse",           kind: "round",   icon: "🔄", title: "GIRO AL CONTRARIO",                 desc: "Inverte il senso di rotazione della bomba!" },
+    { id: "critical_bomb",     kind: "round",   icon: "☠️", title: "BOMBA -2 VITE",                     desc: "Se esplode toglie 2 ♥ invece di 1!" },
+    { id: "turbo",             kind: "temp",    icon: "⚡", title: "BOMBA VELOCE 1.55x",                desc: "La miccia corre molto più veloce (3 turni)!" },
+    { id: "freeze",            kind: "temp",    icon: "🧊", title: "BOMBA LENTA 0.55x",                 desc: "La miccia rallenta quasi a metà (3 turni)!" },
+    { id: "zero_g",            kind: "temp",    icon: "🙃", title: "ARENA CAPOVOLTA",                   desc: "Schermo a testa in giù a 180° (3 turni)!" },
+    { id: "double_answer",     kind: "temp",    icon: "⚡", title: "2 RISPOSTE PER PASSARE",            desc: "Servono 2 parole valide di fila per passare la bomba (3 turni)!" },
+    { id: "password_input",    kind: "temp",    icon: "🔒", title: "SCRITTURA NASCOSTA (••••)",         desc: "Mentre scrivi vedi solo pallini (3 turni)!" },
+    { id: "hunt_leader",       kind: "temp",    icon: "👑", title: "TUTTI CONTRO IL LEADER",            desc: "La bomba rimbalza sempre verso il primo in classifica (4 turni)!" },
+    { id: "swap_prompt",       kind: "instant", icon: "🌀", title: "CAMBIO DOMANDA AL VOLO",            desc: "Cambia subito la domanda del round azzerando le parole usate!" },
+    { id: "shuffle_seats",     kind: "instant", icon: "🔀", title: "TUTTI MESCOLATI",                   desc: "Rimescola subito le posizioni dei giocatori sul cerchio (3+ giocatori)!" },
+    { id: "hyper_skip",        kind: "instant", icon: "🦘", title: "SALTA UN GIOCATORE",                desc: "Sposta subito la bomba saltando un giocatore!" },
+    { id: "boomerang",         kind: "instant", icon: "🪃", title: "TOCCA ANCORA A TE",                 desc: "Rimbalza la bomba sul giocatore attuale!" }
+  ];
+
+  function hostForceModifier(query, extraArg) {
+    if (typeof query === "string" && (query.trim().toLowerCase() === "list" || query.trim() === "?")) {
+      const rows = ALL_MODIFIERS_META.map(function (item) {
+        return { id: item.id, tipo: item.kind, titolo: item.icon + " " + item.title, effetto: item.desc };
+      });
+      if (console.table) console.table(rows);
+      else console.log(rows);
+      console.log("💡 Usa forceMod('off') per rimuovere il modificatore attivo, oppure forceMod() per uno casuale.");
+      return rows.map(function (r) { return r.id; });
+    }
+
+    if (!room || room.state !== "PLAYING" || !room.match) {
+      console.warn("[ASTROLION] Avvia prima una partita per forzare un modificatore.");
+      return false;
+    }
+    if (!room.isHost) {
+      console.warn("[ASTROLION] Solo l'host della stanza può forzare un modificatore.");
+      return false;
+    }
+
+    const m = room.match;
+    if (m.phase === "MEGA_WON" || m.phase === "ENDED") {
+      console.warn("[ASTROLION] La partita è già terminata.");
+      return false;
+    }
+    if (m.isMegaRound) {
+      console.warn("[ASTROLION] Mega Domanda in corso! Attendi che finisca prima di forzare un modificatore.");
+      return false;
+    }
+
+    // Rimozione manuale: forceMod("off") / forceMod("clear") / forceMod("none") / forceMod(null)
+    if (query === null || (typeof query === "string" && /^(off|none|clear|reset|stop)$/i.test(query.trim()))) {
+      if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+      m.activeModifier = null;
+      m.direction = 1;
+      m.modSpeedMult = 1.0;
+      let resumeTurn = false;
+      if (m.phase === "MOD_INTRO") {
+        resumeTurn = true;
+        applyTurnResumeEvent({
+          sequenceNum: m.sequenceNum,
+          holderIndex: m.holderIndex,
+          holderId: m.holderId
+        });
+        scheduleBotIfNeeded();
+      } else {
+        updateModifierUI();
+        updateHolderStripUI();
+      }
+      broadcastRoomPacket({
+        type: "MODIFIER_SYNC",
+        modifiersEnabled: !!m.modifiersEnabled,
+        activeModifier: null,
+        direction: 1,
+        modSpeedMult: 1.0,
+        resumeTurn: resumeTurn
+      });
+      console.log("🧹 [ASTROLION] Modificatore attivo rimosso.");
+      return { ok: true, id: "off" };
+    }
+
+    let chosenMeta = null;
+    if (typeof query === "string" && query.trim()) {
+      const qStr = query.trim().toLowerCase();
+      chosenMeta = ALL_MODIFIERS_META.find(function (x) { return x.id === qStr; }) ||
+        ALL_MODIFIERS_META.find(function (x) {
+          return x.id.indexOf(qStr) !== -1 || x.title.toLowerCase().indexOf(qStr) !== -1;
+        }) || null;
+      if (!chosenMeta) {
+        console.warn("[ASTROLION] Modificatore non trovato per «" + query + "». Usa forceMod('list') per vedere i 27 ID.");
+        return false;
+      }
+    } else {
+      const currentId = m.activeModifier ? m.activeModifier.id : null;
+      const eligible = ALL_MODIFIERS_META.filter(function (x) {
+        if (x.id === currentId) return false;
+        if (x.id === "shuffle_seats" && m.players.length < 3) return false;
+        return true;
+      });
+      chosenMeta = eligible[Math.floor(Math.random() * eligible.length)] || ALL_MODIFIERS_META[0];
+    }
+
+    const chosen = chosenMeta.id;
+    if (chosen === "shuffle_seats" && m.players.length < 3) {
+      console.warn("[ASTROLION] Servono almeno 3 giocatori nella stanza per 'shuffle_seats'.");
+      return false;
+    }
+
+    if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+    if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+    if (nextSeqTimer) { clearTimeout(nextSeqTimer); nextSeqTimer = null; }
+    cancelMegaBots();
+
+    const customLetter = (typeof extraArg === "string" && /^[a-z]$/i.test(extraArg.trim()))
+      ? extraArg.trim().toLowerCase()
+      : null;
+
+    // Ripristina velocità e direzione prima di applicare il nuovo modificatore (eccetto reverse che inverte)
+    m.modSpeedMult = 1.0;
+    if (chosen !== "reverse") m.direction = 1;
+
+    let overlayIcon = chosenMeta.icon;
+    let overlayTitle = chosenMeta.title;
+    let overlayDesc = chosenMeta.desc;
+    let overlayColor = "#22e6ff";
+    let overlaySound = "default";
+    let introMs = MOD_MID_INTRO_MS;
+    let swappedCategory = null;
+    let shuffledPlayerIds = null;
+
+    if (chosen === "double_pts") {
+      m.activeModifier = { id: "double_pts", icon: "💎", title: "PUNTI x2", desc: "Tutte le risposte valgono punti e frammenti doppi!", color: "#ffe45e", sound: "heal", stageClass: "mod-double", turnsLeft: 0 };
+    } else if (chosen === "blackout") {
+      m.activeModifier = { id: "blackout", icon: "🙈", title: "PAROLE NASCOSTE", desc: "Risposte già usate oscurate: vai a memoria!", color: "#5b7aff", sound: "default", stageClass: "", turnsLeft: 0 };
+    } else if (chosen === "heal_hunt") {
+      m.activeModifier = { id: "heal_hunt", icon: "💚", title: "RISPOSTA RARA = +1 ♥", desc: "Prima risposta da 60+ pt cura +1 vita (o +50 pt)", color: "#12f29d", sound: "heal", stageClass: "", turnsLeft: 0, healedDone: false };
+    } else if (chosen === "common_boomerang") {
+      m.activeModifier = { id: "common_boomerang", icon: "⚠️", title: "PAROLA BANALE = TOCCA ANCORA A TE", desc: "Se dai una risposta Comune (10 pt) devi risponderne un'altra!", color: "#ffc425", sound: "danger", stageClass: "", turnsLeft: 0 };
+    } else if (chosen === "hidden_fuse") {
+      m.activeModifier = { id: "hidden_fuse", icon: "💣", title: "MICCIA NASCOSTA", desc: "La bomba non cambia colore né accelera i beep: tensione pura!", color: "#94a3b8", sound: "danger", stageClass: "mod-hidden-fuse", turnsLeft: 0 };
+    } else if (chosen === "no_buffer") {
+      m.activeModifier = { id: "no_buffer", icon: "⏳", title: "NIENTE SCUDO 8 SECONDI", desc: "Passando la bomba il tempo residuo NON si rialza a 8 secondi!", color: "#fb7185", sound: "danger", stageClass: "mod-no-buffer", turnsLeft: 0 };
+    } else if (chosen === "rare_shield") {
+      m.activeModifier = { id: "rare_shield", icon: "🛡️", title: "RISPOSTA RARA = SCUDO", desc: "Con una risposta Molto Rara (85+) pari la tua prossima esplosione!", color: "#22e6ff", sound: "heal", stageClass: "", turnsLeft: 0 };
+    } else if (chosen === "steal_points") {
+      m.activeModifier = { id: "steal_points", icon: "💰", title: "RISPOSTA RARA = RUBA 50 PT", desc: "Ogni risposta Rara (60+) ruba 50 punti al primo in classifica!", color: "#ffe45e", sound: "heal", stageClass: "mod-double", turnsLeft: 0 };
+    } else if (chosen === "blink_prompt") {
+      m.activeModifier = { id: "blink_prompt", icon: "🔦", title: "DOMANDA A INTERMITTENZA", desc: "La domanda in alto sparisce e riappare ogni 2 secondi!", color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0 };
+    } else if (chosen === "forbid_letter") {
+      const ch = customLetter || pickForbiddenLetterForCategory(m.categoryId) || "s";
+      const up = ch.toUpperCase();
+      m.activeModifier = { id: "forbid_letter", icon: "🚫", title: "VIETATA LA LETTERA " + up, desc: "Niente risposte che iniziano con «" + up + "»!", color: "#ff3370", sound: "danger", stageClass: "", letter: ch, turnsLeft: 0 };
+    } else if (chosen === "min_len_7") {
+      m.activeModifier = { id: "min_len_7", icon: "📏", title: "MINIMO 7 LETTERE", desc: "Valgono solo risposte lunghe almeno 7 lettere!", color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0 };
+    } else if (chosen === "max_len_6") {
+      m.activeModifier = { id: "max_len_6", icon: "🤏", title: "MASSIMO 6 LETTERE", desc: "Valgono solo risposte corte da massimo 6 lettere!", color: "#ffc425", sound: "default", stageClass: "", turnsLeft: 0 };
+    } else if (chosen === "must_contain_char") {
+      const stats = getCategoryModifierStats(m.categoryId);
+      const req = customLetter || stats.requiredChar || "r";
+      const reqUp = req.toUpperCase();
+      m.activeModifier = { id: "must_contain_char", icon: "🔤", title: "DEVE CONTENERE LA «" + reqUp + "»", desc: "Ogni risposta deve contenere la lettera «" + reqUp + "»!", color: "#df57f7", sound: "default", stageClass: "", requiredChar: req, turnsLeft: 0 };
+    } else if (chosen === "no_common") {
+      m.activeModifier = { id: "no_common", icon: "🎯", title: "VIETATE LE RISPOSTE BANALI", desc: "Le risposte Comuni (10) e Scontate (15) non valgono: serve 30+!", color: "#ff3370", sound: "danger", stageClass: "", turnsLeft: 0 };
+    } else if (chosen === "random_target") {
+      m.activeModifier = { id: "random_target", icon: "🎲", title: "TURNI A CASO", desc: "La bomba salta su un giocatore casuale!", color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0 };
+    } else if (chosen === "reverse") {
+      m.direction = -(m.direction || 1);
+      m.activeModifier = { id: "reverse", icon: "🔄", title: "GIRO AL CONTRARIO", desc: m.direction === -1 ? "La bomba gira in senso antiorario!" : "Senso orario ripristinato!", color: "#df57f7", sound: "default", stageClass: m.direction === -1 ? "mod-reverse" : "", turnsLeft: 0 };
+    } else if (chosen === "critical_bomb") {
+      m.activeModifier = { id: "critical_bomb", icon: "☠️", title: "BOMBA -2 VITE", desc: "Se esplode toglie 2 ♥ invece di 1!", color: "#ff3370", sound: "danger", stageClass: "mod-critical", turnsLeft: 0 };
+    } else if (chosen === "turbo") {
+      m.modSpeedMult = 1.55;
+      m.activeModifier = { id: "turbo", icon: "⚡", title: "BOMBA VELOCE 1.55x", desc: "La miccia corre molto più veloce!", color: "#ff8c24", sound: "danger", stageClass: "mod-turbo", turnsLeft: 3 };
+    } else if (chosen === "freeze") {
+      m.modSpeedMult = 0.55;
+      m.activeModifier = { id: "freeze", icon: "🧊", title: "BOMBA LENTA 0.55x", desc: "La miccia rallenta quasi a metà!", color: "#67e8f9", sound: "freeze", stageClass: "mod-freeze", turnsLeft: 3 };
+    } else if (chosen === "zero_g") {
+      m.activeModifier = { id: "zero_g", icon: "🙃", title: "ARENA CAPOVOLTA", desc: "Schermo a testa in giù a 180°!", color: "#df57f7", sound: "default", stageClass: "mod-zero-g", turnsLeft: 3 };
+    } else if (chosen === "double_answer") {
+      m.activeModifier = { id: "double_answer", icon: "⚡", title: "2 RISPOSTE PER PASSARE", desc: "Servono 2 parole valide di fila per passare la bomba!", color: "#ffc425", sound: "danger", stageClass: "", turnsLeft: 3, comboLeft: 2 };
+    } else if (chosen === "password_input") {
+      m.activeModifier = { id: "password_input", icon: "🔒", title: "SCRITTURA NASCOSTA (••••)", desc: "Mentre scrivi vedi solo pallini: fidati della tastiera!", color: "#df57f7", sound: "default", stageClass: "", turnsLeft: 3 };
+    } else if (chosen === "hunt_leader") {
+      const leaderIdx = findLeaderAliveIndex(m.players);
+      const leaderName = m.players[leaderIdx] ? m.players[leaderIdx].name : "il leader";
+      m.activeModifier = { id: "hunt_leader", icon: "👑", title: "TUTTI CONTRO IL LEADER", desc: "La bomba rimbalza sempre verso " + leaderName + "!", color: "#ffc425", sound: "danger", stageClass: "mod-leader", turnsLeft: 4 };
+    } else if (chosen === "swap_prompt") {
+      m.activeModifier = null;
+      const newCat = pickNextCategory();
+      if (newCat) {
+        m.categoryId = newCat.id;
+        m.prompt = newCat.prompt;
+        m.usedCanonicalMap = Object.create(null);
+        m.usedWordsList = [];
+        swappedCategory = { categoryId: newCat.id, prompt: newCat.prompt };
+        overlayDesc = newCat.prompt;
+        overlayColor = "#22e6ff";
+        overlaySound = "danger";
+        introMs = 2800;
+      }
+    } else if (chosen === "shuffle_seats") {
+      m.activeModifier = null;
+      const curHolderId = m.holderId;
+      shufflePlayersArray(m.players);
+      shuffledPlayerIds = m.players.map(function (pl) { return pl.id; });
+      const newIdx = m.players.findIndex(function (pl) { return pl.id === curHolderId; });
+      if (newIdx !== -1) m.holderIndex = newIdx;
+      overlayColor = "#12f29d";
+    } else if (chosen === "hyper_skip") {
+      m.activeModifier = null;
+      const skippedIdx = getNextAliveIndex(m.holderIndex, m.direction || 1, 1);
+      const skippedName = m.players[skippedIdx] ? m.players[skippedIdx].name : "";
+      const targetIdx = getNextAliveIndex(m.holderIndex, m.direction || 1, 2);
+      m.holderIndex = targetIdx;
+      m.holderId = m.players[targetIdx].id;
+      overlayDesc = "Saltato " + skippedName + "! Tocca a " + m.players[targetIdx].name + "!";
+      overlayColor = "#12f29d";
+    } else if (chosen === "boomerang") {
+      m.activeModifier = null;
+      const curName = m.players[m.holderIndex] ? m.players[m.holderIndex].name : "te";
+      overlayDesc = "La bomba torna su " + curName + "! Rispondi ancora!";
+      overlayColor = "#ffc425";
+      overlaySound = "danger";
+    }
+
+    if (m.activeModifier) {
+      overlayIcon = m.activeModifier.icon;
+      overlayTitle = m.activeModifier.title;
+      overlayDesc = m.activeModifier.desc;
+      overlayColor = m.activeModifier.color;
+      overlaySound = m.activeModifier.sound;
+    }
+
+    if (m._fuseRemainingMs < 6000) m._fuseRemainingMs = 6000;
+    m.phase = "MOD_INTRO";
+    m.liveTypingText = "";
+    m._lastModId = chosen;
+    m._hadAnyModInSeq = true;
+
+    const forcedPkt = {
+      type: "FORCED_MODIFIER",
+      modId: chosen,
+      icon: overlayIcon,
+      title: overlayTitle,
+      desc: overlayDesc,
+      color: overlayColor,
+      sound: overlaySound,
+      introMs: introMs,
+      activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
+      direction: m.direction || 1,
+      modSpeedMult: m.modSpeedMult || 1.0,
+      holderIndex: m.holderIndex,
+      holderId: m.holderId,
+      swappedCategory: swappedCategory,
+      shuffledPlayerIds: shuffledPlayerIds
+    };
+
+    applyForcedModifierEvent(forcedPkt);
+    broadcastRoomPacket(forcedPkt);
+    hostScheduleModIntroResume(introMs);
+    console.log("🎲 [ASTROLION] Modificatore forzato:", chosen, "—", overlayTitle);
+    return { ok: true, id: chosen, title: overlayTitle };
+  }
+
   function hostStartNextSequence() {
     if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
     if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
@@ -2610,6 +2886,53 @@
     $("answer-feedback").textContent = "⏰ Nessuno ha indovinato (nessuna vita persa)! La partita continua...";
     $("answer-feedback").className = "answer-feedback err";
     refreshArenaHUD();
+  }
+
+  function applyForcedModifierEvent(ev) {
+    if (!room || !room.match) return;
+    const m = room.match;
+
+    if (Array.isArray(ev.shuffledPlayerIds) && ev.shuffledPlayerIds.length === m.players.length) {
+      const byId = Object.create(null);
+      m.players.forEach(function (pl) { byId[pl.id] = pl; });
+      const reordered = [];
+      ev.shuffledPlayerIds.forEach(function (id) {
+        if (byId[id]) reordered.push(byId[id]);
+      });
+      if (reordered.length === m.players.length) {
+        m.players = reordered;
+      }
+    }
+
+    if (ev.swappedCategory && ev.swappedCategory.categoryId) {
+      m.categoryId = ev.swappedCategory.categoryId;
+      m.prompt = ev.swappedCategory.prompt;
+      m.usedCanonicalMap = Object.create(null);
+      m.usedWordsList = [];
+      $("used-answers-list").innerHTML = "";
+      $("input-answer").value = "";
+      $("answer-feedback").textContent = "";
+    }
+
+    if (typeof ev.holderIndex === "number") m.holderIndex = ev.holderIndex;
+    if (ev.holderId) m.holderId = ev.holderId;
+    m.direction = ev.direction || 1;
+    m.modSpeedMult = typeof ev.modSpeedMult === "number" ? ev.modSpeedMult : 1.0;
+    m.activeModifier = ev.activeModifier || null;
+    m.liveTypingText = "";
+    m.phase = "MOD_INTRO";
+
+    refreshArenaHUD();
+    showModIntroOverlay({
+      kicker: "IMPREVISTO IN ARRIVO!",
+      icon: ev.icon || "⚡",
+      title: ev.title || "MODIFICATORE",
+      desc: ev.desc || "",
+      color: ev.color || "#22e6ff",
+      sound: ev.sound || "default",
+      durationMs: ev.introMs || MOD_MID_INTRO_MS,
+      hint: "Leggi l'effetto: il round riprende tra poco..."
+    });
   }
 
   function enterArenaScreen() {
@@ -3852,10 +4175,22 @@
     function tryHandleSecretSlashCommand() {
       if (!room || !room.isHost || room.state !== "PLAYING" || !room.match) return false;
       const rawCmd = $("input-answer").value.trim();
-      if (rawCmd.toLowerCase() === "/mega" || rawCmd.toLowerCase().indexOf("/mega ") === 0) {
+      const lowerCmd = rawCmd.toLowerCase();
+      if (lowerCmd === "/mega" || lowerCmd.indexOf("/mega ") === 0) {
         $("input-answer").value = "";
         const arg = rawCmd.slice(5).trim();
         hostForceMegaQuestion(arg || undefined);
+        return true;
+      }
+      if (lowerCmd === "/mod" || lowerCmd.indexOf("/mod ") === 0) {
+        $("input-answer").value = "";
+        const rest = rawCmd.slice(4).trim();
+        if (!rest) {
+          hostForceModifier();
+        } else {
+          const parts = rest.split(/\s+/);
+          hostForceModifier(parts[0], parts[1]);
+        }
         return true;
       }
       return false;
@@ -4052,6 +4387,8 @@
   // Comandi segreti da console browser (F12 -> Console, solo Host in partita)
   window.forceMega = hostForceMegaQuestion;
   window.mega = hostForceMegaQuestion;
+  window.forceMod = hostForceModifier;
+  window.mod = hostForceModifier;
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);
