@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&family=VT323&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=22" />
+  <link rel="stylesheet" href="css/style.css?v=24" />
 </head>
 <body>
   <!-- Sfondo Spazio Pixel Animato -->
@@ -282,106 +282,102 @@
       </div>
     </section>
 
-    <!-- ==================== SCHERMATA 3: ARENA DI GIOCO ==================== -->
+    <!-- ==================== SCHERMATA 3: ARENA FULL-SCREEN ==================== -->
     <section id="screen-arena" class="screen">
       <div class="arena-shell">
-        <!-- Intestazione pulita: Vivi | Domanda grande e leggibile | Esci -->
+        <!-- Palco Orbitale a Tutto Schermo (nessun riquadro chiuso) -->
+        <div class="orbital-stage-wrap" id="orbital-stage-wrap">
+          <canvas id="arena-canvas" width="1280" height="760"></canvas>
+        </div>
+
+        <!-- HUD Superiore Flottante e Minimale -->
         <div class="arena-hud-top">
-          <div class="arena-stat-chip">
-            <span class="chip-label">Vivi</span>
-            <strong id="arena-alive-counter">0 / 0</strong>
+          <div class="arena-stat-chip" title="Giocatori in vita">
+            <span class="chip-heart">♥</span>
+            <strong id="arena-alive-counter">0/0</strong>
           </div>
 
-          <div class="arena-prompt-box" id="arena-prompt-box">
-            <h2 class="prompt-question" id="arena-prompt-text">Preparazione partita...</h2>
+          <div class="arena-center-top">
+            <div class="arena-prompt-box" id="arena-prompt-box">
+              <h2 class="prompt-question" id="arena-prompt-text">...</h2>
+            </div>
+
+            <!-- Pillola compatta Modificatore (solo titolo + icona, niente frasi lunghe) -->
+            <div class="arena-modifier-bar hidden" id="arena-modifier-bar">
+              <span class="mod-icon" id="arena-modifier-icon">⚡</span>
+              <strong class="mod-title" id="arena-modifier-title">MODIFICATORE</strong>
+              <span class="mod-desc hidden" id="arena-modifier-desc"></span>
+              <span class="mod-turns hidden" id="arena-modifier-turns"></span>
+            </div>
           </div>
 
           <div class="arena-right-controls">
-            <button class="pixel-btn btn-ghost" id="btn-quit-match">Esci</button>
+            <button class="pixel-btn btn-ghost btn-arena-top" id="btn-arena-options" title="Opzioni">⚙</button>
+            <button class="pixel-btn btn-ghost btn-arena-top" id="btn-quit-match">Esci</button>
           </div>
         </div>
 
-        <!-- Barra Modificatore Attivo (visibile solo quando scatta un evento) -->
-        <div class="arena-modifier-bar hidden" id="arena-modifier-bar">
-          <span class="mod-icon" id="arena-modifier-icon">⚡</span>
-          <strong class="mod-title" id="arena-modifier-title">MODIFICATORE</strong>
-          <span class="mod-desc" id="arena-modifier-desc"></span>
-          <span class="mod-turns hidden" id="arena-modifier-turns"></span>
+        <!-- Banner Evento Rapido -->
+        <div class="arena-floating-banner hidden" id="arena-event-banner"></div>
+
+        <!-- Feed Flottante Trasparente a Destra (invisibile finché non ci sono risposte) -->
+        <aside class="arena-side-feed" id="arena-side-feed">
+          <div class="floating-feed-list" id="arena-answer-feed"></div>
+          <div class="floating-used-wrap" id="floating-used-wrap">
+            <span class="used-counter-badge hidden" id="used-sub-count">0</span>
+            <div class="used-chips-wrap" id="used-answers-list"></div>
+          </div>
+        </aside>
+
+        <!-- Card Pausa Lettura Modificatore (Minimale: Icona + Titolo + 1 riga breve + Barra) -->
+        <div class="mod-intro-overlay hidden" id="arena-mod-intro">
+          <div class="mod-intro-card" id="mod-intro-card">
+            <span class="mod-intro-kicker hidden" id="mod-intro-kicker"></span>
+            <div class="mod-intro-icon" id="mod-intro-icon">⚡</div>
+            <strong class="mod-intro-title" id="mod-intro-title">MODIFICATORE</strong>
+            <p class="mod-intro-desc" id="mod-intro-desc"></p>
+            <div class="mod-intro-progress-wrap">
+              <div class="mod-intro-progress-fill" id="mod-intro-progress-fill"></div>
+            </div>
+            <small class="mod-intro-hint hidden" id="mod-intro-hint"></small>
+          </div>
         </div>
 
-        <!-- Arena Centrale + Colonna Risposte -->
-        <div class="arena-middle">
-          <div class="orbital-stage-wrap" id="orbital-stage-wrap">
-            <canvas id="arena-canvas" width="760" height="470"></canvas>
-
-            <div class="arena-floating-banner hidden" id="arena-event-banner"></div>
-
-            <!-- Overlay pausa lettura modificatore (blocca la miccia finché non si è letto) -->
-            <div class="mod-intro-overlay hidden" id="arena-mod-intro">
-              <div class="mod-intro-card" id="mod-intro-card">
-                <span class="mod-intro-kicker" id="mod-intro-kicker">MODIFICATORE DEL ROUND</span>
-                <div class="mod-intro-icon" id="mod-intro-icon">⚡</div>
-                <strong class="mod-intro-title" id="mod-intro-title">MODIFICATORE</strong>
-                <p class="mod-intro-desc" id="mod-intro-desc"></p>
-                <div class="mod-intro-progress-wrap">
-                  <div class="mod-intro-progress-fill" id="mod-intro-progress-fill"></div>
-                </div>
-                <small class="mod-intro-hint" id="mod-intro-hint">Il round parte tra poco...</small>
-              </div>
-            </div>
-
-            <div class="holder-live-strip" id="holder-live-strip">
-              <span class="holder-name" id="holder-name-label"></span>
-              <span class="holder-typing" id="holder-typing-preview"></span>
-            </div>
+        <!-- Console Input Flottante in Basso -->
+        <div class="arena-bottom-dock">
+          <div class="holder-live-strip hidden" id="holder-live-strip">
+            <span class="holder-name" id="holder-name-label"></span>
+            <span class="holder-typing" id="holder-typing-preview"></span>
           </div>
 
-          <aside class="arena-side-feed">
-            <div class="pixel-panel used-words-panel">
-              <div class="subpanel-head">
-                <span>Già usate</span>
-                <small id="used-sub-count">0</small>
+          <div class="arena-console" id="arena-console">
+            <form id="answer-form" class="answer-form" autocomplete="off">
+              <input
+                type="text"
+                id="input-answer"
+                class="pixel-input answer-input"
+                placeholder="Risposta..."
+                maxlength="48"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+              />
+              <button type="submit" class="pixel-btn btn-submit-answer" id="btn-submit-answer">
+                Invia
+              </button>
+            </form>
+
+            <div class="console-bottom-row">
+              <div class="answer-feedback" id="answer-feedback"></div>
+              <div class="arena-emotes" id="arena-emote-strip">
+                <button type="button" class="emote-btn" data-emote="😱">😱</button>
+                <button type="button" class="emote-btn" data-emote="🔥">🔥</button>
+                <button type="button" class="emote-btn" data-emote="💀">💀</button>
+                <button type="button" class="emote-btn" data-emote="⚡">⚡</button>
+                <button type="button" class="emote-btn" data-emote="🛸">🛸</button>
+                <button type="button" class="emote-btn" data-emote="👏">👏</button>
               </div>
-              <div class="used-chips-wrap" id="used-answers-list"></div>
-            </div>
-
-            <div class="pixel-panel feed-log-panel">
-              <div class="subpanel-head">
-                <span>Ultime risposte</span>
-              </div>
-              <div class="answer-feed-list" id="arena-answer-feed"></div>
-            </div>
-          </aside>
-        </div>
-
-        <!-- Input Risposta Pulito -->
-        <div class="arena-console" id="arena-console">
-          <form id="answer-form" class="answer-form" autocomplete="off">
-            <input
-              type="text"
-              id="input-answer"
-              class="pixel-input answer-input"
-              placeholder="Scrivi una risposta..."
-              maxlength="48"
-              autocomplete="off"
-              autocorrect="off"
-              autocapitalize="off"
-              spellcheck="false"
-            />
-            <button type="submit" class="pixel-btn btn-submit-answer" id="btn-submit-answer">
-              Invia
-            </button>
-          </form>
-
-          <div class="console-bottom-row">
-            <div class="answer-feedback" id="answer-feedback"></div>
-            <div class="arena-emotes" id="arena-emote-strip">
-              <button type="button" class="emote-btn" data-emote="😱">😱</button>
-              <button type="button" class="emote-btn" data-emote="🔥">🔥</button>
-              <button type="button" class="emote-btn" data-emote="💀">💀</button>
-              <button type="button" class="emote-btn" data-emote="⚡">⚡</button>
-              <button type="button" class="emote-btn" data-emote="🛸">🛸</button>
-              <button type="button" class="emote-btn" data-emote="👏">👏</button>
             </div>
           </div>
         </div>
@@ -512,18 +508,18 @@
 
   <div id="global-toast" class="global-toast hidden"></div>
 
-  <script>window.ASTROLION_VERSION = 22;</script>
-  <script src="js/audio.js?v=22"></script>
-  <script src="js/sprites.js?v=22"></script>
-  <script src="js/database_it.js?v=22"></script>
-  <script src="js/database_extra_1.js?v=22"></script>
-  <script src="js/database_extra_2.js?v=22"></script>
-  <script src="js/database_extra_3.js?v=22"></script>
-  <script src="js/database_extra_4.js?v=22"></script>
-  <script src="js/mega_questions_it.js?v=22"></script>
-  <script src="js/validator_it.js?v=22"></script>
-  <script src="js/network.js?v=22"></script>
-  <script src="js/bots_it.js?v=22"></script>
-  <script src="js/game.js?v=22"></script>
+  <script>window.ASTROLION_VERSION = 24;</script>
+  <script src="js/audio.js?v=24"></script>
+  <script src="js/sprites.js?v=24"></script>
+  <script src="js/database_it.js?v=24"></script>
+  <script src="js/database_extra_1.js?v=24"></script>
+  <script src="js/database_extra_2.js?v=24"></script>
+  <script src="js/database_extra_3.js?v=24"></script>
+  <script src="js/database_extra_4.js?v=24"></script>
+  <script src="js/mega_questions_it.js?v=24"></script>
+  <script src="js/validator_it.js?v=24"></script>
+  <script src="js/network.js?v=24"></script>
+  <script src="js/bots_it.js?v=24"></script>
+  <script src="js/game.js?v=24"></script>
 </body>
 </html>

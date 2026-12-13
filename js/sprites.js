@@ -1,6 +1,7 @@
 /* ==========================================================================
-   ASTROLION — Motore Sprite Pixel-Art Spaziale & Arena Orbitale
-   12 Compagni Spaziali 12x12 pixel, Nucleo Supernova animato, Esplosioni e Stelle
+   ASTROLION — Motore Sprite Pixel-Art Spaziale & Arena Orbitale (Battle Edition)
+   12 Compagni Spaziali 12x12 pixel, Nucleo Supernova Reattivo ai Modificatori,
+   Scudi Pixel, Corone, Teschi e Sfondo Stellare Dinamico da Battaglia
    ========================================================================== */
 (function () {
   "use strict";
@@ -107,10 +108,10 @@
         "..11111111..",
         "..44444444..",
         "..11122111..",
-        "..11122111..1",
-        "...11..11..1.",
-        "...22..22.1..",
-        "............."
+        "..11122111.1",
+        "...11..11.1.",
+        "...22..221..",
+        "............"
       ]
     },
     {
@@ -200,7 +201,7 @@
     {
       id: "entita_vuoto",
       name: "Spettro Vuoto",
-      desc: " Sussurra risposte dimenticate dall'orizzonte degli eventi",
+      desc: "Sussurra risposte dimenticate dall'orizzonte degli eventi",
       cost: 650,
       colors: { "1": "#3a0ca3", "2": "#7209b7", "3": "#00f0ff", "4": "#ffffff" },
       grid: [
@@ -281,15 +282,16 @@
 
     ctx.save();
     if (opts.grayscale) {
-      ctx.globalAlpha = 0.35;
+      ctx.globalAlpha = 0.36;
     }
 
-    // Aura pixel opzionale se ha la Supernova in mano
+    // Aura pixel sagomata quando il pilota è attivo o in Mega Domanda
     if (opts.highlightColor) {
       ctx.fillStyle = opts.highlightColor;
-      ctx.globalAlpha = 0.25;
-      ctx.fillRect(startX - px * 2, startY - px * 2, cols * px + px * 4, rows * px + px * 4);
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = opts.auraAlpha || 0.24;
+      ctx.fillRect(startX - px * 2, startY - px, cols * px + px * 4, rows * px + px * 2);
+      ctx.fillRect(startX - px, startY - px * 2, cols * px + px * 2, rows * px + px * 4);
+      ctx.globalAlpha = opts.grayscale ? 0.36 : 1;
     }
 
     for (let r = 0; r < rows; r++) {
@@ -299,6 +301,7 @@
         if (!ch || ch === ".") continue;
         let col = av.colors[ch] || "#ffffff";
         if (opts.grayscale) col = "#6c7a9c";
+        else if (opts.flashWhite) col = "#ffffff";
         ctx.fillStyle = "#04050e";
         ctx.fillRect(startX + c * px + 1, startY + r * px + 1, px, px);
         ctx.fillStyle = col;
@@ -306,15 +309,9 @@
       }
     }
 
-    // Corona pixel se vincitore
+    // Corona pixel se vincitore / leader
     if (opts.crown) {
-      const cw = px;
-      const crownY = startY - cw * 3;
-      ctx.fillStyle = "#fde047";
-      ctx.fillRect(cx - cw * 3, crownY + cw, cw * 6, cw * 2);
-      ctx.fillRect(cx - cw * 3, crownY, cw, cw);
-      ctx.fillRect(cx - cw / 2, crownY - cw, cw, cw * 2);
-      ctx.fillRect(cx + cw * 2, crownY, cw, cw);
+      drawPixelCrown(ctx, cx, startY - px * 3, Math.max(2, px));
     }
 
     ctx.restore();
@@ -328,7 +325,83 @@
     drawAvatar(ctx, avatarId, canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) - 8, opts);
   }
 
-  // Cuore / Scudo Quantico Pixel 7x6
+  // Corona Pixel 7x4 centrata in (cx, topY)
+  const CROWN_GRID = [
+    "1..2..1",
+    "11.1.11",
+    "1131311",
+    "1111111"
+  ];
+
+  function drawPixelCrown(ctx, cx, topY, scale) {
+    const sc = Math.max(2, Math.floor(scale || 2));
+    const x0 = Math.floor(cx - (7 * sc) / 2);
+    const y0 = Math.floor(topY);
+    for (let r = 0; r < CROWN_GRID.length; r++) {
+      for (let c = 0; c < 7; c++) {
+        const ch = CROWN_GRID[r][c];
+        if (ch === ".") continue;
+        ctx.fillStyle = "#04050e";
+        ctx.fillRect(x0 + c * sc + 1, y0 + r * sc + 1, sc, sc);
+        ctx.fillStyle = ch === "2" ? "#ffffff" : (ch === "3" ? "#ff3370" : "#fde047");
+        ctx.fillRect(x0 + c * sc, y0 + r * sc, sc, sc);
+      }
+    }
+  }
+
+  // Scudo Quantico Pixel 7x8 centrato in (cx, cy)
+  const SHIELD_GRID = [
+    ".11111.",
+    "1222221",
+    "1233321",
+    "1232221",
+    ".12221.",
+    "..121..",
+    "...1..."
+  ];
+
+  function drawPixelShieldBadge(ctx, cx, cy, scale) {
+    const sc = Math.max(2, Math.floor(scale || 2));
+    const x0 = Math.floor(cx - (7 * sc) / 2);
+    const y0 = Math.floor(cy - (7 * sc) / 2);
+    for (let r = 0; r < SHIELD_GRID.length; r++) {
+      for (let c = 0; c < 7; c++) {
+        const ch = SHIELD_GRID[r][c];
+        if (ch === ".") continue;
+        ctx.fillStyle = "#04050e";
+        ctx.fillRect(x0 + c * sc + 1, y0 + r * sc + 1, sc, sc);
+        ctx.fillStyle = ch === "1" ? "#12f29d" : (ch === "2" ? "#0b6e69" : "#a7f3d0");
+        ctx.fillRect(x0 + c * sc, y0 + r * sc, sc, sc);
+      }
+    }
+  }
+
+  // Teschio Pixel 7x7 per piloti eliminati
+  const SKULL_GRID = [
+    ".11111.",
+    "1111111",
+    "1.111.1",
+    "111.111",
+    ".11111.",
+    ".1.1.1."
+  ];
+
+  function drawPixelSkull(ctx, cx, cy, scale) {
+    const sc = Math.max(2, Math.floor(scale || 2));
+    const x0 = Math.floor(cx - (7 * sc) / 2);
+    const y0 = Math.floor(cy - (6 * sc) / 2);
+    for (let r = 0; r < SKULL_GRID.length; r++) {
+      for (let c = 0; c < 7; c++) {
+        if (SKULL_GRID[r][c] === ".") continue;
+        ctx.fillStyle = "#04050e";
+        ctx.fillRect(x0 + c * sc + 1, y0 + r * sc + 1, sc, sc);
+        ctx.fillStyle = "#64748b";
+        ctx.fillRect(x0 + c * sc, y0 + r * sc, sc, sc);
+      }
+    }
+  }
+
+  // Cuore Pixel 7x6 con contorno scuro nitido
   const HEART_GRID = [
     ".11.11.",
     "1211111",
@@ -338,91 +411,262 @@
     "...1..."
   ];
 
-  function drawPixelHeart(ctx, x, y, scale, filled) {
+  function drawPixelHeart(ctx, x, y, scale, filled, criticalTint) {
     for (let r = 0; r < HEART_GRID.length; r++) {
       for (let c = 0; c < 7; c++) {
         const ch = HEART_GRID[r][c];
         if (ch === ".") continue;
+        const pxX = Math.floor(x + c * scale);
+        const pxY = Math.floor(y + r * scale);
+        ctx.fillStyle = "#04050e";
+        ctx.fillRect(pxX + 1, pxY + 1, scale, scale);
         if (!filled) {
-          ctx.fillStyle = "#2b3358";
+          ctx.fillStyle = "#232b4d";
+        } else if (criticalTint) {
+          ctx.fillStyle = ch === "2" ? "#fff3b0" : "#ff9f1c";
         } else {
           ctx.fillStyle = ch === "2" ? "#ffd6e4" : "#ff2a6d";
         }
-        ctx.fillRect(Math.floor(x + c * scale), Math.floor(y + r * scale), scale, scale);
+        ctx.fillRect(pxX, pxY, scale, scale);
       }
     }
   }
 
-  // Disegna il Nucleo Supernova al centro (il "Pesce Palla Spaziale" che si gonfia e trema!)
-  function drawSupernovaCore(ctx, cx, cy, heat, timeMs, exploding) {
-    // heat: 0.0 -> 1.0 (tensione visiva basata sui passaggi/tempo senza svelare i secondi)
-    const pulse = Math.sin(timeMs * (0.006 + heat * 0.024));
-    const jitterX = heat > 0.45 ? Math.round((Math.random() - 0.5) * heat * 7) : 0;
-    const jitterY = heat > 0.45 ? Math.round((Math.random() - 0.5) * heat * 7) : 0;
+  // Palette dinamica del Nucleo Supernova in base al modificatore o alla Mega Domanda
+  function resolveCoreTheme(heat, exploding, mode) {
+    if (exploding) {
+      return {
+        spec: "#ffffff",
+        core: "#fff3b0",
+        mid: "#ff2a6d",
+        outer: "#7f052a",
+        rim: "#3b0214",
+        spark: "#ffe45e",
+        aura: "rgba(255, 42, 109, 0.28)"
+      };
+    }
+    if (mode === "mega") {
+      const urgent = heat > 0.76;
+      return {
+        spec: "#ffffff",
+        core: urgent ? "#fff3b0" : "#fef08a",
+        mid: urgent ? "#ff5400" : "#f59e0b",
+        outer: urgent ? "#9e0b3b" : "#7e22ce",
+        rim: "#3b0764",
+        spark: "#ffe45e",
+        aura: urgent ? "rgba(255, 84, 0, 0.26)" : "rgba(255, 228, 94, 0.25)"
+      };
+    }
+    if (mode === "freeze") {
+      return {
+        spec: "#ffffff",
+        core: "#cffafe",
+        mid: "#38bdf8",
+        outer: "#0369a1",
+        rim: "#082f49",
+        spark: "#a5f3fc",
+        aura: "rgba(103, 232, 249, 0.22)"
+      };
+    }
+    if (mode === "turbo") {
+      return {
+        spec: "#ffffff",
+        core: "#fef08a",
+        mid: "#ff6b00",
+        outer: "#c21850",
+        rim: "#4c0519",
+        spark: "#ff9f1c",
+        aura: "rgba(255, 140, 36, 0.24)"
+      };
+    }
+    if (mode === "critical") {
+      return {
+        spec: "#ffd6e4",
+        core: "#ff4d79",
+        mid: "#be123c",
+        outer: "#4c0519",
+        rim: "#1f020b",
+        spark: "#ff3370",
+        aura: "rgba(255, 51, 112, 0.28)"
+      };
+    }
+    if (mode === "stealth") {
+      return {
+        spec: "#e2e8f0",
+        core: "#94a3b8",
+        mid: "#475569",
+        outer: "#1e293b",
+        rim: "#0f172a",
+        spark: "#64748b",
+        aura: "rgba(148, 163, 184, 0.16)"
+      };
+    }
+    if (mode === "gold") {
+      return {
+        spec: "#ffffff",
+        core: "#fef08a",
+        mid: "#eab308",
+        outer: "#047857",
+        rim: "#064e3b",
+        spark: "#12f29d",
+        aura: "rgba(255, 228, 94, 0.20)"
+      };
+    }
+    if (heat > 0.72) {
+      return {
+        spec: "#ffffff",
+        core: "#fff3b0",
+        mid: "#ff2a6d",
+        outer: "#9e0b3b",
+        rim: "#45041a",
+        spark: "#ffc425",
+        aura: "rgba(255, 42, 109, 0.25)"
+      };
+    }
+    if (heat > 0.38) {
+      return {
+        spec: "#ffffff",
+        core: "#fde047",
+        mid: "#fb5607",
+        outer: "#9a3412",
+        rim: "#431407",
+        spark: "#fde047",
+        aura: "rgba(251, 86, 7, 0.20)"
+      };
+    }
+    return {
+      spec: "#ffffff",
+      core: "#67e8f9",
+      mid: "#2563eb",
+      outer: "#1e3a8a",
+      rim: "#0f1d4d",
+      spark: "#22e6ff",
+      aura: "rgba(34, 230, 255, 0.16)"
+    };
+  }
+
+  // Disegna il Nucleo Supernova al centro (reattivo a tensione, modificatori e Mega Domanda!)
+  function drawSupernovaCore(ctx, cx, cy, heat, timeMs, exploding, opts) {
+    const o = opts || {};
+    const mode = o.mode || "normal"; // normal | mega | freeze | turbo | critical | stealth | gold
+    const dir = o.direction || 1;
+    const speedMult = o.speedMult || 1.0;
+
+    const pulseSpeed = mode === "freeze" ? 0.004 : (mode === "turbo" ? 0.018 : (0.006 + heat * 0.024));
+    const pulse = Math.sin(timeMs * pulseSpeed);
+    const shakeAmp = (mode === "mega" && heat > 0.7) ? 6 : (heat > 0.45 ? heat * 7.5 : (mode === "turbo" ? 2.5 : 0));
+    const jitterX = shakeAmp > 0 ? Math.round((Math.random() - 0.5) * shakeAmp) : 0;
+    const jitterY = shakeAmp > 0 ? Math.round((Math.random() - 0.5) * shakeAmp) : 0;
     const x = Math.floor(cx + jitterX);
     const y = Math.floor(cy + jitterY);
 
-    let coreCol = "#00f0ff";
-    let midCol = "#2563eb";
-    let outerCol = "#1d3557";
-    if (heat > 0.72 || exploding) {
-      coreCol = "#fff3b0";
-      midCol = "#ff2a6d";
-      outerCol = "#7f052a";
-    } else if (heat > 0.38) {
-      coreCol = "#fde047";
-      midCol = "#fb5607";
-      outerCol = "#7c2d12";
-    }
-
+    const pal = resolveCoreTheme(heat, exploding, mode);
     const px = 4; // dimensione blocchi pixel
-    const baseRadiusBlocks = Math.round(7 + heat * 3 + pulse * 0.9);
+    const extraBlocks = mode === "mega" ? 1.4 : (mode === "critical" ? 0.8 : 0);
+    const baseRadiusBlocks = Math.round(7 + heat * 3 + extraBlocks + pulse * 0.9);
 
     ctx.save();
 
-    // Anello gravitazionale pixelato esterno
+    // Alone pixelato a gradini dietro al nucleo
+    const haloPx = (baseRadiusBlocks + 6) * px;
+    ctx.fillStyle = pal.aura;
+    ctx.fillRect(x - haloPx, y - Math.floor(haloPx * 0.65), haloPx * 2, Math.floor(haloPx * 1.3));
+    ctx.fillRect(x - Math.floor(haloPx * 0.65), y - haloPx, Math.floor(haloPx * 1.3), haloPx * 2);
+
+    // Anello radar sonar extra in modalità miccia nascosta
+    if (mode === "stealth") {
+      const sonarPhase = ((timeMs * 0.04) % 36);
+      const sr = (baseRadiusBlocks + 2) * px + Math.floor(sonarPhase);
+      ctx.fillStyle = "rgba(148, 163, 184, " + Math.max(0, (1 - sonarPhase / 36) * 0.45).toFixed(2) + ")";
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2;
+        ctx.fillRect(
+          Math.round((x + Math.cos(a) * sr) / px) * px,
+          Math.round((y + Math.sin(a) * sr) / px) * px,
+          px,
+          px
+        );
+      }
+    }
+
+    // Doppio anello gravitazionale pixelato rotante
     const ringR = (baseRadiusBlocks + 4) * px;
-    ctx.fillStyle = midCol;
-    for (let i = 0; i < 16; i++) {
-      const ang = (i / 16) * Math.PI * 2 + timeMs * 0.0018 * (1 + heat * 2);
+    const spinRate = 0.0018 * (1 + heat * 2) * Math.min(2.4, Math.max(0.45, speedMult)) * dir;
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2 + timeMs * spinRate;
       const rx = Math.round((x + Math.cos(ang) * ringR) / px) * px;
       const ry = Math.round((y + Math.sin(ang) * ringR * 0.72) / px) * px;
+      ctx.fillStyle = (i % 3 === 0) ? pal.spark : pal.mid;
       ctx.fillRect(rx, ry, px, px);
     }
 
-    // Aculei solari (come gli aculei del pesce palla quando si gonfia!)
-    const spikeLen = Math.round(2 + heat * 4);
+    // Secondo anello inclinato ad alta energia per Mega Domanda / Turbo / Critica / Alta Tensione
+    if (mode === "mega" || mode === "turbo" || mode === "critical" || heat > 0.58) {
+      const ringR2 = (baseRadiusBlocks + 6) * px;
+      for (let j = 0; j < 12; j++) {
+        const ang2 = (j / 12) * Math.PI * 2 - timeMs * spinRate * 1.35;
+        const rx2 = Math.round((x + Math.cos(ang2) * ringR2 * 0.78) / px) * px;
+        const ry2 = Math.round((y + Math.sin(ang2) * ringR2) / px) * px;
+        ctx.fillStyle = (j % 2 === 0) ? pal.core : pal.spark;
+        ctx.fillRect(rx2, ry2, px, px);
+      }
+    }
+
+    // Aculei solari / Raggi Quasar (si allungano col calore o brillano in Mega Domanda)
+    const spikeLen = mode === "mega"
+      ? Math.round(4 + Math.abs(pulse) * 3)
+      : Math.round(2 + heat * 4 + (mode === "critical" ? 1 : 0));
     const dirs = [
       [1, 0], [-1, 0], [0, 1], [0, -1],
       [1, 1], [-1, 1], [1, -1], [-1, -1]
     ];
-    ctx.fillStyle = coreCol;
-    dirs.forEach(function (d) {
-      for (let s = 1; s <= spikeLen; s++) {
+    dirs.forEach(function (d, idx) {
+      const isDiag = d[0] !== 0 && d[1] !== 0;
+      const maxS = isDiag ? Math.max(1, spikeLen - 1) : spikeLen;
+      for (let s = 1; s <= maxS; s++) {
         const dist = baseRadiusBlocks + s;
         const sx = x + d[0] * dist * px;
         const sy = y + d[1] * dist * px;
+        ctx.fillStyle = s === maxS ? pal.spec : ((idx % 2 === 0) ? pal.core : pal.spark);
         ctx.fillRect(sx - px / 2, sy - px / 2, px, px);
       }
     });
 
-    // Corpo circolare a griglia pixelata
+    // Corpo circolare a griglia pixelata (4 fasce cromatiche + riflesso speculare pixel)
+    const r2 = baseRadiusBlocks * baseRadiusBlocks;
     for (let gx = -baseRadiusBlocks; gx <= baseRadiusBlocks; gx++) {
       for (let gy = -baseRadiusBlocks; gy <= baseRadiusBlocks; gy++) {
         const d2 = gx * gx + gy * gy;
-        const r2 = baseRadiusBlocks * baseRadiusBlocks;
         if (d2 <= r2) {
-          if (d2 > r2 * 0.68) ctx.fillStyle = outerCol;
-          else if (d2 > r2 * 0.3) ctx.fillStyle = midCol;
-          else ctx.fillStyle = coreCol;
+          if (d2 > r2 * 0.78) ctx.fillStyle = pal.rim;
+          else if (d2 > r2 * 0.52) ctx.fillStyle = pal.outer;
+          else if (d2 > r2 * 0.22) ctx.fillStyle = pal.mid;
+          else ctx.fillStyle = pal.core;
+
+          // Riflesso pixel in alto a sinistra
+          if (gx >= -5 && gx <= -3 && gy >= -6 && gy <= -4 && d2 <= r2 * 0.62) {
+            ctx.fillStyle = pal.spec;
+          }
           ctx.fillRect(x + gx * px - px / 2, y + gy * px - px / 2, px, px);
         }
       }
     }
 
+    // Corona dorata gigante sopra il Nucleo durante la MEGA DOMANDA!
+    if (mode === "mega") {
+      drawPixelCrown(ctx, x, y - (baseRadiusBlocks + 5) * px, 4);
+    } else if (mode === "critical") {
+      // Cornini pixel di pericolo per Bomba -2 Vite
+      ctx.fillStyle = "#ffe45e";
+      ctx.fillRect(x - 18, y - baseRadiusBlocks * px - 8, 6, 8);
+      ctx.fillRect(x - 22, y - baseRadiusBlocks * px - 14, 6, 6);
+      ctx.fillRect(x + 12, y - baseRadiusBlocks * px - 8, 6, 8);
+      ctx.fillRect(x + 16, y - baseRadiusBlocks * px - 14, 6, 6);
+    }
+
     // Espressione facciale pixel sul Nucleo Supernova!
     ctx.fillStyle = "#060712";
-    if (exploding || heat > 0.8) {
+    if (exploding || heat > 0.82) {
       // Occhi X _ X nel panico!
       ctx.fillRect(x - 14, y - 8, 4, 4);
       ctx.fillRect(x - 6, y - 8, 4, 4);
@@ -436,7 +680,64 @@
       ctx.fillRect(x + 6, y, 4, 4);
       ctx.fillRect(x + 14, y, 4, 4);
 
-      ctx.fillRect(x - 8, y + 10, 16, 6);
+      ctx.fillRect(x - 8, y + 9, 16, 7);
+      ctx.fillStyle = "#ff2a6d";
+      ctx.fillRect(x - 4, y + 11, 8, 3);
+    } else if (mode === "mega") {
+      // Occhi stellari ★ _ ★ nitidi da Jackpot!
+      ctx.fillStyle = "#160729";
+      ctx.fillRect(x - 15, y - 7, 10, 10);
+      ctx.fillRect(x + 5, y - 7, 10, 10);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x - 11, y - 6, 2, 8);
+      ctx.fillRect(x - 14, y - 3, 8, 2);
+      ctx.fillRect(x - 12, y - 4, 4, 4);
+      ctx.fillRect(x + 9, y - 6, 2, 8);
+      ctx.fillRect(x + 6, y - 3, 8, 2);
+      ctx.fillRect(x + 8, y - 4, 4, 4);
+      // Sorriso entusiasta
+      ctx.fillStyle = "#160729";
+      ctx.fillRect(x - 8, y + 7, 16, 3);
+      ctx.fillRect(x - 6, y + 10, 12, 3);
+      ctx.fillStyle = "#ff5470";
+      ctx.fillRect(x - 4, y + 10, 8, 2);
+    } else if (mode === "stealth") {
+      // Visore radar tattico
+      ctx.fillStyle = "#04060f";
+      ctx.fillRect(x - 16, y - 6, 32, 9);
+      const scanX = Math.round(Math.sin(timeMs * 0.005) * 10);
+      ctx.fillStyle = "#ff3370";
+      ctx.fillRect(x + scanX - 3, y - 4, 6, 5);
+      ctx.fillStyle = "#04060f";
+      ctx.fillRect(x - 6, y + 9, 12, 3);
+    } else if (mode === "freeze") {
+      // Occhi infreddoliti e bocca tremante
+      ctx.fillRect(x - 13, y - 4, 8, 4);
+      ctx.fillRect(x + 5, y - 4, 8, 4);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x - 11, y - 4, 3, 2);
+      ctx.fillRect(x + 7, y - 4, 3, 2);
+      ctx.fillStyle = "#060712";
+      ctx.fillRect(x - 8, y + 8, 4, 3);
+      ctx.fillRect(x - 4, y + 6, 4, 3);
+      ctx.fillRect(x, y + 8, 4, 3);
+      ctx.fillRect(x + 4, y + 6, 4, 3);
+    } else if (mode === "turbo" || mode === "critical") {
+      // Sopracciglia aggrottate > _ < da boss arcade!
+      ctx.fillRect(x - 14, y - 8, 5, 3);
+      ctx.fillRect(x - 9, y - 6, 5, 3);
+      ctx.fillRect(x + 9, y - 8, 5, 3);
+      ctx.fillRect(x + 4, y - 6, 5, 3);
+      ctx.fillRect(x - 12, y - 3, 6, 6);
+      ctx.fillRect(x + 6, y - 3, 6, 6);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x - 10, y - 2, 3, 3);
+      ctx.fillRect(x + 8, y - 2, 3, 3);
+      ctx.fillStyle = "#060712";
+      ctx.fillRect(x - 8, y + 8, 16, 4);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x - 6, y + 8, 3, 2);
+      ctx.fillRect(x + 3, y + 8, 3, 2);
     } else {
       // Occhi pixel vigili
       ctx.fillRect(x - 12, y - 6, 6, 8);
@@ -447,11 +748,13 @@
 
       ctx.fillStyle = "#060712";
       if (heat > 0.45) {
-        // Bocca tesa a zig-zag
+        // Bocca tesa a zig-zag + goccia di sudore pixel!
         ctx.fillRect(x - 8, y + 8, 4, 4);
         ctx.fillRect(x - 4, y + 6, 4, 4);
         ctx.fillRect(x, y + 8, 4, 4);
         ctx.fillRect(x + 4, y + 6, 4, 4);
+        ctx.fillStyle = "#67e8f9";
+        ctx.fillRect(x + 17, y - 10 + Math.floor((timeMs * 0.015) % 6), 4, 6);
       } else {
         ctx.fillRect(x - 6, y + 7, 12, 3);
       }
@@ -460,7 +763,24 @@
     ctx.restore();
   }
 
-  // ==================== SFONDO STELLARE PARALLASSE PIXEL ====================
+  // ==================== SFONDO STELLARE PARALLASSE PIXEL REATTIVO ====================
+  let starfieldState = {
+    mood: "normal", // normal | danger | mega | freeze | turbo | stealth
+    speedBoost: 1.0
+  };
+
+  function setStarfieldMood(mood) {
+    if (!mood) mood = "normal";
+    if (starfieldState.mood === mood) return;
+    starfieldState.mood = mood;
+    if (mood === "turbo") starfieldState.speedBoost = 3.4;
+    else if (mood === "mega") starfieldState.speedBoost = 2.6;
+    else if (mood === "danger") starfieldState.speedBoost = 2.2;
+    else if (mood === "freeze") starfieldState.speedBoost = 0.35;
+    else if (mood === "stealth") starfieldState.speedBoost = 0.6;
+    else starfieldState.speedBoost = 1.0;
+  }
+
   function initStarfield() {
     const canvas = document.getElementById("starfield-canvas");
     if (!canvas) return;
@@ -471,6 +791,7 @@
     const stars = [];
     const nebulae = [];
     let comet = null;
+    let curSpeed = 1.0;
 
     function resize() {
       w = canvas.width = window.innerWidth;
@@ -481,65 +802,103 @@
     resize();
 
     const STAR_COLORS = ["#ffffff", "#9be7ff", "#fde047", "#ff9ebb", "#c4b5fd"];
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 165; i++) {
       stars.push({
-        x: Math.random() * 2000,
-        y: Math.random() * 1400,
-        size: Math.random() < 0.78 ? 2 : 4,
-        speed: 0.08 + Math.random() * 0.35,
+        x: Math.random() * 2200,
+        y: Math.random() * 1500,
+        size: Math.random() < 0.76 ? 2 : 4,
+        speed: 0.1 + Math.random() * 0.42,
         color: STAR_COLORS[i % STAR_COLORS.length],
         phase: Math.random() * Math.PI * 2
       });
     }
 
-    const NEB_COLS = ["rgba(76, 29, 149, 0.14)", "rgba(14, 116, 144, 0.13)", "rgba(157, 23, 77, 0.11)"];
+    const NEB_PALETTES = {
+      normal:  ["rgba(76, 29, 149, 0.15)", "rgba(14, 116, 144, 0.14)", "rgba(157, 23, 77, 0.11)"],
+      mega:    ["rgba(180, 110, 8, 0.22)", "rgba(126, 34, 206, 0.20)", "rgba(234, 179, 8, 0.16)"],
+      danger:  ["rgba(159, 18, 57, 0.22)", "rgba(124, 45, 18, 0.18)", "rgba(88, 28, 135, 0.15)"],
+      turbo:   ["rgba(194, 65, 12, 0.22)", "rgba(157, 23, 77, 0.18)", "rgba(180, 83, 9, 0.16)"],
+      freeze:  ["rgba(8, 145, 178, 0.22)", "rgba(30, 64, 175, 0.18)", "rgba(56, 189, 248, 0.14)"],
+      stealth: ["rgba(15, 23, 42, 0.25)", "rgba(30, 41, 59, 0.20)", "rgba(51, 65, 85, 0.14)"]
+    };
+
     for (let n = 0; n < 5; n++) {
       nebulae.push({
-        x: Math.random() * w,
-        y: Math.random() * h,
-        r: 140 + Math.random() * 180,
-        col: NEB_COLS[n % NEB_COLS.length],
-        dx: (Math.random() - 0.5) * 0.12
+        x: Math.random() * Math.max(800, w),
+        y: Math.random() * Math.max(600, h),
+        r: 150 + Math.random() * 190,
+        idx: n,
+        dx: (Math.random() - 0.5) * 0.14
       });
     }
 
     function loop(now) {
-      ctx.fillStyle = "#050611";
+      const mood = starfieldState.mood;
+      curSpeed += (starfieldState.speedBoost - curSpeed) * 0.06;
+
+      ctx.fillStyle = mood === "mega"
+        ? "#080514"
+        : (mood === "freeze" ? "#040b18" : (mood === "danger" ? "#0b0410" : "#050611"));
       ctx.fillRect(0, 0, w, h);
 
-      // Nubi nebulari a blocchi morbidi
+      const activeNeb = NEB_PALETTES[mood] || NEB_PALETTES.normal;
       for (let n = 0; n < nebulae.length; n++) {
         const nb = nebulae[n];
-        nb.x += nb.dx;
+        nb.x += nb.dx * curSpeed;
         if (nb.x < -nb.r) nb.x = w + nb.r;
         if (nb.x > w + nb.r) nb.x = -nb.r;
         const g = ctx.createRadialGradient(nb.x, nb.y, 10, nb.x, nb.y, nb.r);
-        g.addColorStop(0, nb.col);
+        g.addColorStop(0, activeNeb[nb.idx % activeNeb.length]);
         g.addColorStop(1, "rgba(5, 6, 17, 0)");
         ctx.fillStyle = g;
         ctx.fillRect(nb.x - nb.r, nb.y - nb.r, nb.r * 2, nb.r * 2);
       }
 
-      // Stelle pixel
+      // Stelle pixel (con effetto scia warp in Turbo / Mega / Danger!)
+      const warpLen = curSpeed > 1.8 ? Math.min(14, Math.round((curSpeed - 1.2) * 5)) : 0;
       for (let i = 0; i < stars.length; i++) {
         const s = stars[i];
-        s.y += s.speed;
+        s.y += s.speed * curSpeed;
         const sx = Math.floor(s.x % Math.max(1, w));
         const sy = Math.floor(s.y % Math.max(1, h));
         const twinkle = Math.sin(now * 0.003 + s.phase);
         if (twinkle > -0.65) {
-          ctx.fillStyle = s.color;
+          let col = s.color;
+          if (mood === "mega" && i % 2 === 0) col = "#ffe45e";
+          else if (mood === "freeze" && i % 2 === 0) col = "#a5f3fc";
+          else if (mood === "danger" && i % 3 === 0) col = "#ff7aa3";
+
+          if (warpLen > 0) {
+            ctx.fillStyle = col;
+            ctx.globalAlpha = 0.35;
+            ctx.fillRect(sx, sy - warpLen, s.size, warpLen);
+            ctx.globalAlpha = 1;
+          }
+          ctx.fillStyle = col;
           ctx.fillRect(sx, sy, s.size, s.size);
         }
       }
 
-      // Cometa pixel occasionale
-      if (!comet && Math.random() < 0.004) {
-        comet = { x: Math.random() * w, y: -10, vx: -5.5, vy: 4.2, life: 45 };
+      // Cometa pixel (più frequente e dorata durante Mega Domanda!)
+      const cometChance = mood === "mega" ? 0.025 : (mood === "turbo" ? 0.014 : 0.004);
+      if (!comet && Math.random() < cometChance) {
+        comet = {
+          x: Math.random() * w,
+          y: -10,
+          vx: -6.2,
+          vy: 4.6,
+          life: 48,
+          gold: mood === "mega"
+        };
       }
       if (comet) {
-        for (let t = 0; t < 6; t++) {
-          ctx.fillStyle = t === 0 ? "#ffffff" : "rgba(0, 240, 255, " + (0.7 - t * 0.11) + ")";
+        for (let t = 0; t < 7; t++) {
+          const alpha = Math.max(0.08, 0.78 - t * 0.11);
+          ctx.fillStyle = t === 0
+            ? "#ffffff"
+            : (comet.gold
+              ? "rgba(255, 228, 94, " + alpha + ")"
+              : "rgba(0, 240, 255, " + alpha + ")");
           ctx.fillRect(Math.floor(comet.x - comet.vx * t), Math.floor(comet.y - comet.vy * t), 4, 4);
         }
         comet.x += comet.vx;
@@ -559,8 +918,12 @@
     getAvatarById: getAvatarById,
     drawAvatar: drawAvatar,
     renderAvatarToCanvas: renderAvatarToCanvas,
+    drawPixelCrown: drawPixelCrown,
+    drawPixelShieldBadge: drawPixelShieldBadge,
+    drawPixelSkull: drawPixelSkull,
     drawPixelHeart: drawPixelHeart,
     drawSupernovaCore: drawSupernovaCore,
+    setStarfieldMood: setStarfieldMood,
     initStarfield: initStarfield
   };
 })();

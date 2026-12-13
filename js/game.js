@@ -105,8 +105,14 @@
 
   const arenaFx = {
     particles: [],
+    shockwaves: [],
+    floatingTexts: [],
+    boltTrail: [],
+    ambientSparks: [],
     floatingEmotes: [],
     passBolt: null,
+    flashColor: "#ffffff",
+    flashAlpha: 0,
     explodingUntil: 0,
     lastResultSummary: null
   };
@@ -130,6 +136,13 @@
     const screens = document.querySelectorAll(".screen");
     for (let i = 0; i < screens.length; i++) {
       screens[i].classList.toggle("active", screens[i].id === screenId);
+    }
+    const isArena = screenId === "screen-arena";
+    document.body.classList.toggle("in-arena", isArena);
+    if (isArena) {
+      resizeArenaCanvas();
+    } else if (window.AstroSprites && window.AstroSprites.setStarfieldMood) {
+      window.AstroSprites.setStarfieldMood("normal");
     }
     if (screenId === "screen-home" && pendingUpdateVer && !room) {
       applyForcedUpdate(pendingUpdateVer);
@@ -2778,14 +2791,33 @@
 
     const color = opts.color || "#df57f7";
     const dur = Math.max(800, opts.durationMs || MOD_ROUND_INTRO_MS);
+    const isMegaOverlay = !!(room && room.match && room.match.isMegaRound) || String(opts.kicker || "").indexOf("RARISSIMO") !== -1;
 
-    $("mod-intro-kicker").textContent = opts.kicker || "MODIFICATORE DEL ROUND";
+    const kickerEl = $("mod-intro-kicker");
+    if (kickerEl) {
+      if (isMegaOverlay) {
+        kickerEl.textContent = "🌟 EVENTO RARO";
+        kickerEl.classList.remove("hidden");
+      } else {
+        kickerEl.textContent = "";
+        kickerEl.classList.add("hidden");
+      }
+    }
     $("mod-intro-icon").textContent = opts.icon || "⚡";
     $("mod-intro-title").textContent = opts.title || "MODIFICATORE";
     $("mod-intro-title").style.color = color;
     $("mod-intro-desc").textContent = opts.desc || "";
-    $("mod-intro-hint").textContent = opts.hint || "Il round parte tra poco...";
+    const hintEl = $("mod-intro-hint");
+    if (hintEl) {
+      hintEl.textContent = "";
+      hintEl.classList.add("hidden");
+    }
     card.style.borderColor = color;
+    card.classList.toggle("is-mega-card", isMegaOverlay);
+
+    const geo = getArenaGeometry();
+    spawnShockwave(geo.cx, geo.cy, color, isMegaOverlay ? 360 : 260, isMegaOverlay ? 9.0 : 7.2, 4);
+    triggerArenaFlash(color, isMegaOverlay ? 0.24 : 0.14);
 
     if (fill) {
       fill.style.transition = "none";
@@ -2824,12 +2856,24 @@
     m.megaRemainingSec = Math.ceil((ev.durationMs || MEGA_DURATION_MS) / 1000);
     m.heat = 0.08;
     $("input-answer").value = "";
-    $("answer-feedback").textContent = "🌟 TUTTI INSIEME! Il primo che indovina VINCE SUBITO!";
-    $("answer-feedback").className = "answer-feedback ok";
+    $("answer-feedback").textContent = "";
+    $("answer-feedback").className = "answer-feedback";
 
+    const geo = getArenaGeometry();
     window.AstroAudio.playTurnAlert();
+    spawnShockwave(geo.cx, geo.cy, "#ffe45e", 380, 9.8, 4);
+    spawnShockwave(geo.cx, geo.cy, "#df57f7", 270, 6.8, 4);
+    triggerArenaFlash("#ffe45e", 0.22);
     refreshArenaHUD();
     focusInputIfMyTurn();
+  }
+
+  function trimFloatingAnswerFeed() {
+    const feed = $("arena-answer-feed");
+    if (!feed) return;
+    while (feed.children.length > 4) {
+      feed.removeChild(feed.lastElementChild);
+    }
   }
 
   function applyMegaSolvedEvent(ev) {
@@ -2838,33 +2882,43 @@
     const m = room.match;
     m.phase = "MEGA_WON";
 
-    const winnerPlayer = m.players.find(function (pl) { return pl.id === ev.winnerId; });
+    const winnerIdx = m.players.findIndex(function (pl) { return pl.id === ev.winnerId; });
+    const winnerPlayer = winnerIdx !== -1 ? m.players[winnerIdx] : null;
     if (winnerPlayer && ev.playerStats) {
       winnerPlayer.answersCount = ev.playerStats.answersCount;
       winnerPlayer.points = ev.playerStats.points;
     }
 
     const entryEl = document.createElement("div");
-    entryEl.className = "feed-entry";
+    entryEl.className = "feed-entry feed-mega";
     entryEl.innerHTML =
       '<div class="feed-entry-top">' +
         '<span class="feed-word">' + escapeHtml(ev.answer) + '</span>' +
-        '<span class="tier-pill t-mega">🌟 MEGA +' + (ev.points || 250) + '</span>' +
+        '<span class="tier-pill t-mega">🌟 +' + (ev.points || 250) + '</span>' +
       '</div>' +
-      '<small style="color:#ffe45e">' + escapeHtml(ev.winnerName) + ' · VITTORIA ISTANTANEA!</small>';
+      '<small style="color:#ffe45e">' + escapeHtml(ev.winnerName) + '</small>';
     $("arena-answer-feed").prepend(entryEl);
+    trimFloatingAnswerFeed();
 
-    spawnSupernovaParticles();
+    const geo = getArenaGeometry();
+    spawnSupernovaParticles("#ffe45e");
+    spawnShockwave(geo.cx, geo.cy, "#ffe45e", 420, 10.5, 5);
+    spawnShockwave(geo.cx, geo.cy, "#ffffff", 300, 7.6, 4);
+    triggerArenaFlash("#ffe45e", 0.36);
+    if (winnerIdx !== -1) {
+      spawnSeatBurst(winnerIdx, "#ffe45e", 28);
+      spawnFloatingCombatText(winnerIdx, "🏆 +" + (ev.points || 250) + " VITTORIA!", "#ffe45e", true);
+    }
     window.AstroAudio.playModifier("jackpot");
     showArenaFloatingBanner(
-      "🏆 MEGA DOMANDA VINTA DA " + escapeHtml(ev.winnerName) + "! Risposta: «" + escapeHtml(ev.answer) + "»",
+      "🏆 " + escapeHtml(ev.winnerName) + " · «" + escapeHtml(ev.answer) + "»",
       "#ffe45e",
       2400
     );
 
     if (ev.winnerId === window.AstroNet.peerId) {
       $("input-answer").value = "";
-      $("answer-feedback").textContent = "🏆 ESATTA! Hai vinto la partita con la Mega Domanda!";
+      $("answer-feedback").textContent = "🏆 VITTORIA!";
       $("answer-feedback").className = "answer-feedback ok";
     }
     refreshArenaHUD();
@@ -2879,12 +2933,12 @@
 
     window.AstroAudio.playReject();
     showArenaFloatingBanner(
-      "⏰ TEMPO SCADUTO! Nessuno perde vite · Era: «" + escapeHtml(ev.answer || "—") + "»",
+      "⏰ Era: «" + escapeHtml(ev.answer || "—") + "» · 0 ♥ persi",
       "#ffc425",
       2500
     );
-    $("answer-feedback").textContent = "⏰ Nessuno ha indovinato (nessuna vita persa)! La partita continua...";
-    $("answer-feedback").className = "answer-feedback err";
+    $("answer-feedback").textContent = "";
+    $("answer-feedback").className = "answer-feedback";
     refreshArenaHUD();
   }
 
@@ -2937,7 +2991,12 @@
 
   function enterArenaScreen() {
     arenaFx.particles = [];
+    arenaFx.shockwaves = [];
+    arenaFx.floatingTexts = [];
+    arenaFx.boltTrail = [];
+    arenaFx.ambientSparks = [];
     arenaFx.passBolt = null;
+    arenaFx.flashAlpha = 0;
     arenaFx.explodingUntil = 0;
 
     $("used-answers-list").innerHTML = "";
@@ -2978,7 +3037,8 @@
 
     const modClasses = [
       "mod-zero-g", "mod-turbo", "mod-freeze", "mod-critical", "mod-double", "mod-reverse",
-      "mod-hidden-fuse", "mod-no-buffer", "mod-leader", "mod-mega"
+      "mod-hidden-fuse", "mod-no-buffer", "mod-leader", "mod-mega",
+      "mod-danger-rule", "mod-tech-rule", "mod-heal-aura", "mod-combo-stage"
     ];
     modClasses.forEach(function (c) { stage.classList.remove(c); });
     usedWrap.classList.remove("mod-blackout");
@@ -3007,16 +3067,16 @@
 
       const turnsEl = $("arena-modifier-turns");
       if (mod.id === "double_answer" && mod.turnsLeft > 0) {
-        const stepTag = (mod.comboLeft === 1) ? " · 1/2 fatta!" : "";
-        turnsEl.textContent = mod.turnsLeft + (mod.turnsLeft === 1 ? " turno" : " turni") + stepTag;
+        const stepTag = (mod.comboLeft === 1) ? " · 1/2" : "";
+        turnsEl.textContent = mod.turnsLeft + "t" + stepTag;
         turnsEl.style.color = mod.color || "#ffc425";
         turnsEl.classList.remove("hidden");
       } else if (mod.turnsLeft && mod.turnsLeft > 0) {
-        turnsEl.textContent = mod.turnsLeft + (mod.turnsLeft === 1 ? " turno" : " turni");
+        turnsEl.textContent = mod.turnsLeft + "t";
         turnsEl.style.color = mod.color || "#df57f7";
         turnsEl.classList.remove("hidden");
       } else if (mod.id === "heal_hunt" && mod.healedDone) {
-        turnsEl.textContent = "✓ Presa!";
+        turnsEl.textContent = "✓";
         turnsEl.style.color = "#12f29d";
         turnsEl.classList.remove("hidden");
       } else {
@@ -3024,7 +3084,23 @@
       }
 
       bar.classList.remove("hidden");
-      if (mod.stageClass) stage.classList.add(mod.stageClass);
+      const fallbackStageMap = {
+        forbid_letter: "mod-danger-rule",
+        no_common: "mod-danger-rule",
+        common_boomerang: "mod-combo-stage",
+        double_answer: "mod-combo-stage",
+        min_len_7: "mod-tech-rule",
+        max_len_6: "mod-tech-rule",
+        must_contain_char: "mod-reverse",
+        random_target: "mod-tech-rule",
+        blink_prompt: "mod-tech-rule",
+        heal_hunt: "mod-heal-aura",
+        rare_shield: "mod-heal-aura",
+        blackout: "mod-hidden-fuse",
+        password_input: "mod-reverse"
+      };
+      const resolvedStageClass = mod.stageClass || fallbackStageMap[mod.id] || "";
+      if (resolvedStageClass) stage.classList.add(resolvedStageClass);
       if (mod.id === "blackout") {
         usedWrap.classList.add("mod-blackout");
         if (feedWrap) feedWrap.classList.add("mod-blackout");
@@ -3062,9 +3138,14 @@
     const m = room.match;
 
     const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
-    $("arena-alive-counter").textContent = aliveCount + " / " + m.players.length;
+    $("arena-alive-counter").textContent = aliveCount + "/" + m.players.length;
     $("arena-prompt-text").textContent = m.prompt;
-    $("used-sub-count").textContent = String(m.usedWordsList.length);
+    const usedCnt = m.usedWordsList.length;
+    const usedCntEl = $("used-sub-count");
+    if (usedCntEl) {
+      usedCntEl.textContent = String(usedCnt);
+      usedCntEl.classList.toggle("hidden", usedCnt === 0);
+    }
 
     const me = m.players.find(function (p) { return p.id === window.AstroNet.peerId; });
     const isMegaRace = m.phase === "MEGA_RACE";
@@ -3074,25 +3155,23 @@
     consoleEl.classList.toggle("mod-mega-turn", isMegaRace && !!(me && me.alive));
 
     if (!me || !me.alive) {
-      $("input-answer").placeholder = "Sei stato eliminato (spettatore)";
+      $("input-answer").placeholder = "Eliminato";
       $("input-answer").disabled = true;
       $("btn-submit-answer").disabled = true;
     } else if (m.phase === "MOD_INTRO") {
-      $("input-answer").placeholder = m.isMegaRound
-        ? "🌟 MEGA DOMANDA! Preparati a scrivere subito..."
-        : "Leggi il modificatore... Avvio tra poco!";
+      $("input-answer").placeholder = "...";
       $("input-answer").disabled = false;
       $("btn-submit-answer").disabled = true;
     } else if (isMegaRace) {
-      $("input-answer").placeholder = "🌟 SCRIVI LA RISPOSTA! Il primo vince la partita!";
+      $("input-answer").placeholder = "🌟 Risposta unica...";
       $("input-answer").disabled = false;
       $("btn-submit-answer").disabled = false;
     } else if (isMyTurn) {
-      $("input-answer").placeholder = "Tocca a te! Scrivi la risposta e premi Invio...";
+      $("input-answer").placeholder = "Tocca a te...";
       $("input-answer").disabled = false;
       $("btn-submit-answer").disabled = false;
     } else {
-      $("input-answer").placeholder = "Scrivi una risposta...";
+      $("input-answer").placeholder = "Risposta...";
       $("input-answer").disabled = false;
       $("btn-submit-answer").disabled = true;
     }
@@ -3102,48 +3181,26 @@
   }
 
   function updateHolderStripUI() {
-    if (!room || !room.match) return;
+    const strip = $("holder-live-strip");
+    if (!room || !room.match || !strip) return;
     const m = room.match;
     const holder = m.players.find(function (p) { return p.id === m.holderId; });
     const isMyTurn = m.phase === "TURN" && m.holderId === window.AstroNet.peerId;
     const isBlackout = !!(m.activeModifier && m.activeModifier.id === "blackout");
     const isPassword = !!(m.activeModifier && m.activeModifier.id === "password_input");
-    const comboNeedsOneMore = !!(m.activeModifier && m.activeModifier.id === "double_answer" && m.activeModifier.comboLeft === 1);
-    if (m.phase === "MEGA_RACE") {
-      $("holder-name-label").textContent = "🌟 TUTTI RISPONDONO INSIEME! Il primo che indovina vince!";
+
+    // Mostra la pillola sopra l'input SOLO quando un altro giocatore sta scrivendo in tempo reale
+    if (m.phase === "TURN" && !isMyTurn && holder && m.liveTypingText) {
+      $("holder-name-label").textContent = holder.name + ":";
+      $("holder-typing-preview").textContent = isBlackout
+        ? "???"
+        : (isPassword ? "•".repeat(m.liveTypingText.length) : m.liveTypingText + "▌");
+      strip.classList.remove("hidden");
+    } else {
+      $("holder-name-label").textContent = "";
       $("holder-typing-preview").textContent = "";
-      return;
+      strip.classList.add("hidden");
     }
-    if (m.phase === "MEGA_WON") {
-      $("holder-name-label").textContent = "🏆 MEGA DOMANDA RISOLTA!";
-      $("holder-typing-preview").textContent = "";
-      return;
-    }
-    if (m.phase === "MEGA_TIMEOUT") {
-      $("holder-name-label").textContent = "⏰ Tempo scaduto — nessuno perde vite! La partita riprende...";
-      $("holder-typing-preview").textContent = "";
-      return;
-    }
-    if (m.phase === "MOD_INTRO") {
-      if (m.isMegaRound) {
-        $("holder-name-label").textContent = "🌟 MEGA DOMANDA IN ARRIVO! Tutti pronti sulla tastiera!";
-        $("holder-typing-preview").textContent = "";
-        return;
-      }
-      const nextIsMe = m.holderId === window.AstroNet.peerId;
-      $("holder-name-label").textContent = nextIsMe
-        ? "⏳ Preparati! Inizi tu..."
-        : (holder ? "⏳ Preparati! Inizia " + holder.name + "..." : "⏳ Preparati...");
-      $("holder-typing-preview").textContent = "";
-      return;
-    }
-    const extraTag = comboNeedsOneMore ? " (ancora 1 risposta!)" : "";
-    $("holder-name-label").textContent = isMyTurn
-      ? ("È IL TUO TURNO!" + extraTag)
-      : (holder ? "Turno di " + holder.name + extraTag : "");
-    $("holder-typing-preview").textContent = (!isMyTurn && m.liveTypingText)
-      ? (isBlackout ? "« ??? »" : (isPassword ? "« " + "•".repeat(m.liveTypingText.length) + " »" : "« " + m.liveTypingText + "▌ »"))
-      : "";
   }
 
   function focusInputIfMyTurn() {
@@ -3176,6 +3233,12 @@
       window.AstroAudio.playDuplicate();
     } else {
       window.AstroAudio.playReject();
+    }
+    const consoleEl = $("arena-console");
+    if (consoleEl) {
+      consoleEl.classList.remove("console-reject-shake");
+      void consoleEl.offsetWidth;
+      consoleEl.classList.add("console-reject-shake");
     }
     $("input-answer").select();
   }
@@ -3243,21 +3306,56 @@
     }
 
     const entryEl = document.createElement("div");
-    entryEl.className = "feed-entry";
-    const ptsPrefix = ev.doublePts ? "💎 +" : "+";
+    const highTierClass = ev.tier >= 100 ? " feed-quasar" : (ev.tier >= 85 ? " feed-deep" : (ev.tier >= 60 ? " feed-rare" : ""));
+    entryEl.className = "feed-entry" + highTierClass;
+    const ptsPrefix = ev.doublePts ? "💎+" : "+";
     entryEl.innerHTML =
       '<div class="feed-entry-top">' +
         '<span class="feed-word">' + escapeHtml(ev.canonical) + '</span>' +
-        '<span class="tier-pill ' + ev.cssClass + '">' + ev.tierLabel + ' ' + ptsPrefix + ev.points + '</span>' +
-      '</div>' +
-      '<small style="color:#a9b8e0">' + escapeHtml(ev.playerName) + '</small>';
+        '<span class="tier-pill ' + ev.cssClass + '">' + ptsPrefix + ev.points + '</span>' +
+      '</div>';
     $("arena-answer-feed").prepend(entryEl);
+    trimFloatingAnswerFeed();
 
+    const tierCol = resolveTierColor(ev.tier);
     arenaFx.passBolt = {
       fromIdx: ev.fromIndex,
       toIdx: ev.nextHolderIndex,
-      progress: 0
+      progress: 0,
+      color: tierCol,
+      tier: ev.tier || 10
     };
+
+    const popupTag = ev.tier >= 100
+      ? "✦ +" + ev.points + " QUASAR!"
+      : (ev.tier >= 85
+        ? "★ +" + ev.points
+        : (ev.tier >= 60
+          ? "◆ +" + ev.points
+          : (ev.doublePts ? "💎 +" + ev.points : "+" + ev.points)));
+    spawnFloatingCombatText(ev.fromIndex, popupTag, ev.doublePts ? "#ffe45e" : tierCol, ev.tier >= 60);
+    spawnSeatBurst(ev.fromIndex, tierCol, ev.tier >= 85 ? 20 : (ev.tier >= 60 ? 14 : 8));
+
+    const geo = getArenaGeometry();
+    if (ev.tier >= 100) {
+      spawnShockwave(geo.cx, geo.cy, "#df57f7", 360, 9.8, 4);
+      spawnShockwave(geo.cx, geo.cy, "#ffe45e", 260, 7.0, 4);
+      triggerArenaFlash("#df57f7", 0.25);
+    } else if (ev.tier >= 60) {
+      const sCoords = getSeatCoords(ev.fromIndex, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+      spawnShockwave(sCoords.x, sCoords.y, tierCol, 165, 6.4, 4);
+    }
+
+    if (ev.healedInfo) {
+      spawnFloatingCombatText(ev.fromIndex, ev.healedInfo.type === "heart" ? "💚 +1 ♥" : "💚 +" + ev.healedInfo.bonus + " PT", "#12f29d", true);
+    }
+    if (ev.shieldGainedName) {
+      spawnFloatingCombatText(ev.fromIndex, "🛡️ SCUDO!", "#12f29d", true);
+    }
+    if (ev.stealInfo && ev.stealInfo.victimId) {
+      const vicIdx = m.players.findIndex(function (pl) { return pl.id === ev.stealInfo.victimId; });
+      if (vicIdx !== -1) spawnFloatingCombatText(vicIdx, "💸 -" + ev.stealInfo.amount + " PT", "#ff3370", false);
+    }
 
     window.AstroAudio.playRarity(ev.tierKey);
 
@@ -3328,13 +3426,13 @@
       $("input-answer").value = "";
       const fb = $("answer-feedback");
       if (ev.commonBounceNotice) {
-        fb.textContent = "⚠️ Troppo comune! Dai un'altra risposta per passare!";
+        fb.textContent = "⚠️ Troppo banale! Un'altra!";
         fb.className = "answer-feedback err";
       } else if (ev.comboHoldNotice) {
-        fb.textContent = "⚡ 1/2 fatta! Scrivi un'altra risposta per passare!";
+        fb.textContent = "⚡ 1/2 — ancora una!";
         fb.className = "answer-feedback ok";
       } else {
-        fb.textContent = "✓ " + ev.canonical + " (" + ev.tierLabel + " +" + ev.points + ")";
+        fb.textContent = "✓ " + ev.canonical + " +" + ev.points;
         fb.className = "answer-feedback ok";
       }
     } else if (ev.nextHolderId === window.AstroNet.peerId && !ev.pauseForMod) {
@@ -3370,11 +3468,40 @@
       if (ev.eliminated) victim.alive = false;
     }
 
-    arenaFx.explodingUntil = Date.now() + 1900;
-    spawnSupernovaParticles();
+    const victimIdx = typeof ev.victimIndex === "number"
+      ? ev.victimIndex
+      : m.players.findIndex(function (p) { return p.id === ev.victimId; });
+    const dmg = ev.damage || 1;
+
+    const geo = getArenaGeometry();
     if (ev.shieldBlocked) {
+      arenaFx.explodingUntil = Date.now() + 700;
+      if (victimIdx !== -1) {
+        const vSeat = getSeatCoords(victimIdx, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+        spawnShockwave(vSeat.x, vSeat.y, "#12f29d", 220, 8.5, 4);
+        spawnShockwave(vSeat.x, vSeat.y, "#22e6ff", 150, 6.0, 4);
+        spawnSeatBurst(victimIdx, "#12f29d", 26);
+        spawnFloatingCombatText(victimIdx, "🛡️ PARATO!", "#12f29d", true);
+      }
+      triggerArenaFlash("#12f29d", 0.24);
       window.AstroAudio.playModifier("heal");
     } else {
+      arenaFx.explodingUntil = Date.now() + 1900;
+      spawnSupernovaParticles();
+      spawnShockwave(geo.cx, geo.cy, "#ff3370", 390, 11.0, 5);
+      spawnShockwave(geo.cx, geo.cy, "#ffc425", 280, 7.8, 4);
+      triggerArenaFlash("#ff3370", 0.36);
+      if (victimIdx !== -1) {
+        const vSeat = getSeatCoords(victimIdx, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+        spawnShockwave(vSeat.x, vSeat.y, "#ff3370", 190, 7.4, 4);
+        spawnSeatBurst(victimIdx, "#ff3370", 28);
+        spawnFloatingCombatText(
+          victimIdx,
+          ev.eliminated ? "💀 KO!" : (dmg >= 2 ? "☠️ -2 ♥" : "💥 -1 ♥"),
+          "#ff3370",
+          true
+        );
+      }
       window.AstroAudio.playExplosion();
     }
 
@@ -3384,8 +3511,6 @@
       void stage.offsetWidth;
       stage.classList.add("screen-shake");
     }
-
-    const dmg = ev.damage || 1;
     if (ev.shieldBlocked) {
       showArenaFloatingBanner(
         "🛡️ SCUDO! " + escapeHtml(ev.victimName) + " para l'esplosione!",
@@ -3612,23 +3737,125 @@
     switchScreen("screen-results");
   }
 
-  // ==================== RENDERING CANVAS ARENA ====================
-  function spawnSupernovaParticles() {
-    arenaFx.particles = [];
-    const cols = ["#ff3370", "#ffc425", "#ffffff", "#22e6ff", "#df57f7"];
-    for (let i = 0; i < 64; i++) {
+  // ==================== RENDERING CANVAS ARENA (PIXEL BATTLE EDITION) ====================
+  function resolveTierColor(tier) {
+    if (tier >= 120) return "#ffe45e";
+    if (tier >= 100) return "#df57f7";
+    if (tier >= 85) return "#fcd34d";
+    if (tier >= 60) return "#38bdf8";
+    if (tier >= 30) return "#4ade80";
+    if (tier >= 15) return "#d8a4ff";
+    return "#b4c6f0";
+  }
+
+  function spawnShockwave(x, y, color, maxRadius, speed, blockPx) {
+    if (arenaFx.shockwaves.length > 10) arenaFx.shockwaves.shift();
+    arenaFx.shockwaves.push({
+      x: Math.round(x),
+      y: Math.round(y),
+      r: 18,
+      maxR: maxRadius || 240,
+      speed: speed || 7.2,
+      color: color || "#22e6ff",
+      px: blockPx || 4
+    });
+  }
+
+  function triggerArenaFlash(color, alpha) {
+    arenaFx.flashColor = color || "#ffffff";
+    arenaFx.flashAlpha = Math.max(arenaFx.flashAlpha || 0, alpha || 0.22);
+  }
+
+  function resizeArenaCanvas() {
+    const canvas = $("arena-canvas");
+    if (!canvas) return;
+    const nw = Math.max(640, window.innerWidth || 1280);
+    const nh = Math.max(480, window.innerHeight || 760);
+    if (canvas.width !== nw || canvas.height !== nh) {
+      canvas.width = nw;
+      canvas.height = nh;
+      const ctx = canvas.getContext("2d");
+      if (ctx) ctx.imageSmoothingEnabled = false;
+    }
+  }
+
+  function getArenaGeometry() {
+    const canvas = $("arena-canvas");
+    const w = canvas ? canvas.width : (window.innerWidth || 1280);
+    const h = canvas ? canvas.height : (window.innerHeight || 760);
+    const cx = Math.floor(w / 2);
+    const cy = Math.floor(h / 2) - 4;
+    const availHalfH = Math.floor((h - 265) / 2);
+    const ry = Math.min(275, Math.max(122, availHalfH));
+    const availHalfW = Math.floor(w * 0.35);
+    const rx = Math.min(470, Math.max(185, availHalfW));
+    return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry };
+  }
+
+  function spawnSupernovaParticles(primaryTint) {
+    const geo = getArenaGeometry();
+    const cols = primaryTint
+      ? [primaryTint, "#ffffff", "#ffe45e", "#df57f7", "#22e6ff"]
+      : ["#ff3370", "#ffc425", "#ffffff", "#22e6ff", "#df57f7"];
+    for (let i = 0; i < 76; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 1.6 + Math.random() * 6.2;
+      const spd = 1.8 + Math.random() * 6.8;
       arenaFx.particles.push({
-        x: 380,
-        y: 230,
+        x: geo.cx,
+        y: geo.cy,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        size: Math.random() < 0.5 ? 4 : 6,
+        size: Math.random() < 0.45 ? 4 : (Math.random() < 0.8 ? 6 : 8),
         color: cols[i % cols.length],
-        life: 32 + Math.floor(Math.random() * 24)
+        life: 34 + Math.floor(Math.random() * 26)
       });
     }
+  }
+
+  function spawnSeatBurst(playerIdx, color, count) {
+    if (!room || !room.match) return;
+    const total = room.match.players.length;
+    if (playerIdx < 0 || playerIdx >= total) return;
+    const geo = getArenaGeometry();
+    const seat = getSeatCoords(playerIdx, total, geo.cx, geo.cy, geo.rx, geo.ry);
+    const n = count || 14;
+    for (let i = 0; i < n; i++) {
+      const ang = (i / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const spd = 1.4 + Math.random() * 3.8;
+      arenaFx.particles.push({
+        x: seat.x,
+        y: seat.y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: i % 3 === 0 ? 5 : 3,
+        color: i % 4 === 0 ? "#ffffff" : (color || "#22e6ff"),
+        life: 20 + Math.floor(Math.random() * 14)
+      });
+    }
+  }
+
+  function spawnFloatingCombatText(playerIdx, text, color, big) {
+    if (!room || !room.match) return;
+    const total = room.match.players.length;
+    if (playerIdx < 0 || playerIdx >= total) return;
+    const geo = getArenaGeometry();
+    const seat = getSeatCoords(playerIdx, total, geo.cx, geo.cy, geo.rx, geo.ry);
+    let offsetY = 0;
+    for (let i = 0; i < arenaFx.floatingTexts.length; i++) {
+      if (Math.abs(arenaFx.floatingTexts[i].x - seat.x) < 20 && arenaFx.floatingTexts[i].dy < 18) {
+        offsetY += 18;
+      }
+    }
+    arenaFx.floatingTexts.push({
+      x: seat.x,
+      y: seat.y - 46 - offsetY,
+      dy: 0,
+      text: text,
+      color: color || "#ffe45e",
+      big: !!big,
+      life: 56,
+      maxLife: 56
+    });
   }
 
   function triggerFloatingEmote(playerId, emote) {
@@ -3649,21 +3876,80 @@
     };
   }
 
+  function resolveCoreVisualMode(m) {
+    if (m.isMegaRound || m.phase === "MEGA_RACE" || m.phase === "MEGA_WON") return "mega";
+    const modId = m.activeModifier ? m.activeModifier.id : "";
+    if (modId === "freeze") return "freeze";
+    if (modId === "turbo") return "turbo";
+    if (modId === "critical_bomb" || modId === "no_buffer") return "critical";
+    if (modId === "hidden_fuse" || modId === "blackout") return "stealth";
+    if (modId === "double_pts" || modId === "steal_points" || modId === "heal_hunt") return "gold";
+    return "normal";
+  }
+
+  function drawPixelCornerBrackets(ctx, x, y, w, h, len, thick, color) {
+    ctx.fillStyle = color;
+    // Alto-Sx
+    ctx.fillRect(x, y, len, thick);
+    ctx.fillRect(x, y, thick, len);
+    // Alto-Dx
+    ctx.fillRect(x + w - len, y, len, thick);
+    ctx.fillRect(x + w - thick, y, thick, len);
+    // Basso-Sx
+    ctx.fillRect(x, y + h - thick, len, thick);
+    ctx.fillRect(x, y + h - len, thick, len);
+    // Basso-Dx
+    ctx.fillRect(x + w - len, y + h - thick, len, thick);
+    ctx.fillRect(x + w - thick, y + h - len, thick, len);
+  }
+
+  function drawPixelPodBox(ctx, cx, cy, w, h, bgCol, borderCol, topShineCol, cutPx) {
+    const x = Math.round(cx - w / 2);
+    const y = Math.round(cy - h / 2);
+    const c = cutPx || 4;
+
+    // Ombra pixel netta sotto al pod
+    ctx.fillStyle = "rgba(2, 3, 10, 0.85)";
+    ctx.fillRect(x + c, y + 4, w - c * 2, h);
+    ctx.fillRect(x, y + c + 4, w, h - c * 2);
+
+    // Cornice esterna smussata a gradini pixel
+    ctx.fillStyle = borderCol;
+    ctx.fillRect(x + c, y, w - c * 2, h);
+    ctx.fillRect(x, y + c, w, h - c * 2);
+
+    // Interno del pod
+    const t = 3;
+    ctx.fillStyle = bgCol;
+    ctx.fillRect(x + c, y + t, w - c * 2, h - t * 2);
+    ctx.fillRect(x + t, y + c, w - t * 2, h - c * 2);
+
+    // Luce superiore pixelata stile arcade
+    if (topShineCol) {
+      ctx.fillStyle = topShineCol;
+      ctx.fillRect(x + c + 2, y + t, w - (c + 2) * 2, 2);
+    }
+  }
+
   function startArenaRenderLoop() {
     const canvas = $("arena-canvas");
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = false;
+    window.addEventListener("resize", resizeArenaCanvas);
+    resizeArenaCanvas();
 
     function render(now) {
       if (room && room.state === "PLAYING" && room.match) {
+        resizeArenaCanvas();
         const m = room.match;
-        const w = canvas.width;
-        const h = canvas.height;
-        const cx = Math.floor(w / 2);
-        const cy = Math.floor(h / 2) - 2;
-        const rx = Math.min(285, Math.floor(w * 0.37));
-        const ry = Math.min(162, Math.floor(h * 0.34));
+        const geo = getArenaGeometry();
+        const w = geo.w;
+        const h = geo.h;
+        const cx = geo.cx;
+        const cy = geo.cy;
+        const rx = geo.rx;
+        const ry = geo.ry;
 
         ctx.clearRect(0, 0, w, h);
 
@@ -3671,8 +3957,24 @@
         const modId = m.activeModifier ? m.activeModifier.id : "";
         const isHiddenFuse = modId === "hidden_fuse";
         const displayHeat = isHiddenFuse ? 0.22 : m.heat;
-
+        const coreMode = resolveCoreVisualMode(m);
         const effectiveSpd = (m.speedMult || 1.0) * (m.modSpeedMult || 1.0);
+
+        // Sincronizza l'umore dello sfondo stellare con lo stato della battaglia
+        if (window.AstroSprites && window.AstroSprites.setStarfieldMood) {
+          const starMood = coreMode === "mega"
+            ? "mega"
+            : (coreMode === "freeze"
+              ? "freeze"
+              : (coreMode === "turbo"
+                ? "turbo"
+                : (coreMode === "stealth"
+                  ? "stealth"
+                  : ((coreMode === "critical" || displayHeat > 0.72) ? "danger" : "normal"))));
+          window.AstroSprites.setStarfieldMood(starMood);
+        }
+
+        // Tick audio della miccia
         if (m.phase === "TURN" || m.phase === "MEGA_RACE") {
           if (isHiddenFuse) {
             if (now - lastBeepAt >= 760) {
@@ -3689,172 +3991,478 @@
           }
         }
 
-        // Anello orbitale (cambia verso e tinta in base ai modificatori attivi)
-        ctx.fillStyle = (m.phase === "MEGA_RACE" || modId === "mega_question")
-          ? "rgba(255, 228, 94, 0.72)"
+        // ==================== 1. GRIGLIA TATTICA RADAR SPAZIALE PIXEL ====================
+        const radarCol = coreMode === "mega"
+          ? "rgba(255, 228, 94, 0.09)"
+          : (coreMode === "freeze"
+            ? "rgba(103, 232, 249, 0.09)"
+            : (coreMode === "critical" || displayHeat > 0.74
+              ? "rgba(255, 51, 112, 0.10)"
+              : "rgba(91, 122, 255, 0.08)"));
+        ctx.fillStyle = radarCol;
+        for (let gx = 40; gx < w - 30; gx += 16) {
+          ctx.fillRect(gx, cy, 4, 2);
+        }
+        for (let gy = 30; gy < h - 30; gy += 16) {
+          ctx.fillRect(cx, gy, 2, 4);
+        }
+        // Anello radar interno tratteggiato a pixel (aperto nello spazio, nessun riquadro esterno!)
+        for (let rStep = 0; rStep < 36; rStep++) {
+          const ra = (rStep / 36) * Math.PI * 2 - now * 0.00018 * dir;
+          const ix = Math.round((cx + Math.cos(ra) * (rx * 0.52)) / 3) * 3;
+          const iy = Math.round((cy + Math.sin(ra) * (ry * 0.52)) / 3) * 3;
+          ctx.fillRect(ix, iy, 3, 3);
+        }
+
+        // ==================== 2. PARTICELLE ATMOSFERICHE DEI MODIFICATORI ====================
+        if (arenaFx.ambientSparks.length < 22 && Math.random() < 0.38) {
+          if (coreMode === "mega") {
+            arenaFx.ambientSparks.push({
+              x: 40 + Math.random() * (w - 80),
+              y: h - 20,
+              vx: (Math.random() - 0.5) * 0.4,
+              vy: -(0.7 + Math.random() * 1.1),
+              size: Math.random() < 0.5 ? 3 : 4,
+              color: Math.random() < 0.65 ? "#ffe45e" : "#df57f7",
+              life: 70
+            });
+          } else if (coreMode === "freeze") {
+            arenaFx.ambientSparks.push({
+              x: 30 + Math.random() * (w - 60),
+              y: 16,
+              vx: Math.sin(now * 0.002) * 0.4,
+              vy: 0.55 + Math.random() * 0.65,
+              size: 3,
+              color: Math.random() < 0.5 ? "#cffafe" : "#38bdf8",
+              life: 85
+            });
+          } else if (coreMode === "turbo" || coreMode === "critical" || displayHeat > 0.68) {
+            const ang = Math.random() * Math.PI * 2;
+            arenaFx.ambientSparks.push({
+              x: cx + Math.cos(ang) * 26,
+              y: cy + Math.sin(ang) * 26,
+              vx: Math.cos(ang) * (1.2 + Math.random() * 1.6),
+              vy: Math.sin(ang) * (1.0 + Math.random() * 1.4),
+              size: 3,
+              color: coreMode === "turbo" ? "#ff9f1c" : "#ff3370",
+              life: 36
+            });
+          }
+        }
+        for (let ai = arenaFx.ambientSparks.length - 1; ai >= 0; ai--) {
+          const sp = arenaFx.ambientSparks[ai];
+          sp.x += sp.vx;
+          sp.y += sp.vy;
+          sp.life--;
+          ctx.fillStyle = sp.color;
+          ctx.globalAlpha = Math.min(0.85, sp.life / 25);
+          ctx.fillRect(Math.round(sp.x), Math.round(sp.y), sp.size, sp.size);
+          ctx.globalAlpha = 1;
+          if (sp.life <= 0) arenaFx.ambientSparks.splice(ai, 1);
+        }
+
+        // ==================== 3. ANELLO ORBITALE + CHEVRON DI DIREZIONE ====================
+        const orbitColor = (m.phase === "MEGA_RACE" || modId === "mega_question")
+          ? "#ffe45e"
           : (modId === "freeze"
-            ? "rgba(103, 232, 249, 0.55)"
+            ? "#67e8f9"
             : (modId === "turbo"
-              ? "rgba(255, 140, 36, 0.55)"
-              : (modId === "critical_bomb" || modId === "no_buffer"
-                ? "rgba(255, 51, 112, 0.52)"
+              ? "#ff8c24"
+              : (modId === "critical_bomb" || modId === "no_buffer" || modId === "forbid_letter" || modId === "no_common"
+                ? "#ff3370"
                 : (modId === "double_pts" || modId === "steal_points" || modId === "hunt_leader"
-                  ? "rgba(255, 228, 94, 0.48)"
-                  : (isHiddenFuse
-                    ? "rgba(148, 163, 184, 0.45)"
-                    : (dir === -1 ? "rgba(223, 87, 247, 0.52)" : "rgba(82, 113, 255, 0.28)"))))));
-        for (let d = 0; d < 56; d++) {
-          const a = (d / 56) * Math.PI * 2 + now * 0.00025 * dir;
+                  ? "#ffe45e"
+                  : (modId === "heal_hunt" || modId === "rare_shield"
+                    ? "#12f29d"
+                    : (isHiddenFuse || modId === "blackout"
+                      ? "#94a3b8"
+                      : (dir === -1 || modId === "must_contain_char" || modId === "password_input"
+                        ? "#df57f7"
+                        : "#5271ff")))))));
+
+        const orbitSpin = now * 0.00028 * dir * Math.min(2.4, Math.max(0.45, effectiveSpd));
+        for (let d = 0; d < 64; d++) {
+          const a = (d / 64) * Math.PI * 2 + orbitSpin;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
           const oy = Math.round((cy + Math.sin(a) * ry) / 3) * 3;
-          ctx.fillRect(ox, oy, 3, 3);
+          ctx.fillStyle = orbitColor;
+          ctx.globalAlpha = (d % 4 === 0) ? 0.82 : 0.34;
+          ctx.fillRect(ox, oy, d % 4 === 0 ? 4 : 3, d % 4 === 0 ? 4 : 3);
+        }
+        ctx.globalAlpha = 1;
+
+        // Frecce pixelate lungo l'orbita che mostrano chiaramente il senso di rotazione e la velocità
+        if (m.phase === "TURN" || m.phase === "MOD_INTRO") {
+          ctx.fillStyle = orbitColor;
+          for (let cIdx = 0; cIdx < 4; cIdx++) {
+            const ca = (cIdx / 4) * Math.PI * 2 + orbitSpin * 2.4;
+            const px0 = cx + Math.cos(ca) * rx;
+            const py0 = cy + Math.sin(ca) * ry;
+            const tx = -Math.sin(ca) * dir;
+            const ty = Math.cos(ca) * dir * (ry / rx);
+            const tLen = Math.max(0.01, Math.hypot(tx, ty));
+            const ux = tx / tLen;
+            const uy = ty / tLen;
+            const nx = -uy;
+            const ny = ux;
+            ctx.fillRect(Math.round(px0), Math.round(py0), 4, 4);
+            ctx.fillRect(Math.round(px0 - ux * 5 + nx * 4), Math.round(py0 - uy * 5 + ny * 4), 3, 3);
+            ctx.fillRect(Math.round(px0 - ux * 5 - nx * 4), Math.round(py0 - uy * 5 - ny * 4), 3, 3);
+          }
         }
 
         const total = m.players.length;
         const holderSeat = getSeatCoords(m.holderIndex, total, cx, cy, rx, ry);
 
-        if (m.phase === "TURN") {
-          const beamSteps = 18;
-          ctx.fillStyle = isHiddenFuse
-            ? "#94a3b8"
-            : (m.heat > 0.7 ? "#ff3370" : (m.heat > 0.38 ? "#ffc425" : "#22e6ff"));
-          for (let s = 2; s < beamSteps - 1; s++) {
-            const t = s / beamSteps;
-            const bx = Math.round((cx + (holderSeat.x - cx) * t) / 4) * 4;
-            const by = Math.round((cy + (holderSeat.y - cy) * t) / 4) * 4;
-            if ((s + Math.floor(now / 70)) % 2 === 0) {
+        // ==================== 4. RAGGI D'ENERGIA PLASMA / MEGA DOMANDA ====================
+        if (m.phase === "MEGA_RACE") {
+          // Raggi dorati simultanei dal Nucleo Quasar a TUTTI i piloti vivi!
+          for (let pi = 0; pi < total; pi++) {
+            if (!m.players[pi].alive) continue;
+            const pSeat = getSeatCoords(pi, total, cx, cy, rx, ry);
+            const steps = 16;
+            for (let s = 3; s < steps - 2; s++) {
+              if ((s + Math.floor(now / 55) + pi) % 2 !== 0) continue;
+              const t = s / steps;
+              const bx = Math.round((cx + (pSeat.x - cx) * t) / 4) * 4;
+              const by = Math.round((cy + (pSeat.y - cy) * t) / 4) * 4;
+              ctx.fillStyle = s % 4 === 0 ? "#ffffff" : "#ffe45e";
               ctx.fillRect(bx - 2, by - 2, 4, 4);
+            }
+          }
+          // Arco pixelato del conto alla rovescia attorno al Nucleo Mega
+          const secRatio = Math.max(0, Math.min(1, (m._fuseRemainingMs || (m.megaRemainingSec * 1000) || 0) / MEGA_DURATION_MS));
+          const gaugeDots = 28;
+          const litDots = Math.ceil(secRatio * gaugeDots);
+          for (let gd = 0; gd < gaugeDots; gd++) {
+            const ga = -Math.PI / 2 + (gd / gaugeDots) * Math.PI * 2;
+            const gx = Math.round((cx + Math.cos(ga) * 64) / 3) * 3;
+            const gy = Math.round((cy + Math.sin(ga) * 56) / 3) * 3;
+            if (gd < litDots) {
+              ctx.fillStyle = (m.megaRemainingSec <= 5) ? "#ff3370" : "#ffe45e";
+              ctx.fillRect(gx - 2, gy - 2, 4, 4);
+            } else {
+              ctx.fillStyle = "rgba(255, 228, 94, 0.16)";
+              ctx.fillRect(gx - 1, gy - 1, 2, 2);
+            }
+          }
+        } else if (m.phase === "TURN") {
+          // Raggio plasma crepitante a doppio filamento verso chi ha la bomba
+          const beamSteps = 22;
+          const beamPrimary = isHiddenFuse
+            ? "#94a3b8"
+            : (m.heat > 0.72 ? "#ff3370" : (m.heat > 0.38 ? "#ffc425" : "#22e6ff"));
+          const beamCore = isHiddenFuse ? "#e2e8f0" : "#ffffff";
+          const dx = holderSeat.x - cx;
+          const dy = holderSeat.y - cy;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const perpX = -dy / len;
+          const perpY = dx / len;
+          const crackleAmp = isHiddenFuse ? 2 : (2 + displayHeat * 8);
+
+          for (let s = 3; s < beamSteps - 2; s++) {
+            const t = s / beamSteps;
+            const wave = Math.sin(now * (0.016 + displayHeat * 0.025) + s * 1.35) * crackleAmp * Math.sin(t * Math.PI);
+            const bx = Math.round((cx + dx * t + perpX * wave) / 3) * 3;
+            const by = Math.round((cy + dy * t + perpY * wave) / 3) * 3;
+            ctx.fillStyle = beamPrimary;
+            ctx.fillRect(bx - 3, by - 3, 6, 6);
+            if ((s + Math.floor(now / 50)) % 2 === 0) {
+              ctx.fillStyle = beamCore;
+              ctx.fillRect(bx - 1, by - 1, 3, 3);
             }
           }
         }
 
+        // ==================== 5. COMETA DI PASSAGGIO CURVA + SCIA PIXEL ====================
         if (arenaFx.passBolt) {
           const pb = arenaFx.passBolt;
-          pb.progress += 0.12;
+          pb.progress += 0.11;
           const pFrom = getSeatCoords(pb.fromIdx, total, cx, cy, rx, ry);
           const pTo = getSeatCoords(pb.toIdx, total, cx, cy, rx, ry);
-          const px = pFrom.x + (pTo.x - pFrom.x) * pb.progress;
-          const py = pFrom.y + (pTo.y - pFrom.y) * pb.progress;
-          ctx.fillStyle = "#12f29d";
-          ctx.fillRect(Math.round(px) - 5, Math.round(py) - 5, 10, 10);
+          const t = Math.min(1, pb.progress);
+          // Leggera curvatura verso il centro/esterno per dare dinamismo arcade
+          const midX = (pFrom.x + pTo.x) * 0.5 + (pFrom.y - pTo.y) * 0.16;
+          const midY = (pFrom.y + pTo.y) * 0.5 + (pTo.x - pFrom.x) * 0.16;
+          const omt = 1 - t;
+          const px = omt * omt * pFrom.x + 2 * omt * t * midX + t * t * pTo.x;
+          const py = omt * omt * pFrom.y + 2 * omt * t * midY + t * t * pTo.y;
+
+          arenaFx.boltTrail.push({
+            x: Math.round(px),
+            y: Math.round(py),
+            color: pb.color || "#12f29d",
+            life: 14
+          });
+
+          ctx.fillStyle = pb.color || "#12f29d";
+          ctx.fillRect(Math.round(px) - 7, Math.round(py) - 7, 14, 14);
           ctx.fillStyle = "#ffffff";
-          ctx.fillRect(Math.round(px) - 2, Math.round(py) - 2, 4, 4);
-          if (pb.progress >= 1) arenaFx.passBolt = null;
+          ctx.fillRect(Math.round(px) - 3, Math.round(py) - 3, 6, 6);
+          if (pb.progress >= 1) {
+            spawnSeatBurst(pb.toIdx, pb.color || "#12f29d", 12);
+            arenaFx.passBolt = null;
+          }
         }
 
-        const isExploding = Date.now() < arenaFx.explodingUntil;
-        window.AstroSprites.drawSupernovaCore(ctx, cx, cy, displayHeat, now, isExploding);
+        for (let bi = arenaFx.boltTrail.length - 1; bi >= 0; bi--) {
+          const bt = arenaFx.boltTrail[bi];
+          bt.life--;
+          const bSize = bt.life > 8 ? 6 : 4;
+          ctx.fillStyle = bt.color;
+          ctx.globalAlpha = Math.max(0.15, bt.life / 14);
+          ctx.fillRect(bt.x - Math.floor(bSize / 2), bt.y - Math.floor(bSize / 2), bSize, bSize);
+          ctx.globalAlpha = 1;
+          if (bt.life <= 0) arenaFx.boltTrail.splice(bi, 1);
+        }
 
-        // Indicatore pixel countdown durante MEGA_RACE oppure velocità in Accelerazione / Turbo / Zero Assoluto
+        // ==================== 6. ONDE D'URTO PIXELATE ====================
+        for (let si = arenaFx.shockwaves.length - 1; si >= 0; si--) {
+          const sw = arenaFx.shockwaves[si];
+          sw.r += sw.speed;
+          const alpha = Math.max(0, 1 - sw.r / sw.maxR);
+          const dots = 28;
+          const bpx = sw.px || 4;
+          ctx.fillStyle = sw.color;
+          ctx.globalAlpha = alpha * 0.85;
+          for (let d = 0; d < dots; d++) {
+            const a = (d / dots) * Math.PI * 2;
+            const sx = Math.round((sw.x + Math.cos(a) * sw.r) / bpx) * bpx;
+            const sy = Math.round((sw.y + Math.sin(a) * sw.r * 0.78) / bpx) * bpx;
+            ctx.fillRect(sx - Math.floor(bpx / 2), sy - Math.floor(bpx / 2), bpx, bpx);
+          }
+          ctx.globalAlpha = 1;
+          if (sw.r >= sw.maxR) arenaFx.shockwaves.splice(si, 1);
+        }
+
+        // ==================== 7. NUCLEO SUPERNOVA CENTRALE REATTIVO ====================
+        const isExploding = Date.now() < arenaFx.explodingUntil;
+        window.AstroSprites.drawSupernovaCore(ctx, cx, cy, displayHeat, now, isExploding, {
+          mode: coreMode,
+          direction: dir,
+          speedMult: effectiveSpd
+        });
+
+        // Badge minimali sotto/sopra il Nucleo (Countdown Mega Domanda / Velocità / Senso Antiorario)
         if (m.phase === "MEGA_RACE") {
           const secLeft = typeof m.megaRemainingSec === "number" ? m.megaRemainingSec : 22;
-          const megaText = "🌟 " + secLeft + "s · TUTTI INSIEME!";
+          const megaText = "🌟 " + secLeft + "s";
           ctx.font = "bold 13px Silkscreen, monospace";
           ctx.textAlign = "center";
-          const mw = Math.ceil(ctx.measureText(megaText).width) + 18;
-          ctx.fillStyle = "rgba(4, 6, 16, 0.94)";
-          ctx.fillRect(Math.round(cx - mw / 2), cy + 52, mw, 22);
-          ctx.strokeStyle = secLeft <= 5 ? "#ff3370" : "#ffe45e";
-          ctx.lineWidth = 2;
-          ctx.strokeRect(Math.round(cx - mw / 2), cy + 52, mw, 22);
-          ctx.fillStyle = ctx.strokeStyle;
-          ctx.fillText(megaText, cx, cy + 68);
+          const mw = Math.ceil(ctx.measureText(megaText).width) + 20;
+          drawPixelPodBox(ctx, cx, cy + 66, mw, 24, "rgba(18, 10, 36, 0.96)", secLeft <= 5 ? "#ff3370" : "#ffe45e", "#ffffff", 3);
+          ctx.fillStyle = secLeft <= 5 ? "#ff7aa3" : "#ffe45e";
+          ctx.fillText(megaText, cx, cy + 71);
         } else if (m.isEscalating || (m.modSpeedMult && m.modSpeedMult !== 1.0)) {
           const spdVal = effectiveSpd.toFixed(1) + "x";
           const spdIcon = effectiveSpd < 0.95 ? "🧊 " : "⚡ ";
           const spdText = spdIcon + spdVal;
           ctx.font = "bold 13px Silkscreen, monospace";
           ctx.textAlign = "center";
-          const bw = Math.ceil(ctx.measureText(spdText).width) + 14;
-          ctx.fillStyle = "rgba(4, 6, 16, 0.92)";
-          ctx.fillRect(Math.round(cx - bw / 2), cy + 52, bw, 20);
-          ctx.strokeStyle = effectiveSpd < 0.95
+          const bw = Math.ceil(ctx.measureText(spdText).width) + 16;
+          const spdCol = effectiveSpd < 0.95
             ? "#67e8f9"
             : (effectiveSpd >= 2.0 ? "#ff3370" : (effectiveSpd >= 1.4 ? "#ffc425" : "#df57f7"));
-          ctx.lineWidth = 2;
-          ctx.strokeRect(Math.round(cx - bw / 2), cy + 52, bw, 20);
-          ctx.fillStyle = ctx.strokeStyle;
-          ctx.fillText(spdText, cx, cy + 67);
+          drawPixelPodBox(ctx, cx, cy + 63, bw, 22, "rgba(6, 9, 24, 0.95)", spdCol, null, 3);
+          ctx.fillStyle = spdCol;
+          ctx.fillText(spdText, cx, cy + 68);
         }
 
         if (dir === -1) {
-          const revText = "↺ AL CONTRARIO";
+          const revText = "↺ INVERSO";
           ctx.font = "bold 11px Silkscreen, monospace";
           ctx.textAlign = "center";
-          const rw = Math.ceil(ctx.measureText(revText).width) + 12;
-          ctx.fillStyle = "rgba(4, 6, 16, 0.92)";
-          ctx.fillRect(Math.round(cx - rw / 2), cy - 72, rw, 18);
-          ctx.strokeStyle = "#df57f7";
-          ctx.lineWidth = 2;
-          ctx.strokeRect(Math.round(cx - rw / 2), cy - 72, rw, 18);
-          ctx.fillStyle = "#df57f7";
-          ctx.fillText(revText, cx, cy - 59);
+          const rw = Math.ceil(ctx.measureText(revText).width) + 16;
+          drawPixelPodBox(ctx, cx, cy - 64, rw, 20, "rgba(18, 8, 34, 0.95)", "#df57f7", null, 3);
+          ctx.fillStyle = "#f5d0fe";
+          ctx.fillText(revText, cx, cy - 60);
         }
 
+        // ==================== 8. POD DA BATTAGLIA DEI PILOTI ====================
         const avatarSize = total > 10 ? 34 : 42;
         const leaderIdx = modId === "hunt_leader" ? findLeaderAliveIndex(m.players) : -1;
+
         for (let i = 0; i < total; i++) {
           const p = m.players[i];
           const seat = getSeatCoords(i, total, cx, cy, rx, ry);
           const isMegaActive = m.phase === "MEGA_RACE" && p.alive;
           const isHolder = i === m.holderIndex && m.phase === "TURN";
           const isMe = p.id === window.AstroNet.peerId;
+          const isHuntedLeader = i === leaderIdx && p.alive;
 
-          ctx.fillStyle = isMegaActive
-            ? "rgba(255, 228, 94, 0.24)"
-            : (isHolder
-              ? "rgba(255, 51, 112, 0.36)"
-              : (isMe ? "rgba(34, 230, 255, 0.22)" : "rgba(18, 26, 62, 0.85)"));
-          ctx.fillRect(seat.x - 34, seat.y - 26, 68, 52);
+          const podW = 74;
+          const podH = 56;
+          const podBg = !p.alive
+            ? "rgba(10, 14, 30, 0.78)"
+            : (isMegaActive
+              ? "rgba(58, 36, 10, 0.92)"
+              : (isHolder
+                ? (displayHeat > 0.7 ? "rgba(88, 12, 38, 0.94)" : "rgba(62, 16, 46, 0.92)")
+                : (isMe ? "rgba(12, 38, 68, 0.92)" : "rgba(16, 23, 56, 0.90)")));
 
-          ctx.strokeStyle = isMegaActive
-            ? "#ffe45e"
-            : (isHolder ? "#ff3370" : (p.shield && p.alive ? "#12f29d" : (isMe ? "#22e6ff" : "#324696")));
-          ctx.lineWidth = isMegaActive || isHolder || (p.shield && p.alive) ? 3 : 2;
-          ctx.strokeRect(seat.x - 34, seat.y - 26, 68, 52);
+          const podBorder = !p.alive
+            ? "#243056"
+            : (isMegaActive
+              ? "#ffe45e"
+              : (isHolder
+                ? (displayHeat > 0.7 && Math.floor(now / 120) % 2 === 0 ? "#ffe45e" : "#ff3370")
+                : (p.shield
+                  ? "#12f29d"
+                  : (isHuntedLeader ? "#ffc425" : (isMe ? "#22e6ff" : "#384ea8")))));
 
-          window.AstroSprites.drawAvatar(ctx, p.avatar, seat.x, seat.y - 4, avatarSize, {
+          const podShine = !p.alive
+            ? null
+            : (isMegaActive ? "rgba(255, 228, 94, 0.55)" : (isHolder ? "rgba(255, 122, 163, 0.55)" : "rgba(140, 185, 255, 0.25)"));
+
+          // Fiamma propulsore pixel sotto ai pod dei piloti in vita
+          if (p.alive) {
+            const thrustFlicker = Math.floor(now / 90 + i) % 2;
+            ctx.fillStyle = isMegaActive ? "#ffe45e" : (isHolder ? "#ff3370" : "#22e6ff");
+            ctx.fillRect(seat.x - 8, seat.y + 28, 4, 3 + thrustFlicker * 2);
+            ctx.fillRect(seat.x + 4, seat.y + 28, 4, 3 + (1 - thrustFlicker) * 2);
+          }
+
+          drawPixelPodBox(ctx, seat.x, seat.y, podW, podH, podBg, podBorder, podShine, 4);
+
+          // Mirino TARGET LOCK pulsante sul giocatore che ha la bomba (o su tutti in Mega Domanda!)
+          if (isHolder || isMegaActive) {
+            const expand = Math.floor(Math.sin(now * 0.014) * 3) + 5;
+            const lockCol = isMegaActive ? "#ffe45e" : (displayHeat > 0.7 ? "#ffe45e" : "#ff3370");
+            drawPixelCornerBrackets(
+              ctx,
+              seat.x - Math.floor(podW / 2) - expand,
+              seat.y - Math.floor(podH / 2) - expand,
+              podW + expand * 2,
+              podH + expand * 2,
+              9,
+              3,
+              lockCol
+            );
+          }
+
+          // Cupola energetica pixelata rotante attorno ai piloti con SCUDO attivo
+          if (p.shield && p.alive) {
+            for (let sd = 0; sd < 14; sd++) {
+              const sa = (sd / 14) * Math.PI * 2 + now * 0.003;
+              const sx = Math.round((seat.x + Math.cos(sa) * 44) / 2) * 2;
+              const sy = Math.round((seat.y + Math.sin(sa) * 35) / 2) * 2;
+              ctx.fillStyle = sd % 2 === 0 ? "#12f29d" : "#22e6ff";
+              ctx.fillRect(sx - 2, sy - 2, 3, 3);
+            }
+          }
+
+          // Animazione idle bobbing a step pixel per dare vita agli avatar
+          const bobY = !p.alive
+            ? 0
+            : (isHolder && displayHeat > 0.65
+              ? Math.round((Math.random() - 0.5) * 3)
+              : (Math.floor(Math.sin(now * 0.005 + i * 1.1) * 1.6)));
+
+          window.AstroSprites.drawAvatar(ctx, p.avatar, seat.x, seat.y - 5 + bobY, avatarSize, {
             grayscale: !p.alive,
-            highlightColor: isHolder ? "#ff3370" : null
+            highlightColor: isMegaActive ? "#ffe45e" : (isHolder ? "#ff3370" : null),
+            auraAlpha: isMegaActive ? 0.28 : 0.24,
+            crown: isHuntedLeader
           });
 
+          // Badge teschio pixel se eliminato, oppure scudo pixel / pericolo "!" se vivo
+          if (!p.alive) {
+            window.AstroSprites.drawPixelSkull(ctx, seat.x + 25, seat.y - 16, 2);
+          } else {
+            if (p.shield) {
+              window.AstroSprites.drawPixelShieldBadge(ctx, seat.x + 29, seat.y - 18, 2);
+            }
+            if (isHolder && displayHeat > 0.65 && Math.floor(now / 140) % 2 === 0) {
+              // Punto esclamativo pixel di pericolo imminente!
+              ctx.fillStyle = "#04050e";
+              ctx.fillRect(seat.x - 33, seat.y - 24, 8, 16);
+              ctx.fillStyle = "#ffe45e";
+              ctx.fillRect(seat.x - 31, seat.y - 22, 4, 8);
+              ctx.fillRect(seat.x - 31, seat.y - 12, 4, 3);
+            }
+            // Fumetto pixel "..." quando il giocatore di turno sta digitando
+            if (isHolder && m.liveTypingText && m.liveTypingText.length > 0) {
+              const dotsAnim = (Math.floor(now / 180) % 3) + 1;
+              ctx.fillStyle = "#040612";
+              ctx.fillRect(seat.x + 20, seat.y + 1, 20, 11);
+              ctx.fillStyle = "#22e6ff";
+              ctx.fillRect(seat.x + 19, seat.y, 20, 11);
+              ctx.fillStyle = "#040612";
+              ctx.fillRect(seat.x + 21, seat.y + 2, 16, 7);
+              ctx.fillStyle = "#ffffff";
+              for (let dt = 0; dt < dotsAnim; dt++) {
+                ctx.fillRect(seat.x + 23 + dt * 5, seat.y + 4, 3, 3);
+              }
+            }
+          }
+
+          // Cuori pixel con contorno nitido (tinta arancio-oro se Bomba -2 Vite attiva!)
           const heartScale = 2;
           const totalW = p.maxHearts * 16 - 2;
           let hx = seat.x - Math.floor(totalW / 2);
+          const critHearts = modId === "critical_bomb" && isHolder;
           for (let hIdx = 0; hIdx < p.maxHearts; hIdx++) {
-            window.AstroSprites.drawPixelHeart(ctx, hx, seat.y + 16, heartScale, hIdx < p.hearts);
+            window.AstroSprites.drawPixelHeart(ctx, hx, seat.y + 15, heartScale, hIdx < p.hearts, critHearts);
             hx += 16;
           }
 
-          if (p.shield && p.alive) {
-            ctx.font = "15px sans-serif";
-            ctx.textAlign = "center";
-            ctx.fillText("🛡️", seat.x + 28, seat.y - 16);
-          }
-
-          // Targhetta Nome Pilota in font pixel nitido con fondino scuro
-          const displayName = (i === leaderIdx && p.alive) ? ("👑 " + p.name) : p.name;
+          // Targhetta Nome Pilota in font pixel nitido con bordo dedicato
+          const tagPrefix = isMe ? "★ " : "";
+          const displayName = tagPrefix + p.name;
           ctx.font = "bold 12px Silkscreen, monospace";
           ctx.textAlign = "center";
-          const textW = Math.ceil(ctx.measureText(displayName).width) + 12;
-          ctx.fillStyle = "rgba(4, 6, 16, 0.9)";
-          ctx.fillRect(Math.round(seat.x - textW / 2), seat.y - 45, textW, 17);
-          ctx.fillStyle = !p.alive ? "#7583a8" : (isHolder ? "#ffc425" : (isMe ? "#22e6ff" : "#ffffff"));
-          ctx.fillText(displayName, seat.x, seat.y - 32);
+          const textW = Math.ceil(ctx.measureText(displayName).width) + 14;
+          const tagX = Math.round(seat.x - textW / 2);
+          const tagY = seat.y - 48;
+          ctx.fillStyle = "rgba(4, 6, 16, 0.94)";
+          ctx.fillRect(tagX, tagY, textW, 18);
+          ctx.fillStyle = !p.alive
+            ? "#243056"
+            : (isMegaActive ? "#ffe45e" : (isHolder ? "#ff3370" : (isMe ? "#22e6ff" : "#324696")));
+          ctx.fillRect(tagX, tagY, textW, 2);
+          ctx.fillStyle = !p.alive
+            ? "#7583a8"
+            : (isMegaActive ? "#ffe45e" : (isHolder ? "#ffc425" : (isMe ? "#22e6ff" : "#ffffff")));
+          ctx.fillText(displayName, seat.x, tagY + 14);
         }
 
+        // ==================== 9. PARTICELLE ESPLOSIONI / SCINTILLE ====================
         for (let i = arenaFx.particles.length - 1; i >= 0; i--) {
           const pt = arenaFx.particles[i];
           pt.x += pt.vx;
           pt.y += pt.vy;
-          pt.vx *= 0.96;
-          pt.vy *= 0.96;
+          pt.vx *= 0.95;
+          pt.vy *= 0.95;
           pt.life--;
+          ctx.fillStyle = "#04050e";
+          ctx.fillRect(Math.round(pt.x) + 1, Math.round(pt.y) + 1, pt.size, pt.size);
           ctx.fillStyle = pt.color;
           ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
           if (pt.life <= 0) arenaFx.particles.splice(i, 1);
         }
 
+        // ==================== 10. POPUP ARCADE PUNTEGGI & COMBATTIMENTO ====================
+        for (let fi = arenaFx.floatingTexts.length - 1; fi >= 0; fi--) {
+          const ft = arenaFx.floatingTexts[fi];
+          ft.dy += 0.62;
+          ft.life--;
+          const alpha = ft.life < 16 ? (ft.life / 16) : 1;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = ft.big ? "bold 14px Silkscreen, monospace" : "bold 12px Silkscreen, monospace";
+          ctx.textAlign = "center";
+          const drawX = Math.round(ft.x);
+          const drawY = Math.round(ft.y - ft.dy);
+          ctx.fillStyle = "#020308";
+          ctx.fillText(ft.text, drawX + 2, drawY + 2);
+          ctx.fillText(ft.text, drawX - 1, drawY + 1);
+          ctx.fillStyle = ft.color;
+          ctx.fillText(ft.text, drawX, drawY);
+          ctx.restore();
+          if (ft.life <= 0) arenaFx.floatingTexts.splice(fi, 1);
+        }
+
+        // ==================== 11. EMOTE FLUTTUANTI ====================
         for (let i = arenaFx.floatingEmotes.length - 1; i >= 0; i--) {
           const fe = arenaFx.floatingEmotes[i];
           const pIdx = m.players.findIndex(function (pl) { return pl.id === fe.playerId; });
@@ -3862,11 +4470,21 @@
             const seat = getSeatCoords(pIdx, total, cx, cy, rx, ry);
             ctx.font = "22px sans-serif";
             ctx.textAlign = "center";
-            ctx.fillText(fe.emote, seat.x, seat.y - 50 - fe.dy);
+            ctx.fillText(fe.emote, seat.x, seat.y - 54 - fe.dy);
           }
           fe.dy += 0.55;
           fe.life--;
           if (fe.life <= 0) arenaFx.floatingEmotes.splice(i, 1);
+        }
+
+        // ==================== 12. FLASH D'IMPATTO PIXEL ====================
+        if (arenaFx.flashAlpha > 0.01) {
+          ctx.fillStyle = arenaFx.flashColor || "#ffffff";
+          ctx.globalAlpha = arenaFx.flashAlpha;
+          ctx.fillRect(0, 0, w, h);
+          ctx.globalAlpha = 1;
+          arenaFx.flashAlpha *= 0.86;
+          if (arenaFx.flashAlpha < 0.015) arenaFx.flashAlpha = 0;
         }
       }
 
@@ -4242,6 +4860,12 @@
       teardownCurrentRoom();
       switchScreen("screen-home");
     });
+    if ($("btn-arena-options")) {
+      $("btn-arena-options").addEventListener("click", function () {
+        window.AstroAudio.playClick();
+        $("modal-settings").classList.remove("hidden");
+      });
+    }
 
     $("btn-share-scorecard").addEventListener("click", function () {
       if (!arenaFx.lastResultSummary) return;
