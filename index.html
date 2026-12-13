@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&family=VT323&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=30" />
+  <link rel="stylesheet" href="css/style.css?v=31" />
 </head>
 <body>
   <!-- Sfondo Spazio Pixel Animato -->
@@ -31,7 +31,7 @@
         <span id="net-status-text">Connessione...</span>
       </div>
       <div class="currency-pill" title="Frammenti Stellari">
-        <span>✦</span>
+        <img class="px-icon px-icon-sm" src="assets/icons/shard.png?v=31" alt="Frammenti" draggable="false" />
         <strong id="top-shards">0</strong>
       </div>
       <div class="elo-pill" title="Punteggio Elo">
@@ -41,7 +41,7 @@
       <button class="pixel-btn icon-btn" id="btn-open-hangar">Avatar</button>
       <button class="pixel-btn icon-btn" id="btn-open-rules">Regole</button>
       <button class="pixel-btn icon-btn" id="btn-toggle-audio" title="Opzioni">
-        <span id="audio-btn-label">🔊</span>
+        <span id="audio-btn-label"><img class="px-icon px-icon-md" src="assets/icons/sound_on.png?v=31" alt="Audio" draggable="false" /></span>
       </button>
     </div>
   </header>
@@ -65,7 +65,7 @@
             <input type="text" id="input-nickname" class="pixel-input pilot-name-input" maxlength="14" placeholder="Nome pilota..." autocomplete="off" />
             <div class="pilot-rank-line">
               <span id="home-rank-badge" class="rank-chip">Cadetto</span>
-              <span id="home-stats-mini" class="stats-mini">🏆 0</span>
+              <span id="home-stats-mini" class="stats-mini"><img class="px-icon px-icon-sm" src="assets/icons/trophy.png?v=31" alt="Vittorie" draggable="false" /> 0</span>
             </div>
           </div>
           <div class="home-diff-inline">
@@ -82,7 +82,7 @@
         <!-- 3 Card Modalità Arcade con Mirino Target-Lock -->
         <div class="mode-cards-row">
           <button class="mode-card mode-quick" id="btn-mode-quick">
-            <div class="mode-icon">🚀</div>
+            <div class="mode-icon"><img class="px-icon px-icon-mode" src="assets/icons/rocket.png?v=31" alt="Partita Rapida" draggable="false" /></div>
             <div class="mode-info">
               <strong>Partita Rapida</strong>
               <span class="mode-tag tag-cyan">PUBBLICA</span>
@@ -90,7 +90,7 @@
           </button>
 
           <button class="mode-card mode-ranked" id="btn-mode-ranked">
-            <div class="mode-icon">⚔️</div>
+            <div class="mode-icon"><img class="px-icon px-icon-mode" src="assets/icons/swords.png?v=31" alt="Classificata 1v1" draggable="false" /></div>
             <div class="mode-info">
               <strong>Classificata 1v1</strong>
               <span class="mode-tag tag-amber">SFIDA ELO</span>
@@ -98,7 +98,7 @@
           </button>
 
           <button class="mode-card mode-host" id="btn-mode-host">
-            <div class="mode-icon">🛰️</div>
+            <div class="mode-icon"><img class="px-icon px-icon-mode" src="assets/icons/satellite.png?v=31" alt="Crea Stanza" draggable="false" /></div>
             <div class="mode-info">
               <strong>Crea Stanza</strong>
               <span class="mode-tag tag-crimson">CON AMICI</span>
@@ -176,12 +176,12 @@
 
           <div class="lobby-comms-bar">
             <div class="emote-strip" id="lobby-emote-strip">
-              <button class="emote-btn" data-emote="🚀">🚀</button>
-              <button class="emote-btn" data-emote="🔥">🔥</button>
-              <button class="emote-btn" data-emote="👾">👾</button>
-              <button class="emote-btn" data-emote="⚡">⚡</button>
-              <button class="emote-btn" data-emote="😱">😱</button>
-              <button class="emote-btn" data-emote="👑">👑</button>
+              <button class="emote-btn" data-emote="🚀" title="Razzo"><img class="px-icon px-icon-emote" src="assets/icons/rocket.png?v=31" alt="Razzo" draggable="false" /></button>
+              <button class="emote-btn" data-emote="🔥" title="Fuoco"><img class="px-icon px-icon-emote" src="assets/icons/fire.png?v=31" alt="Fuoco" draggable="false" /></button>
+              <button class="emote-btn" data-emote="👾" title="Alieno"><img class="px-icon px-icon-emote" src="assets/icons/alien.png?v=31" alt="Alieno" draggable="false" /></button>
+              <button class="emote-btn" data-emote="⚡" title="Fulmine"><img class="px-icon px-icon-emote" src="assets/icons/bolt.png?v=31" alt="Fulmine" draggable="false" /></button>
+              <button class="emote-btn" data-emote="😱" title="Panico"><img class="px-icon px-icon-emote" src="assets/icons/scream.png?v=31" alt="Panico" draggable="false" /></button>
+              <button class="emote-btn" data-emote="👑" title="Corona"><img class="px-icon px-icon-emote" src="assets/icons/crown.png?v=31" alt="Corona" draggable="false" /></button>
             </div>
             <div class="chat-inline">
               <input type="text" id="input-lobby-chat" class="pixel-input" maxlength="90" placeholder="Chat..." autocomplete="off" />
@@ -217,10 +217,10 @@
           <div class="setting-group">
             <label>Vite</label>
             <div class="segmented-row" id="set-lives">
-              <button class="seg-btn" data-val="1">1 ♥</button>
-              <button class="seg-btn active" data-val="2">2 ♥</button>
-              <button class="seg-btn" data-val="3">3 ♥</button>
-              <button class="seg-btn" data-val="4">4 ♥</button>
+              <button class="seg-btn" data-val="1">1 <img class="px-icon px-icon-xs" src="assets/icons/heart.png?v=31" alt="vita" draggable="false" /></button>
+              <button class="seg-btn active" data-val="2">2 <img class="px-icon px-icon-xs" src="assets/icons/heart.png?v=31" alt="vite" draggable="false" /></button>
+              <button class="seg-btn" data-val="3">3 <img class="px-icon px-icon-xs" src="assets/icons/heart.png?v=31" alt="vite" draggable="false" /></button>
+              <button class="seg-btn" data-val="4">4 <img class="px-icon px-icon-xs" src="assets/icons/heart.png?v=31" alt="vite" draggable="false" /></button>
             </div>
           </div>
 
@@ -230,7 +230,7 @@
               <button class="seg-btn" data-val="fast">Rapida</button>
               <button class="seg-btn active" data-val="classic">Normale</button>
               <button class="seg-btn" data-val="long">Lenta</button>
-              <button class="seg-btn" data-val="escalating">⚡ Accel.</button>
+              <button class="seg-btn" data-val="escalating"><img class="px-icon px-icon-xs" src="assets/icons/bolt.png?v=31" alt="Accel." draggable="false" /> Accel.</button>
             </div>
           </div>
 
@@ -297,12 +297,12 @@
         <!-- HUD Angoli Superiori (Vite a sinistra, Opzioni/Esci a destra) -->
         <div class="arena-hud-top">
           <div class="arena-stat-chip" title="Giocatori in vita">
-            <span class="chip-heart">♥</span>
+            <span class="chip-heart"><img class="px-icon px-icon-sm" src="assets/icons/heart.png?v=31" alt="Vite" draggable="false" /></span>
             <strong id="arena-alive-counter">0/0</strong>
           </div>
 
           <div class="arena-right-controls">
-            <button class="pixel-btn btn-ghost btn-arena-top" id="btn-arena-options" title="Opzioni">⚙</button>
+            <button class="pixel-btn btn-ghost btn-arena-top" id="btn-arena-options" title="Opzioni"><img class="px-icon px-icon-sm" src="assets/icons/gear.png?v=31" alt="Opzioni" draggable="false" /></button>
             <button class="pixel-btn btn-ghost btn-arena-top" id="btn-quit-match">Esci</button>
           </div>
         </div>
@@ -314,7 +314,7 @@
           </div>
 
           <div class="arena-modifier-bar hidden" id="arena-modifier-bar">
-            <span class="mod-icon" id="arena-modifier-icon">⚡</span>
+            <span class="mod-icon" id="arena-modifier-icon"><img class="px-icon px-icon-mod" src="assets/icons/bolt.png?v=31" alt="Modificatore" draggable="false" /></span>
             <strong class="mod-title" id="arena-modifier-title">MODIFICATORE</strong>
             <span class="mod-desc hidden" id="arena-modifier-desc"></span>
             <span class="mod-turns hidden" id="arena-modifier-turns"></span>
@@ -337,7 +337,7 @@
         <div class="mod-intro-overlay hidden" id="arena-mod-intro">
           <div class="mod-intro-card" id="mod-intro-card">
             <span class="mod-intro-kicker hidden" id="mod-intro-kicker"></span>
-            <div class="mod-intro-icon" id="mod-intro-icon">⚡</div>
+            <div class="mod-intro-icon" id="mod-intro-icon"><img class="px-icon px-icon-hero" src="assets/icons/bolt.png?v=31" alt="Modificatore" draggable="false" /></div>
             <strong class="mod-intro-title" id="mod-intro-title">MODIFICATORE</strong>
             <p class="mod-intro-desc" id="mod-intro-desc"></p>
             <div class="mod-intro-progress-wrap">
@@ -375,12 +375,12 @@
             <div class="console-bottom-row">
               <div class="answer-feedback" id="answer-feedback"></div>
               <div class="arena-emotes" id="arena-emote-strip">
-                <button type="button" class="emote-btn" data-emote="😱">😱</button>
-                <button type="button" class="emote-btn" data-emote="🔥">🔥</button>
-                <button type="button" class="emote-btn" data-emote="💀">💀</button>
-                <button type="button" class="emote-btn" data-emote="⚡">⚡</button>
-                <button type="button" class="emote-btn" data-emote="🛸">🛸</button>
-                <button type="button" class="emote-btn" data-emote="👏">👏</button>
+                <button type="button" class="emote-btn" data-emote="😱" title="Panico"><img class="px-icon px-icon-emote" src="assets/icons/scream.png?v=31" alt="Panico" draggable="false" /></button>
+                <button type="button" class="emote-btn" data-emote="🔥" title="Fuoco"><img class="px-icon px-icon-emote" src="assets/icons/fire.png?v=31" alt="Fuoco" draggable="false" /></button>
+                <button type="button" class="emote-btn" data-emote="💀" title="KO"><img class="px-icon px-icon-emote" src="assets/icons/skull.png?v=31" alt="KO" draggable="false" /></button>
+                <button type="button" class="emote-btn" data-emote="⚡" title="Fulmine"><img class="px-icon px-icon-emote" src="assets/icons/bolt.png?v=31" alt="Fulmine" draggable="false" /></button>
+                <button type="button" class="emote-btn" data-emote="🛸" title="UFO"><img class="px-icon px-icon-emote" src="assets/icons/ufo.png?v=31" alt="UFO" draggable="false" /></button>
+                <button type="button" class="emote-btn" data-emote="👏" title="Applauso"><img class="px-icon px-icon-emote" src="assets/icons/clap.png?v=31" alt="Applauso" draggable="false" /></button>
               </div>
             </div>
           </div>
@@ -407,7 +407,7 @@
           </div>
 
           <div class="rarest-highlight" id="rarest-highlight-box">
-            <div class="rarest-tag">✦ Classifica Parole più Rare</div>
+            <div class="rarest-tag"><img class="px-icon px-icon-sm" src="assets/icons/shard.png?v=31" alt="Rare" draggable="false" /> Classifica Parole più Rare</div>
             <div class="rarest-ranking-list" id="rarest-ranking-list"></div>
           </div>
 
@@ -419,7 +419,7 @@
             <button class="pixel-btn btn-crimson" id="btn-rematch">Rivincita</button>
             <button class="pixel-btn btn-ghost" id="btn-results-home">Menu</button>
           </div>
-          <div class="share-copied-toast hidden" id="share-toast">✓ Copiato negli appunti</div>
+          <div class="share-copied-toast hidden" id="share-toast"><img class="px-icon px-icon-sm" src="assets/icons/check.png?v=31" alt="OK" draggable="false" /> Copiato negli appunti</div>
         </div>
       </div>
     </section>
@@ -433,7 +433,7 @@
         <button class="pixel-btn btn-mini btn-ghost" data-close="modal-hangar">✕</button>
       </div>
       <div class="hangar-stats-grid" id="hangar-stats-grid"></div>
-      <h3 class="sub-heading">Frammenti disponibili: <span id="hangar-shards">0</span> ✦</h3>
+      <h3 class="sub-heading">Frammenti disponibili: <span id="hangar-shards">0</span> <img class="px-icon px-icon-sm" src="assets/icons/shard.png?v=31" alt="Frammenti" draggable="false" /></h3>
       <div class="avatars-grid" id="hangar-avatars-grid"></div>
     </div>
   </div>
@@ -452,7 +452,7 @@
         </div>
         <div class="rule-item">
           <strong>2. Attento all'esplosione</strong>
-          <p>Il tempo continua a scorrere da un giocatore all'altro. Se esplode durante il tuo turno perdi una vita (♥). Vince l'ultimo che resta in vita.</p>
+          <p>Il tempo continua a scorrere da un giocatore all'altro. Se esplode durante il tuo turno perdi una vita (<img class="px-icon px-icon-xs" src="assets/icons/heart.png?v=31" alt="vita" draggable="false" />). Vince l'ultimo che resta in vita.</p>
         </div>
         <div class="rule-item">
           <strong>3. Niente ripetizioni</strong>
@@ -460,7 +460,7 @@
         </div>
         <div class="rule-item">
           <strong>4. Rarità delle risposte</strong>
-          <p>Ogni risposta valida passa il turno, ma quelle più rare danno più punti e Frammenti (✦):</p>
+          <p>Ogni risposta valida passa il turno, ma quelle più rare danno più punti e Frammenti (<img class="px-icon px-icon-xs" src="assets/icons/shard.png?v=31" alt="frammenti" draggable="false" />):</p>
           <div class="tiers-legend">
             <span class="tier-pill t-plankton">Comune · 10</span>
             <span class="tier-pill t-clever">Scontata · 15</span>
@@ -471,8 +471,8 @@
           </div>
         </div>
         <div class="rule-item">
-          <strong>5. Modificatori casuali e 🌟 Mega Domanda</strong>
-          <p>Durante la partita possono attivarsi 27 imprevisti casuali (giro al contrario, bomba veloce/lenta, parole nascoste, punti x2, scudo, scrittura nascosta...). In rari casi può uscire una <strong>🌟 MEGA DOMANDA</strong> a risposta unica: tutti rispondono insieme e il primo che indovina toglie 1 vita (♥) a tutti gli altri! Se nessuno risponde, nessuno perde vite. Puoi disattivarli nelle Impostazioni.</p>
+          <strong>5. Modificatori casuali e <img class="px-icon px-icon-xs" src="assets/icons/mega_star.png?v=31" alt="Mega" draggable="false" /> Mega Domanda</strong>
+          <p>Durante la partita possono attivarsi 27 imprevisti casuali (giro al contrario, bomba veloce/lenta, parole nascoste, punti x2, scudo, scrittura nascosta...). In rari casi può uscire una <strong><img class="px-icon px-icon-xs" src="assets/icons/mega_star.png?v=31" alt="Mega" draggable="false" /> MEGA DOMANDA</strong> a risposta unica: tutti rispondono insieme e il primo che indovina toglie 1 vita (<img class="px-icon px-icon-xs" src="assets/icons/heart.png?v=31" alt="vita" draggable="false" />) a tutti gli altri! Se nessuno risponde, nessuno perde vite. Puoi disattivarli nelle Impostazioni.</p>
         </div>
       </div>
     </div>
@@ -512,22 +512,23 @@
 
   <div id="global-toast" class="global-toast hidden"></div>
 
-  <script>window.ASTROLION_VERSION = 30;</script>
-  <script src="js/audio.js?v=30"></script>
-  <script src="js/sprites.js?v=30"></script>
-  <script src="js/database_it.js?v=30"></script>
-  <script src="js/database_extra_1.js?v=30"></script>
-  <script src="js/database_extra_2.js?v=30"></script>
-  <script src="js/database_extra_3.js?v=30"></script>
-  <script src="js/database_extra_4.js?v=30"></script>
-  <script src="js/database_extra_5.js?v=30"></script>
-  <script src="js/database_extra_6.js?v=30"></script>
-  <script src="js/database_extra_9.js?v=30"></script>
-  <script src="js/database_extra_10.js?v=30"></script>
-  <script src="js/mega_questions_it.js?v=30"></script>
-  <script src="js/validator_it.js?v=30"></script>
-  <script src="js/network.js?v=30"></script>
-  <script src="js/bots_it.js?v=30"></script>
-  <script src="js/game.js?v=30"></script>
+  <script>window.ASTROLION_VERSION = 31;</script>
+  <script src="js/icons.js?v=31"></script>
+  <script src="js/audio.js?v=31"></script>
+  <script src="js/sprites.js?v=31"></script>
+  <script src="js/database_it.js?v=31"></script>
+  <script src="js/database_extra_1.js?v=31"></script>
+  <script src="js/database_extra_2.js?v=31"></script>
+  <script src="js/database_extra_3.js?v=31"></script>
+  <script src="js/database_extra_4.js?v=31"></script>
+  <script src="js/database_extra_5.js?v=31"></script>
+  <script src="js/database_extra_6.js?v=31"></script>
+  <script src="js/database_extra_9.js?v=31"></script>
+  <script src="js/database_extra_10.js?v=31"></script>
+  <script src="js/mega_questions_it.js?v=31"></script>
+  <script src="js/validator_it.js?v=31"></script>
+  <script src="js/network.js?v=31"></script>
+  <script src="js/bots_it.js?v=31"></script>
+  <script src="js/game.js?v=31"></script>
 </body>
 </html>

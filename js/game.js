@@ -399,7 +399,7 @@
   function showToast(msg) {
     const el = $("global-toast");
     if (!el) return;
-    el.textContent = msg;
+    el.innerHTML = window.AstroIcons.emojifyText(msg, "px-icon-sm");
     el.classList.remove("hidden");
     clearTimeout(showToast._t);
     showToast._t = setTimeout(function () {
@@ -474,9 +474,11 @@
     $("top-elo").textContent = profile.elo;
     $("input-nickname").value = profile.nickname;
     $("home-rank-badge").textContent = getRankTitle(profile.elo);
-    $("home-stats-mini").textContent =
+    $("home-stats-mini").innerHTML = window.AstroIcons.emojifyText(
       "🏆 " + profile.wins +
-      (profile.winStreak > 0 ? " · " + profile.winStreak + "🔥" : "");
+      (profile.winStreak > 0 ? " · " + profile.winStreak + "🔥" : ""),
+      "px-icon-sm"
+    );
 
     window.AstroSprites.renderAvatarToCanvas($("home-avatar-canvas"), profile.avatar);
     window.AstroSprites.renderAvatarToCanvas($("brand-icon-canvas"), "re_quasar");
@@ -487,7 +489,11 @@
     $("opt-crt").checked = !!profile.settings.crt;
     $("opt-shake").checked = !!profile.settings.shake;
     if ($("opt-modifiers")) $("opt-modifiers").checked = profile.settings.modifiers !== false;
-    $("audio-btn-label").textContent = profile.settings.sfx || profile.settings.music ? "🔊" : "🔇";
+    $("audio-btn-label").innerHTML = window.AstroIcons.imgHtml(
+      profile.settings.sfx || profile.settings.music ? "sound_on" : "sound_off",
+      "px-icon-md",
+      "Audio"
+    );
 
     window.AstroAudio.setSfx(profile.settings.sfx);
     window.AstroAudio.setMusic(profile.settings.music);
@@ -553,7 +559,7 @@
       row.innerHTML =
         '<div class="public-room-meta">' +
           '<strong>' + escapeHtml(r.hostName) + ' (' + r.code + ')</strong>' +
-          '<small>' + modeTag + ' · ' + r.count + '/' + r.max + ' giocatori</small>' +
+          '<small>' + window.AstroIcons.emojifyText(modeTag, "px-icon-xs") + ' · ' + r.count + '/' + r.max + ' giocatori</small>' +
         '</div>';
       const btn = document.createElement("button");
       btn.className = "pixel-btn btn-cyan btn-mini";
@@ -1035,7 +1041,7 @@
       ranked: "Classificata 1v1",
       custom: room.settings.visibility === "public" ? "Stanza Pubblica" : "Stanza Privata"
     };
-    $("lobby-mode-title").textContent = modeLabels[room.mode] || "Stanza";
+    $("lobby-mode-title").innerHTML = window.AstroIcons.emojifyText(modeLabels[room.mode] || "Stanza", "px-icon-sm");
     $("lobby-code-display").textContent = room.code;
     $("lobby-player-count").textContent = room.players.length + "/" + room.settings.maxPlayers;
 
@@ -1106,7 +1112,7 @@
     if (!feed) return;
     const line = document.createElement("div");
     const color = author === "Sistema" ? "#ffc425" : "#22e6ff";
-    line.innerHTML = '<strong style="color:' + color + '">' + escapeHtml(author) + ':</strong> ' + escapeHtml(text);
+    line.innerHTML = '<strong style="color:' + color + '">' + escapeHtml(author) + ':</strong> ' + window.AstroIcons.emojifyText(text, "px-icon-md");
     feed.appendChild(line);
     feed.scrollTop = feed.scrollHeight;
   }
@@ -3148,17 +3154,17 @@
     const kickerEl = $("mod-intro-kicker");
     if (kickerEl) {
       if (isMegaOverlay) {
-        kickerEl.textContent = "🌟 EVENTO RARO";
+        kickerEl.innerHTML = window.AstroIcons.emojifyText("🌟 EVENTO RARO", "px-icon-sm");
         kickerEl.classList.remove("hidden");
       } else {
         kickerEl.textContent = "";
         kickerEl.classList.add("hidden");
       }
     }
-    $("mod-intro-icon").textContent = opts.icon || "⚡";
-    $("mod-intro-title").textContent = opts.title || "MODIFICATORE";
+    $("mod-intro-icon").innerHTML = window.AstroIcons.imgHtml(opts.icon || "⚡", "px-icon-hero");
+    $("mod-intro-title").innerHTML = window.AstroIcons.emojifyText(opts.title || "MODIFICATORE", "px-icon-md");
     $("mod-intro-title").style.color = color;
-    $("mod-intro-desc").textContent = opts.desc || "";
+    $("mod-intro-desc").innerHTML = window.AstroIcons.emojifyText(opts.desc || "", "px-icon-xs");
     const hintEl = $("mod-intro-hint");
     if (hintEl) {
       hintEl.textContent = "";
@@ -3246,7 +3252,7 @@
     entryEl.innerHTML =
       '<div class="feed-entry-top">' +
         '<span class="feed-word">' + escapeHtml(ev.answer) + '</span>' +
-        '<span class="tier-pill t-mega">🌟 +' + (ev.points || 150) + '</span>' +
+        '<span class="tier-pill t-mega">' + window.AstroIcons.imgHtml("mega_star", "px-icon-xs") + ' +' + (ev.points || 150) + '</span>' +
       '</div>' +
       '<small style="color:#ffe45e">' + escapeHtml(ev.winnerName) + '</small>';
     $("arena-answer-feed").prepend(entryEl);
@@ -3317,12 +3323,15 @@
 
     if (ev.winnerId === window.AstroNet.peerId) {
       $("input-answer").value = "";
-      $("answer-feedback").textContent = "🌟 ESATTA! Tutti gli altri -1 ♥";
+      $("answer-feedback").innerHTML = window.AstroIcons.emojifyText("🌟 ESATTA! Tutti gli altri -1 ♥", "px-icon-xs");
       $("answer-feedback").className = "answer-feedback ok";
     } else if (myVictimInfo) {
-      $("answer-feedback").textContent = myVictimInfo.shieldBlocked
-        ? "🛡️ Scudo! Vita salvata!"
-        : (myVictimInfo.eliminated ? "💀 Eliminato! (" + ev.winnerName + ")" : "💥 -1 ♥ (" + ev.winnerName + " ha indovinato)");
+      $("answer-feedback").innerHTML = window.AstroIcons.emojifyText(
+        myVictimInfo.shieldBlocked
+          ? "🛡️ Scudo! Vita salvata!"
+          : (myVictimInfo.eliminated ? "💀 Eliminato! (" + ev.winnerName + ")" : "💥 -1 ♥ (" + ev.winnerName + " ha indovinato)"),
+        "px-icon-xs"
+      );
       $("answer-feedback").className = myVictimInfo.shieldBlocked ? "answer-feedback ok" : "answer-feedback err";
     }
     refreshArenaHUD();
@@ -3466,9 +3475,9 @@
     const mod = m.activeModifier;
 
     if (mod) {
-      $("arena-modifier-icon").textContent = mod.icon || "⚡";
-      $("arena-modifier-title").textContent = mod.title || "MODIFICATORE";
-      $("arena-modifier-desc").textContent = mod.desc || "";
+      $("arena-modifier-icon").innerHTML = window.AstroIcons.imgHtml(mod.icon || "⚡", "px-icon-mod");
+      $("arena-modifier-title").innerHTML = window.AstroIcons.emojifyText(mod.title || "MODIFICATORE", "px-icon-xs");
+      $("arena-modifier-desc").innerHTML = window.AstroIcons.emojifyText(mod.desc || "", "px-icon-xs");
       bar.style.borderColor = mod.color || "#df57f7";
       $("arena-modifier-title").style.color = mod.color || "#df57f7";
 
@@ -3483,7 +3492,7 @@
         turnsEl.style.color = mod.color || "#df57f7";
         turnsEl.classList.remove("hidden");
       } else if (mod.id === "heal_hunt" && mod.healedDone) {
-        turnsEl.textContent = "✓";
+        turnsEl.innerHTML = window.AstroIcons.imgHtml("check", "px-icon-xs");
         turnsEl.style.color = "#12f29d";
         turnsEl.classList.remove("hidden");
       } else {
@@ -3526,7 +3535,7 @@
         if (inputEl) inputEl.type = "password";
       }
     } else if (m.direction === -1) {
-      $("arena-modifier-icon").textContent = "🔄";
+      $("arena-modifier-icon").innerHTML = window.AstroIcons.imgHtml("reverse", "px-icon-mod");
       $("arena-modifier-title").textContent = "GIRO AL CONTRARIO";
       $("arena-modifier-desc").textContent = "La bomba gira in senso antiorario!";
       bar.style.borderColor = "#df57f7";
@@ -3573,7 +3582,7 @@
       $("input-answer").disabled = false;
       $("btn-submit-answer").disabled = true;
     } else if (isMegaRace) {
-      $("input-answer").placeholder = "🌟 Risposta unica...";
+      $("input-answer").placeholder = "MEGA DOMANDA: risposta unica...";
       $("input-answer").disabled = false;
       $("btn-submit-answer").disabled = false;
     } else if (isMyTurn) {
@@ -3625,7 +3634,7 @@
 
   function showArenaFloatingBanner(htmlText, borderColor, durationMs) {
     const b = $("arena-event-banner");
-    b.innerHTML = htmlText;
+    b.innerHTML = window.AstroIcons.emojifyHtml(htmlText, "px-icon-sm");
     b.style.borderColor = borderColor || "#fde047";
     b.style.color = borderColor || "#fde047";
     b.classList.remove("hidden");
@@ -3637,7 +3646,7 @@
 
   function showLocalAnswerRejected(message, reason) {
     const fb = $("answer-feedback");
-    fb.textContent = message;
+    fb.innerHTML = window.AstroIcons.emojifyText(message, "px-icon-xs");
     fb.className = "answer-feedback err";
     if (reason === "duplicate") {
       window.AstroAudio.playDuplicate();
@@ -3719,7 +3728,7 @@
     const entryEl = document.createElement("div");
     const highTierClass = ev.tier >= 100 ? " feed-quasar" : (ev.tier >= 85 ? " feed-deep" : (ev.tier >= 60 ? " feed-rare" : ""));
     entryEl.className = "feed-entry" + highTierClass;
-    const ptsPrefix = ev.doublePts ? "💎+" : "+";
+    const ptsPrefix = ev.doublePts ? (window.AstroIcons.imgHtml("gem", "px-icon-xs") + "+") : "+";
     entryEl.innerHTML =
       '<div class="feed-entry-top">' +
         '<span class="feed-word">' + escapeHtml(ev.canonical) + '</span>' +
@@ -3837,13 +3846,13 @@
       $("input-answer").value = "";
       const fb = $("answer-feedback");
       if (ev.commonBounceNotice) {
-        fb.textContent = "⚠️ Troppo banale! Un'altra!";
+        fb.innerHTML = window.AstroIcons.emojifyText("⚠️ Troppo banale! Un'altra!", "px-icon-xs");
         fb.className = "answer-feedback err";
       } else if (ev.comboHoldNotice) {
-        fb.textContent = "⚡ 1/2 — ancora una!";
+        fb.innerHTML = window.AstroIcons.emojifyText("⚡ 1/2 — ancora una!", "px-icon-xs");
         fb.className = "answer-feedback ok";
       } else {
-        fb.textContent = "✓ " + ev.canonical + " +" + ev.points;
+        fb.innerHTML = window.AstroIcons.emojifyText("✓ " + ev.canonical + " +" + ev.points, "px-icon-xs");
         fb.className = "answer-feedback ok";
       }
     } else if (ev.nextHolderId === window.AstroNet.peerId && !ev.pauseForMod) {
@@ -3853,9 +3862,12 @@
         const check = window.AstroValidator.validateAnswer(m.categoryId, draft, m.usedCanonicalMap, getActiveValidationOptions(m));
         if (!check.ok && (check.reason === "duplicate" || check.reason === "modifier_blocked")) {
           const fb = $("answer-feedback");
-          fb.textContent = check.reason === "modifier_blocked"
-            ? check.message
-            : "⚠ Parola appena usata, cambiala!";
+          fb.innerHTML = window.AstroIcons.emojifyText(
+            check.reason === "modifier_blocked"
+              ? check.message
+              : "⚠ Parola appena usata, cambiala!",
+            "px-icon-xs"
+          );
           fb.className = "answer-feedback err";
         }
       }
@@ -4067,12 +4079,17 @@
     saveProfile();
     refreshProfileUI();
 
-    $("results-winner-title").textContent = iWon
-      ? (ev.wonByMega ? "🌟 Vittoria con MEGA DOMANDA!" : "🏆 Hai vinto!")
-      : "👑 Vince " + (ev.winner ? ev.winner.name : "il campione");
-    $("results-subtitle").textContent =
+    $("results-winner-title").innerHTML = window.AstroIcons.emojifyText(
+      iWon
+        ? (ev.wonByMega ? "🌟 Vittoria con MEGA DOMANDA!" : "🏆 Hai vinto!")
+        : "👑 Vince " + (ev.winner ? ev.winner.name : "il campione"),
+      "px-icon-lg"
+    );
+    $("results-subtitle").innerHTML = window.AstroIcons.emojifyText(
       (ev.wonByMega ? "🌟 Risolta la Mega Domanda! · " : "") +
-      ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round";
+      ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round",
+      "px-icon-xs"
+    );
 
     window.AstroSprites.renderAvatarToCanvas(
       $("winner-avatar-canvas"),
@@ -4086,7 +4103,7 @@
 
     const eloSign = eloDelta >= 0 ? "+" + eloDelta : String(eloDelta);
     $("results-rewards-row").innerHTML =
-      '<span class="reward-chip">+' + earnedShards + ' ✦</span>' +
+      '<span class="reward-chip">+' + earnedShards + ' ' + window.AstroIcons.imgHtml("shard", "px-icon-xs") + '</span>' +
       '<span class="reward-chip">Elo ' + eloSign + ' (' + profile.elo + ')</span>';
 
     const rareListEl = $("rarest-ranking-list");
@@ -4103,7 +4120,11 @@
           const row = document.createElement("div");
           const isMine = item.playerId && item.playerId === window.AstroNet.peerId;
           row.className = "rarest-row" + (idx === 0 ? " is-top" : "") + (isMine ? " is-mine" : "");
-          const medal = idx === 0 ? "🥇" : (idx === 1 ? "🥈" : (idx === 2 ? "🥉" : "#" + (idx + 1)));
+          const medal = idx === 0
+            ? window.AstroIcons.imgHtml("medal_1", "px-icon-medal", "#1")
+            : (idx === 1
+              ? window.AstroIcons.imgHtml("medal_2", "px-icon-medal", "#2")
+              : (idx === 2 ? window.AstroIcons.imgHtml("medal_3", "px-icon-medal", "#3") : "#" + (idx + 1)));
           const promptText = item.prompt ? " · " + escapeHtml(item.prompt) : "";
           row.innerHTML =
             '<span class="rarest-pos">' + medal + '</span>' +
@@ -4112,7 +4133,7 @@
               '<span class="rarest-meta" title="' + escapeHtml(item.prompt || "") + '">di <strong>' + escapeHtml(item.playerName) + '</strong>' + promptText + '</span>' +
             '</div>' +
             '<span class="tier-pill ' + escapeHtml(item.cssClass || "t-plankton") + '">' +
-              escapeHtml(item.tierLabel || "Comune") + ' · ' + (item.points || item.tier || 10) +
+              window.AstroIcons.emojifyText(item.tierLabel || "Comune", "px-icon-xs") + ' · ' + (item.points || item.tier || 10) +
             '</span>';
           rareListEl.appendChild(row);
         });
@@ -4124,7 +4145,11 @@
     ev.standings.forEach(function (p, i) {
       const row = document.createElement("div");
       row.className = "standing-row";
-      const medal = i === 0 ? "🥇" : (i === 1 ? "🥈" : (i === 2 ? "🥉" : "#" + (i + 1)));
+      const medal = i === 0
+        ? window.AstroIcons.imgHtml("medal_1", "px-icon-medal", "#1")
+        : (i === 1
+          ? window.AstroIcons.imgHtml("medal_2", "px-icon-medal", "#2")
+          : (i === 2 ? window.AstroIcons.imgHtml("medal_3", "px-icon-medal", "#3") : "#" + (i + 1)));
       row.innerHTML =
         '<span class="standing-pos">' + medal + '</span>' +
         '<span><strong>' + escapeHtml(p.name) + '</strong>' + (p.isBot ? " (Bot)" : "") + '</span>' +
@@ -4684,36 +4709,39 @@
           const secLeft = typeof m.megaRemainingSec === "number" ? m.megaRemainingSec : 22;
           const megaText = "🌟 " + secLeft + "s";
           ctx.font = "bold 13px Silkscreen, monospace";
-          ctx.textAlign = "center";
-          const mw = Math.ceil(ctx.measureText(megaText).width) + 20;
+          const mw = Math.ceil(window.AstroIcons.measureCanvasTextWithIcons(ctx, megaText, 16)) + 20;
           drawPixelPodBox(ctx, cx, cy + 66, mw, 24, "rgba(18, 10, 36, 0.96)", secLeft <= 5 ? "#ff3370" : "#ffe45e", "#ffffff", 3);
-          ctx.fillStyle = secLeft <= 5 ? "#ff7aa3" : "#ffe45e";
-          ctx.fillText(megaText, cx, cy + 71);
+          window.AstroIcons.drawCanvasTextWithIcons(ctx, megaText, cx, cy + 71, {
+            iconSize: 16,
+            fillStyle: secLeft <= 5 ? "#ff7aa3" : "#ffe45e"
+          });
         } else if (m.isEscalating || (m.modSpeedMult && m.modSpeedMult !== 1.0)) {
           hasPrimaryBottomBadge = true;
           const spdVal = effectiveSpd.toFixed(1) + "x";
           const spdIcon = effectiveSpd < 0.95 ? "🧊 " : "⚡ ";
           const spdText = spdIcon + spdVal;
           ctx.font = "bold 13px Silkscreen, monospace";
-          ctx.textAlign = "center";
-          const bw = Math.ceil(ctx.measureText(spdText).width) + 16;
+          const bw = Math.ceil(window.AstroIcons.measureCanvasTextWithIcons(ctx, spdText, 15)) + 16;
           const spdCol = effectiveSpd < 0.95
             ? "#67e8f9"
             : (effectiveSpd >= 2.0 ? "#ff3370" : (effectiveSpd >= 1.4 ? "#ffc425" : "#df57f7"));
           drawPixelPodBox(ctx, cx, cy + 63, bw, 22, "rgba(6, 9, 24, 0.95)", spdCol, null, 3);
-          ctx.fillStyle = spdCol;
-          ctx.fillText(spdText, cx, cy + 68);
+          window.AstroIcons.drawCanvasTextWithIcons(ctx, spdText, cx, cy + 68, {
+            iconSize: 15,
+            fillStyle: spdCol
+          });
         }
 
         if (dir === -1) {
           const revText = "↺ INVERSO";
           ctx.font = "bold 11px Silkscreen, monospace";
-          ctx.textAlign = "center";
-          const rw = Math.ceil(ctx.measureText(revText).width) + 16;
+          const rw = Math.ceil(window.AstroIcons.measureCanvasTextWithIcons(ctx, revText, 14)) + 16;
           const revY = hasPrimaryBottomBadge ? (cy + 90) : (cy + 64);
           drawPixelPodBox(ctx, cx, revY, rw, 20, "rgba(18, 8, 34, 0.95)", "#df57f7", null, 3);
-          ctx.fillStyle = "#f5d0fe";
-          ctx.fillText(revText, cx, revY + 4);
+          window.AstroIcons.drawCanvasTextWithIcons(ctx, revText, cx, revY + 4, {
+            iconSize: 14,
+            fillStyle: "#f5d0fe"
+          });
         }
 
         // ==================== 8. POD DA BATTAGLIA DEI PILOTI ====================
@@ -4848,8 +4876,7 @@
           const tagPrefix = isMe ? "★ " : "";
           const displayName = tagPrefix + p.name;
           ctx.font = "bold 12px Silkscreen, monospace";
-          ctx.textAlign = "center";
-          const textW = Math.ceil(ctx.measureText(displayName).width) + 14;
+          const textW = Math.ceil(window.AstroIcons.measureCanvasTextWithIcons(ctx, displayName, 13)) + 14;
           const tagX = Math.round(seat.x - textW / 2);
           const tagY = seat.y - 48;
           ctx.fillStyle = "rgba(4, 6, 16, 0.94)";
@@ -4858,10 +4885,13 @@
             ? "#243056"
             : (isMegaActive ? "#ffe45e" : (isHolder ? "#ff3370" : (isMe ? "#22e6ff" : "#324696")));
           ctx.fillRect(tagX, tagY, textW, 2);
-          ctx.fillStyle = !p.alive
+          const nameColor = !p.alive
             ? "#7583a8"
             : (isMegaActive ? "#ffe45e" : (isHolder ? "#ffc425" : (isMe ? "#22e6ff" : "#ffffff")));
-          ctx.fillText(displayName, seat.x, tagY + 14);
+          window.AstroIcons.drawCanvasTextWithIcons(ctx, displayName, seat.x, tagY + 14, {
+            iconSize: 13,
+            fillStyle: nameColor
+          });
         }
 
         // ==================== 9. PARTICELLE ESPLOSIONI / SCINTILLE ====================
@@ -4888,14 +4918,13 @@
           ctx.save();
           ctx.globalAlpha = alpha;
           ctx.font = ft.big ? "bold 14px Silkscreen, monospace" : "bold 12px Silkscreen, monospace";
-          ctx.textAlign = "center";
           const drawX = Math.round(ft.x);
           const drawY = Math.round(ft.y - ft.dy);
-          ctx.fillStyle = "#020308";
-          ctx.fillText(ft.text, drawX + 2, drawY + 2);
-          ctx.fillText(ft.text, drawX - 1, drawY + 1);
-          ctx.fillStyle = ft.color;
-          ctx.fillText(ft.text, drawX, drawY);
+          window.AstroIcons.drawCanvasTextWithIcons(ctx, ft.text, drawX, drawY, {
+            iconSize: ft.big ? 18 : 15,
+            fillStyle: ft.color,
+            shadow: true
+          });
           ctx.restore();
           if (ft.life <= 0) arenaFx.floatingTexts.splice(fi, 1);
         }
@@ -4906,9 +4935,16 @@
           const pIdx = m.players.findIndex(function (pl) { return pl.id === fe.playerId; });
           if (pIdx !== -1) {
             const seat = getSeatCoords(pIdx, total, cx, cy, rx, ry);
-            ctx.font = "22px sans-serif";
-            ctx.textAlign = "center";
-            ctx.fillText(fe.emote, seat.x, seat.y - 54 - fe.dy);
+            const emAlpha = fe.life < 18 ? (fe.life / 18) : 1;
+            ctx.save();
+            ctx.globalAlpha = emAlpha;
+            const drawn = window.AstroIcons.drawCanvasIcon(ctx, fe.emote, seat.x, seat.y - 60 - fe.dy, 32);
+            if (!drawn) {
+              ctx.font = "22px sans-serif";
+              ctx.textAlign = "center";
+              ctx.fillText(fe.emote, seat.x, seat.y - 54 - fe.dy);
+            }
+            ctx.restore();
           }
           fe.dy += 0.55;
           fe.life--;
@@ -4984,7 +5020,7 @@
         });
       } else {
         btn.className = "pixel-btn btn-mini btn-amber";
-        btn.textContent = av.cost + " ✦";
+        btn.innerHTML = av.cost + " " + window.AstroIcons.imgHtml("shard", "px-icon-xs");
         btn.disabled = profile.shards < av.cost;
         btn.addEventListener("click", function () {
           if (profile.shards < av.cost) return;
