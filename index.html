@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&family=VT323&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=26" />
+  <link rel="stylesheet" href="css/style.css?v=27" />
 </head>
 <body>
   <!-- Sfondo Spazio Pixel Animato -->
@@ -48,27 +48,28 @@
 
   <main class="app-stage">
 
-    <!-- ==================== SCHERMATA 1: MENU MULTIPLAYER ==================== -->
+    <!-- ==================== SCHERMATA 1: MENU OPEN-SPACE ARCADE ==================== -->
     <section id="screen-home" class="screen active">
-      <div class="home-grid">
-        <!-- Colonna Sinistra: Profilo + Modalità -->
-        <div class="pixel-panel hero-panel">
-          <div class="pilot-bar">
-            <button class="avatar-preview-btn" id="btn-quick-avatar" title="Cambia Avatar">
-              <canvas id="home-avatar-canvas" width="56" height="56"></canvas>
-            </button>
-            <div class="pilot-input-wrap">
-              <label for="input-nickname">Il tuo nome</label>
-              <input type="text" id="input-nickname" class="pixel-input" maxlength="14" placeholder="Pilota" autocomplete="off" />
-              <div class="pilot-rank-line">
-                <span id="home-rank-badge" class="rank-chip">Cadetto</span>
-                <span id="home-stats-mini" class="stats-mini">0 vittorie</span>
-              </div>
+      <div class="home-command-deck">
+        <!-- Showcase Pixel-Art Animato in Spazio Aperto (Avatar vs Supernova) -->
+        <div class="home-hero-stage" aria-hidden="true">
+          <canvas id="home-hero-canvas" width="560" height="126"></canvas>
+        </div>
+
+        <!-- Barra Pilota Flottante (stile Pod da Battaglia) -->
+        <div class="pilot-pod-bar">
+          <button class="avatar-preview-btn" id="btn-quick-avatar" title="Cambia Avatar">
+            <canvas id="home-avatar-canvas" width="52" height="52"></canvas>
+          </button>
+          <div class="pilot-input-wrap">
+            <input type="text" id="input-nickname" class="pixel-input pilot-name-input" maxlength="14" placeholder="Nome pilota..." autocomplete="off" />
+            <div class="pilot-rank-line">
+              <span id="home-rank-badge" class="rank-chip">Cadetto</span>
+              <span id="home-stats-mini" class="stats-mini">🏆 0</span>
             </div>
           </div>
-
-          <div class="home-diff-bar">
-            <span class="home-diff-label">Domande:</span>
+          <div class="home-diff-inline">
+            <span class="home-diff-label">Domande</span>
             <div class="segmented-row" id="home-qdiff">
               <button class="seg-btn active" data-val="all">Miste</button>
               <button class="seg-btn" data-val="easy">Facili</button>
@@ -76,38 +77,41 @@
               <button class="seg-btn" data-val="hard">Difficili</button>
             </div>
           </div>
-
-          <div class="mode-cards">
-            <button class="mode-card mode-quick" id="btn-mode-quick">
-              <div class="mode-icon">🚀</div>
-              <div class="mode-info">
-                <strong>Partita Rapida</strong>
-                <small>Entra subito in una stanza pubblica</small>
-              </div>
-            </button>
-
-            <button class="mode-card mode-ranked" id="btn-mode-ranked">
-              <div class="mode-icon">⚔️</div>
-              <div class="mode-info">
-                <strong>Classificata 1v1</strong>
-                <small>Sfida diretta con punteggio Elo</small>
-              </div>
-            </button>
-
-            <button class="mode-card mode-host" id="btn-mode-host">
-              <div class="mode-icon">🛰️</div>
-              <div class="mode-info">
-                <strong>Crea Stanza</strong>
-                <small>Gioca con gli amici tramite codice</small>
-              </div>
-            </button>
-          </div>
         </div>
 
-        <!-- Colonna Destra: Codice Stanza + Stanze Pubbliche -->
-        <div class="side-stack">
+        <!-- 3 Card Modalità Arcade con Mirino Target-Lock -->
+        <div class="mode-cards-row">
+          <button class="mode-card mode-quick" id="btn-mode-quick">
+            <div class="mode-icon">🚀</div>
+            <div class="mode-info">
+              <strong>Partita Rapida</strong>
+              <span class="mode-tag tag-cyan">PUBBLICA</span>
+            </div>
+          </button>
+
+          <button class="mode-card mode-ranked" id="btn-mode-ranked">
+            <div class="mode-icon">⚔️</div>
+            <div class="mode-info">
+              <strong>Classificata 1v1</strong>
+              <span class="mode-tag tag-amber">SFIDA ELO</span>
+            </div>
+          </button>
+
+          <button class="mode-card mode-host" id="btn-mode-host">
+            <div class="mode-icon">🛰️</div>
+            <div class="mode-info">
+              <strong>Crea Stanza</strong>
+              <span class="mode-tag tag-crimson">CON AMICI</span>
+            </div>
+          </button>
+        </div>
+
+        <!-- Riga Inferiore Compatta: Codice Stanza + Radar Stanze Online -->
+        <div class="home-lower-dock">
           <div class="pixel-panel join-code-panel">
-            <h2 class="panel-heading">Entra con Codice</h2>
+            <div class="dock-head">
+              <span class="panel-heading">Codice Stanza</span>
+            </div>
             <div class="code-entry-row">
               <input
                 type="text"
@@ -125,11 +129,11 @@
 
           <div class="pixel-panel directory-panel">
             <div class="directory-header">
-              <h2 class="panel-heading">Stanze Pubbliche</h2>
+              <span class="panel-heading">Stanze Online</span>
               <span class="pulse-badge" id="public-rooms-count">0</span>
             </div>
             <div class="room-list" id="public-room-list">
-              <div class="empty-rooms">Nessuna stanza pubblica aperta</div>
+              <div class="empty-rooms">Nessuna stanza aperta</div>
             </div>
           </div>
         </div>
@@ -154,14 +158,14 @@
           <div class="matchmaking-banner hidden" id="matchmaking-banner">
             <div class="radar-spinner"></div>
             <div class="mm-texts">
-              <strong id="mm-status-title">Ricerca giocatori...</strong>
+              <strong id="mm-status-title">Ricerca...</strong>
               <span id="mm-status-sub"></span>
             </div>
-            <button class="pixel-btn btn-amber btn-mini" id="btn-mm-force-start">Avvia ora</button>
+            <button class="pixel-btn btn-amber btn-mini" id="btn-mm-force-start">Avvia</button>
           </div>
 
           <div class="lobby-roster-header">
-            <h2 class="panel-heading">Giocatori (<span id="lobby-player-count">1/8</span>)</h2>
+            <h2 class="panel-heading">Piloti (<span id="lobby-player-count">1/8</span>)</h2>
             <div class="host-bot-controls" id="host-bot-controls">
               <button class="pixel-btn btn-mini btn-green" id="btn-add-bot">+ Bot</button>
               <button class="pixel-btn btn-mini btn-ghost" id="btn-remove-bot">- Bot</button>
@@ -180,7 +184,7 @@
               <button class="emote-btn" data-emote="👑">👑</button>
             </div>
             <div class="chat-inline">
-              <input type="text" id="input-lobby-chat" class="pixel-input" maxlength="90" placeholder="Scrivi in chat..." autocomplete="off" />
+              <input type="text" id="input-lobby-chat" class="pixel-input" maxlength="90" placeholder="Chat..." autocomplete="off" />
               <button class="pixel-btn btn-mini" id="btn-send-chat">Invia</button>
             </div>
           </div>
@@ -189,10 +193,10 @@
 
         <!-- Impostazioni Essenziali Stanza -->
         <div class="pixel-panel lobby-settings-panel">
-          <h2 class="panel-heading">Impostazioni</h2>
+          <h2 class="panel-heading">Opzioni Stanza</h2>
 
           <div class="setting-group">
-            <label>Visibilità</label>
+            <label>Stanza</label>
             <div class="segmented-row" id="set-visibility">
               <button class="seg-btn active" data-val="private">Privata</button>
               <button class="seg-btn" data-val="public">Pubblica</button>
@@ -200,7 +204,7 @@
           </div>
 
           <div class="setting-group">
-            <label>Giocatori massimi</label>
+            <label>Posti</label>
             <div class="segmented-row" id="set-maxplayers">
               <button class="seg-btn" data-val="2">1v1</button>
               <button class="seg-btn" data-val="4">4</button>
@@ -221,17 +225,17 @@
           </div>
 
           <div class="setting-group">
-            <label>Velocità esplosione</label>
+            <label>Miccia</label>
             <div class="segmented-row" id="set-fuse">
               <button class="seg-btn" data-val="fast">Rapida</button>
               <button class="seg-btn active" data-val="classic">Normale</button>
               <button class="seg-btn" data-val="long">Lenta</button>
-              <button class="seg-btn" data-val="escalating">⚡ Accelerazione</button>
+              <button class="seg-btn" data-val="escalating">⚡ Accel.</button>
             </div>
           </div>
 
           <div class="setting-group">
-            <label>Difficoltà domande</label>
+            <label>Domande</label>
             <div class="segmented-row" id="set-qdiff">
               <button class="seg-btn active" data-val="all">Miste</button>
               <button class="seg-btn" data-val="easy">Facili</button>
@@ -241,7 +245,7 @@
           </div>
 
           <div class="setting-group">
-            <label>Categorie</label>
+            <label>Tema</label>
             <select id="set-pack" class="pixel-select">
               <option value="all">Tutte le categorie</option>
               <option value="space_sci">Spazio, Scienza e Tecnologia</option>
@@ -252,7 +256,7 @@
           </div>
 
           <div class="setting-group">
-            <label>Livello Bot</label>
+            <label>Bot</label>
             <div class="segmented-row" id="set-botskill">
               <button class="seg-btn" data-val="easy">Facile</button>
               <button class="seg-btn active" data-val="normal">Normale</button>
@@ -261,13 +265,13 @@
           </div>
 
           <div class="setting-group toggle-line">
-            <label for="chk-live-typing">Mostra cosa scrivono gli altri</label>
-            <input type="checkbox" id="chk-live-typing" checked />
+            <label for="chk-live-typing">Scrittura live</label>
+            <input type="checkbox" id="chk-live-typing" class="pixel-switch" checked />
           </div>
 
           <div class="setting-group toggle-line">
-            <label for="chk-modifiers">Modificatori casuali</label>
-            <input type="checkbox" id="chk-modifiers" checked />
+            <label for="chk-modifiers">Modificatori</label>
+            <input type="checkbox" id="chk-modifiers" class="pixel-switch" checked />
           </div>
 
           <div class="lobby-action-footer">
@@ -275,7 +279,7 @@
               Avvia Partita
             </button>
             <div class="client-wait-msg hidden" id="client-wait-msg">
-              In attesa dell'host...
+              Attesa host...
             </div>
           </div>
         </div>
@@ -484,23 +488,23 @@
       <div class="settings-list">
         <label class="setting-toggle-row">
           <span>Effetti sonori</span>
-          <input type="checkbox" id="opt-sfx" checked />
+          <input type="checkbox" id="opt-sfx" class="pixel-switch" checked />
         </label>
         <label class="setting-toggle-row">
-          <span>Musica di sottofondo</span>
-          <input type="checkbox" id="opt-music" checked />
+          <span>Musica</span>
+          <input type="checkbox" id="opt-music" class="pixel-switch" checked />
         </label>
         <label class="setting-toggle-row">
-          <span>Effetto righe CRT</span>
-          <input type="checkbox" id="opt-crt" />
+          <span>Righe CRT</span>
+          <input type="checkbox" id="opt-crt" class="pixel-switch" />
         </label>
         <label class="setting-toggle-row">
-          <span>Vibrazione esplosioni</span>
-          <input type="checkbox" id="opt-shake" checked />
+          <span>Vibrazione</span>
+          <input type="checkbox" id="opt-shake" class="pixel-switch" checked />
         </label>
         <label class="setting-toggle-row">
-          <span>Modificatori casuali</span>
-          <input type="checkbox" id="opt-modifiers" checked />
+          <span>Modificatori</span>
+          <input type="checkbox" id="opt-modifiers" class="pixel-switch" checked />
         </label>
       </div>
     </div>
@@ -508,18 +512,18 @@
 
   <div id="global-toast" class="global-toast hidden"></div>
 
-  <script>window.ASTROLION_VERSION = 26;</script>
-  <script src="js/audio.js?v=26"></script>
-  <script src="js/sprites.js?v=26"></script>
-  <script src="js/database_it.js?v=26"></script>
-  <script src="js/database_extra_1.js?v=26"></script>
-  <script src="js/database_extra_2.js?v=26"></script>
-  <script src="js/database_extra_3.js?v=26"></script>
-  <script src="js/database_extra_4.js?v=26"></script>
-  <script src="js/mega_questions_it.js?v=26"></script>
-  <script src="js/validator_it.js?v=26"></script>
-  <script src="js/network.js?v=26"></script>
-  <script src="js/bots_it.js?v=26"></script>
-  <script src="js/game.js?v=26"></script>
+  <script>window.ASTROLION_VERSION = 27;</script>
+  <script src="js/audio.js?v=27"></script>
+  <script src="js/sprites.js?v=27"></script>
+  <script src="js/database_it.js?v=27"></script>
+  <script src="js/database_extra_1.js?v=27"></script>
+  <script src="js/database_extra_2.js?v=27"></script>
+  <script src="js/database_extra_3.js?v=27"></script>
+  <script src="js/database_extra_4.js?v=27"></script>
+  <script src="js/mega_questions_it.js?v=27"></script>
+  <script src="js/validator_it.js?v=27"></script>
+  <script src="js/network.js?v=27"></script>
+  <script src="js/bots_it.js?v=27"></script>
+  <script src="js/game.js?v=27"></script>
 </body>
 </html>

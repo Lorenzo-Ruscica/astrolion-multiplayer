@@ -200,8 +200,8 @@
     $("input-nickname").value = profile.nickname;
     $("home-rank-badge").textContent = getRankTitle(profile.elo);
     $("home-stats-mini").textContent =
-      profile.wins + (profile.wins === 1 ? " vittoria" : " vittorie") +
-      (profile.winStreak > 0 ? " · Serie " + profile.winStreak + "🔥" : "");
+      "🏆 " + profile.wins +
+      (profile.winStreak > 0 ? " · " + profile.winStreak + "🔥" : "");
 
     window.AstroSprites.renderAvatarToCanvas($("home-avatar-canvas"), profile.avatar);
     window.AstroSprites.renderAvatarToCanvas($("brand-icon-canvas"), "re_quasar");
@@ -266,7 +266,7 @@
     countEl.textContent = String(activeRooms.length);
 
     if (activeRooms.length === 0) {
-      listEl.innerHTML = '<div class="empty-rooms">Nessuna stanza pubblica aperta</div>';
+      listEl.innerHTML = '<div class="empty-rooms">Nessuna stanza aperta</div>';
       return;
     }
 
@@ -5011,10 +5011,159 @@
     }
   }
 
+  function startHomeHeroLoop() {
+    const canvas = $("home-hero-canvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    const trail = [];
+
+    function renderHero(now) {
+      const homeScreen = $("screen-home");
+      if (homeScreen && homeScreen.classList.contains("active")) {
+        const w = canvas.width;
+        const h = canvas.height;
+        const cx = Math.floor(w / 2);
+        const cy = Math.floor(h / 2) + 2;
+        const leftX = 86;
+        const rightX = w - 86;
+        ctx.clearRect(0, 0, w, h);
+
+        // Ciclo morbido tra modalità normale, turbo e Mega Quasar nello showcase!
+        const cycle = (now * 0.00018) % 3;
+        const demoMode = cycle < 1.3 ? "normal" : (cycle < 2.2 ? "turbo" : "mega");
+        const demoHeat = demoMode === "turbo" ? 0.58 : (demoMode === "mega" ? 0.25 : 0.22);
+        const orbitCol = demoMode === "mega" ? "#ffe45e" : (demoMode === "turbo" ? "#ff8c24" : "#5271ff");
+
+        // Anello orbitale pixelato ellittico di sfondo
+        for (let d = 0; d < 44; d++) {
+          const a = (d / 44) * Math.PI * 2 + now * 0.00035;
+          const ox = Math.round((cx + Math.cos(a) * 204) / 3) * 3;
+          const oy = Math.round((cy + Math.sin(a) * 44) / 3) * 3;
+          ctx.fillStyle = orbitCol;
+          ctx.globalAlpha = d % 4 === 0 ? 0.72 : 0.26;
+          ctx.fillRect(ox, oy, 3, 3);
+        }
+        ctx.globalAlpha = 1;
+
+        // Chi tiene il raggio plasma alterna ogni 3.2 secondi con passaggio cometa!
+        const phaseT = (now % 6400) / 6400; // 0..0.5 sx->dx, 0.5..1 dx->sx
+        const activeSide = phaseT < 0.5 ? 0 : 1; // 0 = sx, 1 = dx
+        const subT = (phaseT % 0.5) / 0.5; // 0..1 dentro il mezzo ciclo
+        const isPassing = subT > 0.76;
+        const holderX = activeSide === 0 ? leftX : rightX;
+
+        if (!isPassing) {
+          // Raggio plasma crepitante dal Nucleo al pod attivo
+          const beamCol = demoMode === "mega" ? "#ffe45e" : (demoMode === "turbo" ? "#ffc425" : "#22e6ff");
+          const dx = holderX - cx;
+          for (let s = 3; s < 16; s++) {
+            const t = s / 17;
+            const wave = Math.sin(now * 0.02 + s * 1.3) * 4 * Math.sin(t * Math.PI);
+            const bx = Math.round((cx + dx * t) / 3) * 3;
+            const by = Math.round((cy + wave) / 3) * 3;
+            ctx.fillStyle = beamCol;
+            ctx.fillRect(bx - 2, by - 2, 5, 5);
+            if ((s + Math.floor(now / 55)) % 2 === 0) {
+              ctx.fillStyle = "#ffffff";
+              ctx.fillRect(bx - 1, by - 1, 2, 2);
+            }
+          }
+        } else {
+          // Cometa pixel curva di passaggio tra i due pod!
+          const passT = (subT - 0.76) / 0.24;
+          const fromX = activeSide === 0 ? leftX : rightX;
+          const toX = activeSide === 0 ? rightX : leftX;
+          const arcSign = activeSide === 0 ? -1 : 1;
+          const omt = 1 - passT;
+          const px = omt * omt * fromX + 2 * omt * passT * cx + passT * passT * toX;
+          const py = omt * omt * cy + 2 * omt * passT * (cy + arcSign * 56) + passT * passT * cy;
+          const boltCol = demoMode === "mega" ? "#ffe45e" : "#12f29d";
+          trail.push({ x: Math.round(px), y: Math.round(py), color: boltCol, life: 11 });
+          ctx.fillStyle = boltCol;
+          ctx.fillRect(Math.round(px) - 5, Math.round(py) - 5, 10, 10);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(Math.round(px) - 2, Math.round(py) - 2, 4, 4);
+        }
+
+        for (let ti = trail.length - 1; ti >= 0; ti--) {
+          const tr = trail[ti];
+          tr.life--;
+          ctx.fillStyle = tr.color;
+          ctx.globalAlpha = tr.life / 11;
+          ctx.fillRect(tr.x - 2, tr.y - 2, 4, 4);
+          ctx.globalAlpha = 1;
+          if (tr.life <= 0) trail.splice(ti, 1);
+        }
+
+        // Nucleo Supernova centrale vivo
+        window.AstroSprites.drawSupernovaCore(ctx, cx, cy, demoHeat, now, false, {
+          mode: demoMode,
+          direction: 1,
+          speedMult: demoMode === "turbo" ? 1.55 : 1.0
+        });
+
+        // Pod Sinistro (Il tuo Avatar attivo)
+        const bobL = Math.floor(Math.sin(now * 0.005) * 2);
+        const flickL = Math.floor(now / 90) % 2;
+        ctx.fillStyle = "#22e6ff";
+        ctx.fillRect(leftX - 8, cy + 24, 4, 3 + flickL * 2);
+        ctx.fillRect(leftX + 4, cy + 24, 4, 3 + (1 - flickL) * 2);
+        drawPixelPodBox(
+          ctx,
+          leftX,
+          cy,
+          64,
+          48,
+          activeSide === 0 && !isPassing ? "rgba(48, 16, 44, 0.92)" : "rgba(12, 36, 68, 0.92)",
+          activeSide === 0 && !isPassing ? "#ff3370" : "#22e6ff",
+          "rgba(140, 210, 255, 0.35)",
+          4
+        );
+        if (activeSide === 0 && !isPassing) {
+          const exp = Math.floor(Math.sin(now * 0.014) * 2) + 4;
+          drawPixelCornerBrackets(ctx, leftX - 32 - exp, cy - 24 - exp, 64 + exp * 2, 48 + exp * 2, 8, 3, demoMode === "mega" ? "#ffe45e" : "#ff3370");
+        }
+        window.AstroSprites.drawAvatar(ctx, profile.avatar, leftX, cy - 1 + bobL, 38, {
+          highlightColor: activeSide === 0 ? "#22e6ff" : null
+        });
+
+        // Pod Destro (Rivale Spaziale con Scudo/Corona)
+        const rivalId = profile.avatar === "re_quasar" ? "alieno_zorg" : "re_quasar";
+        const bobR = Math.floor(Math.sin(now * 0.005 + 1.8) * 2);
+        ctx.fillStyle = "#df57f7";
+        ctx.fillRect(rightX - 8, cy + 24, 4, 3 + (1 - flickL) * 2);
+        ctx.fillRect(rightX + 4, cy + 24, 4, 3 + flickL * 2);
+        drawPixelPodBox(
+          ctx,
+          rightX,
+          cy,
+          64,
+          48,
+          activeSide === 1 && !isPassing ? "rgba(48, 16, 44, 0.92)" : "rgba(24, 18, 56, 0.92)",
+          activeSide === 1 && !isPassing ? "#ff3370" : "#df57f7",
+          "rgba(235, 160, 255, 0.30)",
+          4
+        );
+        if (activeSide === 1 && !isPassing) {
+          const exp2 = Math.floor(Math.sin(now * 0.014) * 2) + 4;
+          drawPixelCornerBrackets(ctx, rightX - 32 - exp2, cy - 24 - exp2, 64 + exp2 * 2, 48 + exp2 * 2, 8, 3, demoMode === "mega" ? "#ffe45e" : "#ff3370");
+        }
+        window.AstroSprites.drawAvatar(ctx, rivalId, rightX, cy - 1 + bobR, 38, {
+          highlightColor: activeSide === 1 ? "#df57f7" : null
+        });
+      }
+      requestAnimationFrame(renderHero);
+    }
+
+    requestAnimationFrame(renderHero);
+  }
+
   function boot() {
     window.AstroSprites.initStarfield();
     refreshProfileUI();
     bindEvents();
+    startHomeHeroLoop();
     startArenaRenderLoop();
     initAutoUpdater();
 
