@@ -5,6 +5,281 @@
   "use strict";
 
   const PROFILE_KEY = "astrolion_profile_it_v2";
+  const SEEN_CATS_KEY = "astrolion_seen_cats_v1";
+  const SEEN_MEGA_KEY = "astrolion_seen_mega_v1";
+  const SEEN_CATS_MAX = 500;
+  const SEEN_MEGA_MAX = 120;
+
+  function secureRandFloat() {
+    try {
+      if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+        const buf = new Uint32Array(1);
+        window.crypto.getRandomValues(buf);
+        return buf[0] / 4294967296;
+      }
+    } catch (e) {}
+    return Math.random();
+  }
+
+  function shuffleArrayCopy(arr) {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(secureRandFloat() * (i + 1));
+      const tmp = out[i];
+      out[i] = out[j];
+      out[j] = tmp;
+    }
+    return out;
+  }
+
+  function loadIdHistory(key, maxLen) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      // Mantiene solo stringhe non vuote deduplicate conservando l'ordine più recente
+      const seen = Object.create(null);
+      const dedupRev = [];
+      for (let i = parsed.length - 1; i >= 0; i--) {
+        const id = parsed[i];
+        if (typeof id === "string" && id.trim() && !seen[id]) {
+          seen[id] = true;
+          dedupRev.push(id);
+        }
+      }
+      dedupRev.reverse();
+      return dedupRev.length > maxLen ? dedupRev.slice(dedupRev.length - maxLen) : dedupRev;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveIdHistory(key, arr, maxLen) {
+    try {
+      const trimmed = arr.length > maxLen ? arr.slice(arr.length - maxLen) : arr;
+      localStorage.setItem(key, JSON.stringify(trimmed));
+    } catch (e) {}
+  }
+
+  let persistentSeenCats = loadIdHistory(SEEN_CATS_KEY, SEEN_CATS_MAX);
+  let persistentSeenMega = loadIdHistory(SEEN_MEGA_KEY, SEEN_MEGA_MAX);
+  let lastPickedCatId = persistentSeenCats.length ? persistentSeenCats[persistentSeenCats.length - 1] : null;
+  let lastPickedMegaId = persistentSeenMega.length ? persistentSeenMega[persistentSeenMega.length - 1] : null;
+  let activeCategoryDeck = { key: "", ids: [] };
+  let activeMegaDeck = { key: "", ids: [] };
+
+  function pushUniqueChrono(arr, id, maxLen) {
+    const existingIdx = arr.indexOf(id);
+    if (existingIdx !== -1 && existingIdx === arr.length - 1) return false;
+    if (existingIdx !== -1) arr.splice(existingIdx, 1);
+    arr.push(id);
+    if (arr.length > maxLen) arr.splice(0, arr.length - maxLen);
+    return true;
+  }
+
+  function recordSeenCategoryId(id) {
+    if (!id || typeof id !== "string") return;
+    lastPickedCatId = id;
+    const deckIdx = activeCategoryDeck.ids.indexOf(id);
+    if (deckIdx !== -1) activeCategoryDeck.ids.splice(deckIdx, 1);
+    const changed = pushUniqueChrono(persistentSeenCats, id, SEEN_CATS_MAX);
+    if (changed) saveIdHistory(SEEN_CATS_KEY, persistentSeenCats, SEEN_CATS_MAX);
+    if (room) {
+      if (!Array.isArray(room.usedCategoryIds)) room.usedCategoryIds = persistentSeenCats.slice();
+      pushUniqueChrono(room.usedCategoryIds, id, SEEN_CATS_MAX);
+    }
+  }
+
+  function recordSeenMegaId(id) {
+    if (!id || typeof id !== "string") return;
+    lastPickedMegaId = id;
+    const deckIdx = activeMegaDeck.ids.indexOf(id);
+    if (deckIdx !== -1) activeMegaDeck.ids.splice(deckIdx, 1);
+    const changed = pushUniqueChrono(persistentSeenMega, id, SEEN_MEGA_MAX);
+    if (changed) saveIdHistory(SEEN_MEGA_KEY, persistentSeenMega, SEEN_MEGA_MAX);
+    if (room) {
+      if (!Array.isArray(room.usedMegaIds)) room.usedMegaIds = persistentSeenMega.slice();
+      pushUniqueChrono(room.usedMegaIds, id, SEEN_MEGA_MAX);
+    }
+  }
+
+  function drawFromPersistentDeck(opts) {
+    const pool = opts.pool || [];
+    if (!pool.length) return null;
+    if (pool.length === 1) {
+      opts.recordFn(pool[0].id);
+      return pool[0];
+    }
+
+    const deckRef = opts.deckRef;
+    const seenArr = opts.seenArr;
+    const roomUsedArr = opts.roomUsedArr;
+    const excludeId = opts.excludeId || null;
+    const lastId = opts.lastId || null;
+    const cooldownMax = opts.cooldownMax || 12;
+
+    const poolById = Object.create(null);
+    const poolIdSet = Object.create(null);
+    for (let i = 0; i < pool.length; i++) {
+      poolById[pool[i].id] = pool[i];
+      poolIdSet[pool[i].id] = true;
+    }
+
+    const seenSet = Object.create(null);
+    for (let i = 0; i < seenArr.length; i++) seenSet[seenArr[i]] = true;
+    if (Array.isArray(roomUsedArr)) {
+      for (let i = 0; i < roomUsedArr.length; i++) seenSet[roomUsedArr[i]] = true;
+    }
+
+    if (deckRef.key !== opts.deckKey) {
+      deckRef.key = opts.deckKey;
+      deckRef.ids = [];
+    } else {
+      deckRef.ids = deckRef.ids.filter(function (id) {
+        return !!poolIdSet[id] && !seenSet[id] && id !== excludeId;
+      });
+    }
+
+    if (deckRef.ids.length === 0) {
+      const unseenIds = [];
+      for (let i = 0; i < pool.length; i++) {
+        const cid = pool[i].id;
+        if (!seenSet[cid] && cid !== excludeId) unseenIds.push(cid);
+      }
+
+      if (unseenIds.length > 0) {
+        deckRef.ids = shuffleArrayCopy(unseenIds);
+      } else {
+        // Tutto il pool è stato giocato al 100%: sblocca SOLO le domande più vecchie di questo pool,
+        // mantenendo in cooldown le ultime giocate così non tornano mai subito indietro.
+        const combinedChrono = seenArr.slice();
+        if (Array.isArray(roomUsedArr)) {
+          for (let i = 0; i < roomUsedArr.length; i++) {
+            const rid = roomUsedArr[i];
+            if (combinedChrono.indexOf(rid) === -1) combinedChrono.push(rid);
+          }
+        }
+        const poolHistory = combinedChrono.filter(function (id) { return !!poolIdSet[id]; });
+        const keepRecentCount = Math.min(cooldownMax, Math.floor(pool.length / 2));
+        const keepSet = Object.create(null);
+        const startKeep = Math.max(0, poolHistory.length - keepRecentCount);
+        for (let i = startKeep; i < poolHistory.length; i++) {
+          keepSet[poolHistory[i]] = true;
+        }
+        if (excludeId && poolIdSet[excludeId] && Object.keys(keepSet).length < pool.length - 1) {
+          keepSet[excludeId] = true;
+        }
+
+        // Rimuove dalla cronologia SOLO le domande sbloccate di questo pool (non tocca altri pacchetti/difficoltà!)
+        for (let i = seenArr.length - 1; i >= 0; i--) {
+          const sid = seenArr[i];
+          if (poolIdSet[sid] && !keepSet[sid]) seenArr.splice(i, 1);
+        }
+        if (Array.isArray(roomUsedArr)) {
+          for (let i = roomUsedArr.length - 1; i >= 0; i--) {
+            const rid = roomUsedArr[i];
+            if (poolIdSet[rid] && !keepSet[rid]) roomUsedArr.splice(i, 1);
+          }
+        }
+        saveIdHistory(opts.storageKey, seenArr, opts.maxLen);
+
+        let freshIds = [];
+        for (let i = 0; i < pool.length; i++) {
+          const cid = pool[i].id;
+          if (!keepSet[cid] && cid !== excludeId) freshIds.push(cid);
+        }
+        if (freshIds.length === 0) {
+          for (let i = 0; i < pool.length; i++) {
+            if (pool[i].id !== excludeId) freshIds.push(pool[i].id);
+          }
+        }
+        deckRef.ids = shuffleArrayCopy(freshIds);
+      }
+
+      // Evita che la prima estratta del nuovo mazzo coincida con l'ultima appena giocata
+      if (deckRef.ids.length > 1) {
+        const topIdx = deckRef.ids.length - 1;
+        if (deckRef.ids[topIdx] === lastId || deckRef.ids[topIdx] === excludeId) {
+          const swapIdx = Math.floor(secureRandFloat() * topIdx);
+          const tmp = deckRef.ids[topIdx];
+          deckRef.ids[topIdx] = deckRef.ids[swapIdx];
+          deckRef.ids[swapIdx] = tmp;
+        }
+      }
+    }
+
+    const chosenId = deckRef.ids.pop();
+    const chosen = poolById[chosenId] || pool[0];
+    if (chosen) opts.recordFn(chosen.id);
+    return chosen;
+  }
+
+  function getQuestionDeckStats() {
+    const allCats = (window.AstroDB && window.AstroDB.CATEGORIES) ? window.AstroDB.CATEGORIES : [];
+    const seenCatSet = Object.create(null);
+    for (let i = 0; i < persistentSeenCats.length; i++) seenCatSet[persistentSeenCats[i]] = true;
+    let seenCatsInDb = 0;
+    for (let i = 0; i < allCats.length; i++) {
+      if (seenCatSet[allCats[i].id]) seenCatsInDb++;
+    }
+
+    const allMega = (window.AstroMega && window.AstroMega.QUESTIONS) ? window.AstroMega.QUESTIONS : [];
+    const seenMegaSet = Object.create(null);
+    for (let i = 0; i < persistentSeenMega.length; i++) seenMegaSet[persistentSeenMega[i]] = true;
+    let seenMegaInDb = 0;
+    for (let i = 0; i < allMega.length; i++) {
+      if (seenMegaSet[allMega[i].id]) seenMegaInDb++;
+    }
+
+    const stats = {
+      categoriesTotal: allCats.length,
+      categoriesSeen: seenCatsInDb,
+      categoriesRemaining: Math.max(0, allCats.length - seenCatsInDb),
+      megaTotal: allMega.length,
+      megaSeen: seenMegaInDb,
+      megaRemaining: Math.max(0, allMega.length - seenMegaInDb)
+    };
+    if (room && room.settings && window.AstroDB) {
+      const pool = window.AstroDB.getCategoriesForPack(room.settings.pack, room.settings.qDiff);
+      let seenInPool = 0;
+      for (let i = 0; i < pool.length; i++) {
+        if (seenCatSet[pool[i].id]) seenInPool++;
+      }
+      stats.currentPool = {
+        pack: room.settings.pack,
+        difficulty: room.settings.qDiff,
+        total: pool.length,
+        seen: seenInPool,
+        remaining: Math.max(0, pool.length - seenInPool)
+      };
+    }
+    console.log(
+      "[ASTROLION] Mazzo domande — Categorie viste: " + stats.categoriesSeen + "/" + stats.categoriesTotal +
+      " (rimanenti: " + stats.categoriesRemaining + ") | Mega viste: " +
+      stats.megaSeen + "/" + stats.megaTotal + " (rimanenti: " + stats.megaRemaining + ")"
+    );
+    return stats;
+  }
+
+  function resetQuestionHistory() {
+    persistentSeenCats.length = 0;
+    persistentSeenMega.length = 0;
+    lastPickedCatId = null;
+    lastPickedMegaId = null;
+    activeCategoryDeck = { key: "", ids: [] };
+    activeMegaDeck = { key: "", ids: [] };
+    if (room) {
+      room.usedCategoryIds = [];
+      room.usedMegaIds = [];
+    }
+    try {
+      localStorage.removeItem(SEEN_CATS_KEY);
+      localStorage.removeItem(SEEN_MEGA_KEY);
+    } catch (e) {}
+    console.log("[ASTROLION] Cronologia domande azzerata! Tutte le categorie e Mega Domande sono tornate disponibili.");
+    return true;
+  }
 
   const FUSE_PRESETS = {
     fast: { minMs: 8000, maxMs: 18000 },
@@ -388,8 +663,8 @@
       players: [me],
       chat: [],
       match: null,
-      usedCategoryIds: [],
-      usedMegaIds: []
+      usedCategoryIds: persistentSeenCats.slice(),
+      usedMegaIds: persistentSeenMega.slice()
     };
 
     roomHandlerRef = function (pkt, senderId) {
@@ -677,6 +952,9 @@
     } else if (pkt.type === "MATCH_START") {
       room.state = "PLAYING";
       room.match = pkt.match;
+      if (room.match && room.match.categoryId) {
+        recordSeenCategoryId(room.match.categoryId);
+      }
       enterArenaScreen();
     } else if (pkt.type === "MATCH_TICK" && room.match) {
       room.match.heat = pkt.heat;
@@ -1351,7 +1629,7 @@
         sound: "danger"
       };
     } else if (chosen === "swap_prompt") {
-      const newCat = pickNextCategory();
+      const newCat = pickNextCategory(m.categoryId);
       if (newCat && newCat.id !== m.categoryId) {
         m.categoryId = newCat.id;
         m.prompt = newCat.prompt;
@@ -1484,18 +1762,59 @@
   }
 
   // ==================== GAMEPLAY HOST ====================
-  function pickNextCategory() {
-    const pool = window.AstroDB.getCategoriesForPack(room.settings.pack, room.settings.qDiff);
-    const unused = pool.filter(function (c) {
-      return room.usedCategoryIds.indexOf(c.id) === -1;
-    });
-    const list = unused.length > 0 ? unused : pool;
-    const chosen = list[Math.floor(Math.random() * list.length)];
-    room.usedCategoryIds.push(chosen.id);
-    if (room.usedCategoryIds.length > Math.max(1, pool.length - 2)) {
-      room.usedCategoryIds = [chosen.id];
+  function pickNextCategory(excludeId) {
+    const pack = (room && room.settings && room.settings.pack) || "all";
+    const qDiff = (room && room.settings && room.settings.qDiff) || "all";
+    const pool = window.AstroDB.getCategoriesForPack(pack, qDiff);
+    if (!pool || !pool.length) return null;
+    if (room && !Array.isArray(room.usedCategoryIds)) {
+      room.usedCategoryIds = persistentSeenCats.slice();
     }
-    return chosen;
+    return drawFromPersistentDeck({
+      pool: pool,
+      deckKey: pack + "|" + qDiff + "|" + pool.length,
+      deckRef: activeCategoryDeck,
+      seenArr: persistentSeenCats,
+      roomUsedArr: room ? room.usedCategoryIds : null,
+      excludeId: excludeId || null,
+      lastId: lastPickedCatId,
+      cooldownMax: 12,
+      storageKey: SEEN_CATS_KEY,
+      maxLen: SEEN_CATS_MAX,
+      recordFn: recordSeenCategoryId
+    });
+  }
+
+  function pickNextMegaQuestion(pack, qDiff) {
+    if (!window.AstroMega || !Array.isArray(window.AstroMega.QUESTIONS)) return null;
+    const p = pack || "all";
+    const d = qDiff || "all";
+    let pool = window.AstroMega.QUESTIONS.slice();
+    if (d !== "all") {
+      const byDiff = pool.filter(function (q) { return q.difficulty === d; });
+      if (byDiff.length >= 4) pool = byDiff;
+    }
+    if (p !== "all") {
+      const byPack = pool.filter(function (q) { return q.pack === p; });
+      if (byPack.length >= 4) pool = byPack;
+    }
+    if (!pool.length) return null;
+    if (room && !Array.isArray(room.usedMegaIds)) {
+      room.usedMegaIds = persistentSeenMega.slice();
+    }
+    return drawFromPersistentDeck({
+      pool: pool,
+      deckKey: p + "|" + d + "|" + pool.length,
+      deckRef: activeMegaDeck,
+      seenArr: persistentSeenMega,
+      roomUsedArr: room ? room.usedMegaIds : null,
+      excludeId: null,
+      lastId: lastPickedMegaId,
+      cooldownMax: 10,
+      storageKey: SEEN_MEGA_KEY,
+      maxLen: SEEN_MEGA_MAX,
+      recordFn: recordSeenMegaId
+    });
   }
 
   function rollHiddenFuseMs() {
@@ -2218,9 +2537,7 @@
     cancelMegaBots();
 
     const m = room.match;
-    if (!room.usedMegaIds) room.usedMegaIds = [];
-    room.usedMegaIds.push(megaQ.id);
-    if (room.usedMegaIds.length > 40) room.usedMegaIds = [megaQ.id];
+    recordSeenMegaId(megaQ.id);
 
     m._megaQuestionDone = true;
     m.isMegaRound = true;
@@ -2264,6 +2581,7 @@
       phase: "MOD_INTRO",
       introMs: MEGA_INTRO_MS,
       isMegaRound: true,
+      megaQuestionId: m.megaQuestionId,
       megaRemainingSec: m.megaRemainingSec,
       categoryId: null,
       prompt: m.prompt,
@@ -2329,7 +2647,7 @@
         return false;
       }
     } else {
-      megaQ = window.AstroMega.pickMegaQuestion(room.settings.pack, room.settings.qDiff, room.usedMegaIds);
+      megaQ = pickNextMegaQuestion(room.settings.pack, room.settings.qDiff);
     }
 
     if (!megaQ) return false;
@@ -2540,7 +2858,7 @@
       m.activeModifier = { id: "hunt_leader", icon: "👑", title: "TUTTI CONTRO IL LEADER", desc: "La bomba rimbalza sempre verso " + leaderName + "!", color: "#ffc425", sound: "danger", stageClass: "mod-leader", turnsLeft: 4 };
     } else if (chosen === "swap_prompt") {
       m.activeModifier = null;
-      const newCat = pickNextCategory();
+      const newCat = pickNextCategory(m.categoryId);
       if (newCat) {
         m.categoryId = newCat.id;
         m.prompt = newCat.prompt;
@@ -2636,14 +2954,14 @@
       Math.random() <= MEGA_CHANCE;
 
     if (shouldTriggerMega) {
-      const megaQ = window.AstroMega.pickMegaQuestion(room.settings.pack, room.settings.qDiff, room.usedMegaIds);
+      const megaQ = pickNextMegaQuestion(room.settings.pack, room.settings.qDiff);
       if (megaQ) {
         hostLaunchMegaQuestion(megaQ, nextIdx, nextSeqNum);
         return;
       }
     }
 
-    const cat = pickNextCategory();
+    const cat = pickNextCategory(m.categoryId);
     const newFuse = rollHiddenFuseMs(nextSeqNum);
     const prevHadAnyMod = !!m._hadAnyModInSeq;
     const roundsDry = prevHadAnyMod ? 0 : (m._roundsWithoutMod || 0);
@@ -3047,6 +3365,7 @@
     if (ev.swappedCategory && ev.swappedCategory.categoryId) {
       m.categoryId = ev.swappedCategory.categoryId;
       m.prompt = ev.swappedCategory.prompt;
+      recordSeenCategoryId(ev.swappedCategory.categoryId);
       m.usedCanonicalMap = Object.create(null);
       m.usedWordsList = [];
       $("used-answers-list").innerHTML = "";
@@ -3353,6 +3672,7 @@
     if (ev.swappedCategory && ev.swappedCategory.categoryId) {
       m.categoryId = ev.swappedCategory.categoryId;
       m.prompt = ev.swappedCategory.prompt;
+      recordSeenCategoryId(ev.swappedCategory.categoryId);
       m.usedCanonicalMap = Object.create(null);
       m.usedWordsList = [];
       $("used-answers-list").innerHTML = "";
@@ -3637,6 +3957,8 @@
     m.phase = ev.phase || "TURN";
     m.isMegaRound = !!ev.isMegaRound;
     m.megaRemainingSec = ev.megaRemainingSec || 0;
+    if (ev.categoryId) recordSeenCategoryId(ev.categoryId);
+    if (ev.isMegaRound && ev.megaQuestionId) recordSeenMegaId(ev.megaQuestionId);
     m.categoryId = ev.categoryId;
     m.prompt = ev.prompt;
     m.holderIndex = ev.holderIndex;
@@ -5278,6 +5600,8 @@
   window.mega = hostForceMegaQuestion;
   window.forceMod = hostForceModifier;
   window.mod = hostForceModifier;
+  window.questionStats = getQuestionDeckStats;
+  window.resetQuestions = resetQuestionHistory;
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);
