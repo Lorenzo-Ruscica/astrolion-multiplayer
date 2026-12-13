@@ -952,6 +952,23 @@ body.crt-on .crt-overlay {
   box-shadow: 0 0 18px rgba(255, 196, 37, 0.35), 0 6px 0 #000;
 }
 
+.orbital-stage-wrap.mod-mega {
+  border-color: var(--quasar-gold);
+  box-shadow: 0 0 28px rgba(255, 228, 94, 0.52), 0 6px 0 #000;
+}
+
+.arena-prompt-box.mod-mega-prompt {
+  border-color: var(--quasar-gold);
+  background: linear-gradient(180deg, #4b1d5e 0%, #1d1545 100%);
+  box-shadow: 0 0 22px rgba(255, 228, 94, 0.42), 0 5px 0 #000;
+}
+
+.arena-console.mod-mega-turn {
+  border-color: var(--quasar-gold);
+  box-shadow: 0 0 24px rgba(255, 228, 94, 0.45), 0 6px 0 #000;
+  background: linear-gradient(180deg, #3a230b 0%, #17102c 100%);
+}
+
 .arena-prompt-box.mod-blink-prompt .prompt-question {
   animation: blinkPrompt 2.4s ease-in-out infinite;
 }
@@ -1237,6 +1254,12 @@ body.crt-on .crt-overlay {
   color: #fff;
   background: linear-gradient(90deg, #db2777, #9333ea, #2563eb);
   border-color: #fde047;
+}
+.t-mega     {
+  color: #0b0e1e;
+  background: linear-gradient(90deg, #fde047, #ff9f1c, #fde047);
+  border-color: #ffffff;
+  font-weight: 700;
 }
 
 /* Console Input Giocatore */

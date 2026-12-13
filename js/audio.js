@@ -191,7 +191,13 @@
     },
 
     playModifier: function (kind) {
-      if (kind === "danger") {
+      if (kind === "jackpot") {
+        // Fanfara epica Mega Domanda (Vittoria Istantanea!)
+        const notes = [392, 523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+        notes.forEach(function (f, i) {
+          tone(f, 0.14, "square", 0.09, null, i * 0.065);
+        });
+      } else if (kind === "danger") {
         // Allarme acuto per Turbo / Supernova Critica / Boomerang
         tone(520, 0.07, "sawtooth", 0.08, 660, 0);
         tone(660, 0.07, "sawtooth", 0.08, 880, 0.08);

@@ -84,12 +84,23 @@
   let hostTickInterval = null;
   let cancelActiveBotFn = null;
   let modIntroTimer = null;
+  let megaBotTimers = [];
   let lastBeepAt = 0;
   let pendingUpdateVer = null;
   let notifiedUpdateVer = null;
 
   const MOD_ROUND_INTRO_MS = 3000;
   const MOD_MID_INTRO_MS = 2200;
+  const MEGA_INTRO_MS = 3500;
+  const MEGA_DURATION_MS = 22000;
+  const MEGA_CHANCE = 0.08; // raro: 8% a ogni round dal 2° in poi (max 1 a partita)
+
+  function cancelMegaBots() {
+    for (let i = 0; i < megaBotTimers.length; i++) {
+      clearTimeout(megaBotTimers[i]);
+    }
+    megaBotTimers = [];
+  }
 
   const arenaFx = {
     particles: [],
@@ -308,8 +319,10 @@
 
   function teardownCurrentRoom() {
     if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+    cancelMegaBots();
     if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
     hideModIntroOverlay();
+    if ($("input-answer")) $("input-answer").type = "text";
     if (hostTickInterval) { clearInterval(hostTickInterval); hostTickInterval = null; }
     if (directoryAnnounceInterval) { clearInterval(directoryAnnounceInterval); directoryAnnounceInterval = null; }
     if (matchmakingTimer) { clearInterval(matchmakingTimer); matchmakingTimer = null; }
@@ -360,7 +373,8 @@
       players: [me],
       chat: [],
       match: null,
-      usedCategoryIds: []
+      usedCategoryIds: [],
+      usedMegaIds: []
     };
 
     roomHandlerRef = function (pkt, senderId) {
@@ -602,7 +616,11 @@
           });
         }
       } else if (pkt.type === "SUBMIT_ANSWER" && room.state === "PLAYING") {
-        hostProcessAnswerSubmission(senderId, pkt.answer);
+        if (room.match && room.match.phase === "MEGA_RACE") {
+          hostProcessMegaAnswer(senderId, pkt.answer);
+        } else {
+          hostProcessAnswerSubmission(senderId, pkt.answer);
+        }
       }
       return;
     }
@@ -651,6 +669,7 @@
       if (pkt.speedMult) room.match.speedMult = pkt.speedMult;
       if (pkt.modSpeedMult) room.match.modSpeedMult = pkt.modSpeedMult;
       if (pkt.direction) room.match.direction = pkt.direction;
+      if (typeof pkt.megaRemainingSec === "number") room.match.megaRemainingSec = pkt.megaRemainingSec;
     } else if (pkt.type === "MODIFIER_SYNC" && room.match) {
       room.match.modifiersEnabled = !!pkt.modifiersEnabled;
       room.match.activeModifier = pkt.activeModifier || null;
@@ -668,6 +687,12 @@
       }
     } else if (pkt.type === "TURN_RESUME" && room.match) {
       applyTurnResumeEvent(pkt);
+    } else if (pkt.type === "MEGA_START" && room.match) {
+      applyMegaStartEvent(pkt);
+    } else if (pkt.type === "MEGA_SOLVED" && room.match) {
+      applyMegaSolvedEvent(pkt);
+    } else if (pkt.type === "MEGA_TIMEOUT" && room.match) {
+      applyMegaTimeoutEvent(pkt);
     } else if (pkt.type === "TYPING_SYNC" && room.match) {
       room.match.liveTypingText = pkt.text || "";
       updateHolderStripUI();
@@ -1530,6 +1555,10 @@
       _hadAnyModPrevSeq: false,
       _roundsWithoutMod: initMod ? 0 : 1,
       _midEventsInSeq: 0,
+      _megaQuestionDone: false,
+      isMegaRound: false,
+      megaQuestionId: null,
+      megaRemainingSec: 0,
       isEscalating: room.settings.fuse === "escalating",
       _fuseTotalMs: fuseMs,
       _fuseRemainingMs: fuseMs,
@@ -1553,6 +1582,19 @@
       if (!room || !room.isHost || room.state !== "PLAYING" || !room.match) return;
       if (room.match.phase !== "MOD_INTRO") return;
       const m = room.match;
+
+      if (m.isMegaRound) {
+        const megaStartPkt = {
+          type: "MEGA_START",
+          sequenceNum: m.sequenceNum,
+          durationMs: MEGA_DURATION_MS
+        };
+        applyMegaStartEvent(megaStartPkt);
+        broadcastRoomPacket(megaStartPkt);
+        scheduleMegaBots();
+        return;
+      }
+
       const payload = {
         type: "TURN_RESUME",
         sequenceNum: m.sequenceNum,
@@ -1563,6 +1605,125 @@
       broadcastRoomPacket(payload);
       scheduleBotIfNeeded();
     }, durationMs || MOD_ROUND_INTRO_MS);
+  }
+
+  function scheduleMegaBots() {
+    cancelMegaBots();
+    if (!room || !room.isHost || !room.match) return;
+    const m = room.match;
+    if (m.phase !== "MEGA_RACE" || !m.megaQuestionId || !window.AstroMega) return;
+    const q = window.AstroMega.getMegaQuestionById(m.megaQuestionId);
+    if (!q) return;
+
+    m.players.forEach(function (p) {
+      if (!p.isBot || !p.alive) return;
+      const sk = p.skill || room.settings.botSkill || "normal";
+      const knowChance = sk === "hard" ? 0.62 : (sk === "easy" ? 0.24 : 0.42);
+      if (Math.random() > knowChance) return;
+
+      const minDelay = sk === "hard" ? 6800 : (sk === "easy" ? 12500 : 9200);
+      const maxDelay = sk === "hard" ? 14200 : (sk === "easy" ? 19500 : 17200);
+      const delayMs = Math.round(minDelay + Math.random() * (maxDelay - minDelay));
+
+      const t = setTimeout(function () {
+        if (!room || !room.isHost || room.state !== "PLAYING" || !room.match) return;
+        if (room.match.phase !== "MEGA_RACE" || room.match.megaQuestionId !== q.id) return;
+        hostProcessMegaAnswer(p.id, q.display);
+      }, delayMs);
+      megaBotTimers.push(t);
+    });
+  }
+
+  function hostProcessMegaAnswer(playerId, rawText) {
+    if (!room || !room.isHost || !room.match || !window.AstroMega) return;
+    const m = room.match;
+    if (m.phase !== "MEGA_RACE" || !m.megaQuestionId) return;
+
+    const player = m.players.find(function (p) { return p.id === playerId; });
+    if (!player || !player.alive) return;
+
+    const check = window.AstroMega.validateMegaAnswer(m.megaQuestionId, rawText);
+    if (!check.ok) {
+      if (playerId === window.AstroNet.peerId) {
+        showLocalAnswerRejected(check.message, "not_found");
+      } else if (!player.isBot) {
+        broadcastRoomPacket({
+          type: "ANSWER_REJECTED",
+          targetId: playerId,
+          reason: "not_found",
+          message: check.message
+        });
+      }
+      return;
+    }
+
+    // VITTORIA ISTANTANEA CON MEGA DOMANDA!
+    cancelMegaBots();
+    m.phase = "MEGA_WON";
+
+    const bonusPts = 250;
+    player.answersCount++;
+    player.points += bonusPts;
+    player.shardsEarned += 50;
+    player.megaWinner = true;
+
+    const megaRecord = {
+      word: check.display,
+      playerName: player.name,
+      playerId: player.id,
+      tier: 120,
+      points: bonusPts,
+      tierLabel: "🌟 MEGA JACKPOT!",
+      cssClass: "t-mega",
+      prompt: m.prompt
+    };
+    if (!m.rareAnswersLog) m.rareAnswersLog = [];
+    m.rareAnswersLog.push(megaRecord);
+    m.rarestInMatch = megaRecord;
+
+    const solvedPkt = {
+      type: "MEGA_SOLVED",
+      winnerId: player.id,
+      winnerName: player.name,
+      answer: check.display,
+      points: bonusPts,
+      prompt: m.prompt,
+      playerStats: {
+        answersCount: player.answersCount,
+        points: player.points
+      }
+    };
+
+    applyMegaSolvedEvent(solvedPkt);
+    broadcastRoomPacket(solvedPkt);
+
+    setTimeout(function () {
+      if (!room || !room.isHost || room.state !== "PLAYING") return;
+      hostFinishMatch(player, true);
+    }, 2400);
+  }
+
+  function hostMegaTimeout() {
+    if (!room || !room.isHost || !room.match || !window.AstroMega) return;
+    const m = room.match;
+    if (m.phase !== "MEGA_RACE") return;
+
+    cancelMegaBots();
+    m.phase = "EXPLOSION";
+    const q = window.AstroMega.getMegaQuestionById(m.megaQuestionId);
+    const ans = q ? q.display : "—";
+
+    const timeoutPkt = {
+      type: "MEGA_TIMEOUT",
+      answer: ans
+    };
+    applyMegaTimeoutEvent(timeoutPkt);
+    broadcastRoomPacket(timeoutPkt);
+
+    setTimeout(function () {
+      if (!room || !room.isHost || room.state !== "PLAYING") return;
+      hostStartNextSequence();
+    }, 2600);
   }
 
   function buildPublicMatchSnapshot() {
@@ -1607,6 +1768,29 @@
       const dt = now - lastMs;
       lastMs = now;
       const m = room.match;
+
+      if (m.phase === "MEGA_RACE") {
+        m._fuseRemainingMs -= dt;
+        const rawMegaRatio = 1 - Math.max(0, m._fuseRemainingMs) / MEGA_DURATION_MS;
+        m.heat = Math.max(0.08, Math.min(0.98, rawMegaRatio));
+        m.megaRemainingSec = Math.max(0, Math.ceil(m._fuseRemainingMs / 1000));
+
+        netSyncAccum += dt;
+        if (netSyncAccum >= 200) {
+          netSyncAccum = 0;
+          broadcastRoomPacket({
+            type: "MATCH_TICK",
+            heat: m.heat,
+            holderId: m.holderId,
+            megaRemainingSec: m.megaRemainingSec
+          });
+        }
+
+        if (m._fuseRemainingMs <= 0) {
+          hostMegaTimeout();
+        }
+        return;
+      }
 
       if (m.phase !== "TURN") return;
 
@@ -1972,10 +2156,89 @@
 
   function hostStartNextSequence() {
     if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+    cancelMegaBots();
     const m = room.match;
-    const cat = pickNextCategory();
     const nextIdx = m.players[m.holderIndex].alive ? m.holderIndex : getNextAliveIndex(m.holderIndex, 1, 1);
     const nextSeqNum = m.sequenceNum + 1;
+    const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
+
+    // Raro evento speciale: 🌟 MEGA DOMANDA a risposta unica (dal round 2+, max 1 a partita)
+    const shouldTriggerMega =
+      m.modifiersEnabled &&
+      !m._megaQuestionDone &&
+      nextSeqNum >= 2 &&
+      aliveCount >= 2 &&
+      window.AstroMega &&
+      Math.random() <= MEGA_CHANCE;
+
+    if (shouldTriggerMega) {
+      const megaQ = window.AstroMega.pickMegaQuestion(room.settings.pack, room.settings.qDiff, room.usedMegaIds);
+      if (megaQ) {
+        if (!room.usedMegaIds) room.usedMegaIds = [];
+        room.usedMegaIds.push(megaQ.id);
+        if (room.usedMegaIds.length > 40) room.usedMegaIds = [megaQ.id];
+
+        m._megaQuestionDone = true;
+        m.isMegaRound = true;
+        m.megaQuestionId = megaQ.id;
+        m.megaRemainingSec = Math.ceil(MEGA_DURATION_MS / 1000);
+        m.sequenceNum = nextSeqNum;
+        m.passesInSeq = 0;
+        m.speedMult = 1.0;
+        m.modSpeedMult = 1.0;
+        m.direction = 1;
+        m.activeModifier = {
+          id: "mega_question",
+          icon: "🌟",
+          title: "MEGA DOMANDA · VITTORIA ISTANTANEA!",
+          desc: "Una sola risposta esatta: tutti scrivono insieme, il PRIMO vince la partita!",
+          color: "#ffe45e",
+          sound: "jackpot",
+          stageClass: "mod-mega",
+          turnsLeft: 0
+        };
+        m._hadRoundMod = true;
+        m._hadAnyModInSeq = true;
+        m._roundsWithoutMod = 0;
+        m._midEventsInSeq = 0;
+        m.phase = "MOD_INTRO";
+        m.introMs = MEGA_INTRO_MS;
+        m.categoryId = null;
+        m.prompt = megaQ.prompt;
+        m.holderIndex = nextIdx;
+        m.holderId = m.players[nextIdx].id;
+        m.liveTypingText = "";
+        m.usedCanonicalMap = Object.create(null);
+        m.usedWordsList = [];
+        m._fuseTotalMs = MEGA_DURATION_MS;
+        m._fuseRemainingMs = MEGA_DURATION_MS;
+        m.heat = 0.08;
+
+        const megaSeqPayload = {
+          type: "NEW_SEQUENCE",
+          sequenceNum: m.sequenceNum,
+          phase: "MOD_INTRO",
+          introMs: MEGA_INTRO_MS,
+          isMegaRound: true,
+          megaRemainingSec: m.megaRemainingSec,
+          categoryId: null,
+          prompt: m.prompt,
+          holderIndex: m.holderIndex,
+          holderId: m.holderId,
+          speedMult: 1.0,
+          modSpeedMult: 1.0,
+          direction: 1,
+          activeModifier: Object.assign({}, m.activeModifier)
+        };
+
+        applyNewSequenceEvent(megaSeqPayload);
+        broadcastRoomPacket(megaSeqPayload);
+        hostScheduleModIntroResume(MEGA_INTRO_MS);
+        return;
+      }
+    }
+
+    const cat = pickNextCategory();
     const newFuse = rollHiddenFuseMs(nextSeqNum);
     const prevHadAnyMod = !!m._hadAnyModInSeq;
     const roundsDry = prevHadAnyMod ? 0 : (m._roundsWithoutMod || 0);
@@ -1983,6 +2246,9 @@
     const nextDir = (nextMod && nextMod.id === "reverse") ? -1 : 1;
     const nextPhase = nextMod ? "MOD_INTRO" : "TURN";
 
+    m.isMegaRound = false;
+    m.megaQuestionId = null;
+    m.megaRemainingSec = 0;
     m.sequenceNum = nextSeqNum;
     m.passesInSeq = 0;
     m.speedMult = computeEscalationSpeed(room.settings.fuse, m.sequenceNum, 0);
@@ -2052,14 +2318,16 @@
     }
   }
 
-  function hostFinishMatch(winner) {
+  function hostFinishMatch(winner, wonByMega) {
     if (!room || !room.isHost || !room.match) return;
     if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+    cancelMegaBots();
     const m = room.match;
     m.phase = "ENDED";
     room.state = "RESULTS";
 
     const standings = m.players.slice().sort(function (a, b) {
+      if (!!a.megaWinner !== !!b.megaWinner) return a.megaWinner ? -1 : 1;
       if (a.alive !== b.alive) return a.alive ? -1 : 1;
       if (a.eliminatedOrder !== b.eliminatedOrder) return b.eliminatedOrder - a.eliminatedOrder;
       return b.points - a.points;
@@ -2084,6 +2352,7 @@
     const overPayload = {
       type: "MATCH_OVER",
       winner: winner,
+      wonByMega: !!wonByMega,
       standings: standings,
       totalPlayers: m.players.length,
       sequencesPlayed: m.sequenceNum,
@@ -2186,6 +2455,79 @@
     focusInputIfMyTurn();
   }
 
+  function applyMegaStartEvent(ev) {
+    hideModIntroOverlay();
+    if (!room || !room.match) return;
+    const m = room.match;
+    m.phase = "MEGA_RACE";
+    m.isMegaRound = true;
+    m.megaRemainingSec = Math.ceil((ev.durationMs || MEGA_DURATION_MS) / 1000);
+    m.heat = 0.08;
+    $("input-answer").value = "";
+    $("answer-feedback").textContent = "🌟 TUTTI INSIEME! Il primo che indovina VINCE SUBITO!";
+    $("answer-feedback").className = "answer-feedback ok";
+
+    window.AstroAudio.playTurnAlert();
+    refreshArenaHUD();
+    focusInputIfMyTurn();
+  }
+
+  function applyMegaSolvedEvent(ev) {
+    hideModIntroOverlay();
+    if (!room || !room.match) return;
+    const m = room.match;
+    m.phase = "MEGA_WON";
+
+    const winnerPlayer = m.players.find(function (pl) { return pl.id === ev.winnerId; });
+    if (winnerPlayer && ev.playerStats) {
+      winnerPlayer.answersCount = ev.playerStats.answersCount;
+      winnerPlayer.points = ev.playerStats.points;
+    }
+
+    const entryEl = document.createElement("div");
+    entryEl.className = "feed-entry";
+    entryEl.innerHTML =
+      '<div class="feed-entry-top">' +
+        '<span class="feed-word">' + escapeHtml(ev.answer) + '</span>' +
+        '<span class="tier-pill t-mega">🌟 MEGA +' + (ev.points || 250) + '</span>' +
+      '</div>' +
+      '<small style="color:#ffe45e">' + escapeHtml(ev.winnerName) + ' · VITTORIA ISTANTANEA!</small>';
+    $("arena-answer-feed").prepend(entryEl);
+
+    spawnSupernovaParticles();
+    window.AstroAudio.playModifier("jackpot");
+    showArenaFloatingBanner(
+      "🏆 MEGA DOMANDA VINTA DA " + escapeHtml(ev.winnerName) + "! Risposta: «" + escapeHtml(ev.answer) + "»",
+      "#ffe45e",
+      2400
+    );
+
+    if (ev.winnerId === window.AstroNet.peerId) {
+      $("input-answer").value = "";
+      $("answer-feedback").textContent = "🏆 ESATTA! Hai vinto la partita con la Mega Domanda!";
+      $("answer-feedback").className = "answer-feedback ok";
+    }
+    refreshArenaHUD();
+  }
+
+  function applyMegaTimeoutEvent(ev) {
+    hideModIntroOverlay();
+    if (!room || !room.match) return;
+    const m = room.match;
+    m.phase = "EXPLOSION";
+    m.megaRemainingSec = 0;
+
+    window.AstroAudio.playReject();
+    showArenaFloatingBanner(
+      "⏰ TEMPO SCADUTO! La risposta era: «" + escapeHtml(ev.answer || "—") + "»",
+      "#ffc425",
+      2500
+    );
+    $("answer-feedback").textContent = "⏰ Nessuno ha indovinato! Era: " + (ev.answer || "—");
+    $("answer-feedback").className = "answer-feedback err";
+    refreshArenaHUD();
+  }
+
   function enterArenaScreen() {
     arenaFx.particles = [];
     arenaFx.passBolt = null;
@@ -2229,12 +2571,15 @@
 
     const modClasses = [
       "mod-zero-g", "mod-turbo", "mod-freeze", "mod-critical", "mod-double", "mod-reverse",
-      "mod-hidden-fuse", "mod-no-buffer", "mod-leader"
+      "mod-hidden-fuse", "mod-no-buffer", "mod-leader", "mod-mega"
     ];
     modClasses.forEach(function (c) { stage.classList.remove(c); });
     usedWrap.classList.remove("mod-blackout");
     if (feedWrap) feedWrap.classList.remove("mod-blackout");
-    if (promptBox) promptBox.classList.remove("mod-blink-prompt");
+    if (promptBox) {
+      promptBox.classList.remove("mod-blink-prompt");
+      promptBox.classList.remove("mod-mega-prompt");
+    }
     if (consoleEl) consoleEl.classList.remove("mod-password");
     if (inputEl && inputEl.type !== "text") inputEl.type = "text";
 
@@ -2280,6 +2625,9 @@
       if (mod.id === "blink_prompt" && promptBox) {
         promptBox.classList.add("mod-blink-prompt");
       }
+      if (mod.id === "mega_question" && promptBox) {
+        promptBox.classList.add("mod-mega-prompt");
+      }
       if (mod.id === "password_input") {
         if (consoleEl) consoleEl.classList.add("mod-password");
         if (inputEl) inputEl.type = "password";
@@ -2312,18 +2660,26 @@
     $("used-sub-count").textContent = String(m.usedWordsList.length);
 
     const me = m.players.find(function (p) { return p.id === window.AstroNet.peerId; });
-    const isMyTurn = m.phase === "TURN" && m.holderId === window.AstroNet.peerId;
+    const isMegaRace = m.phase === "MEGA_RACE";
+    const isMyTurn = (m.phase === "TURN" && m.holderId === window.AstroNet.peerId) || (isMegaRace && !!(me && me.alive));
     const consoleEl = $("arena-console");
-    consoleEl.classList.toggle("my-turn", isMyTurn);
+    consoleEl.classList.toggle("my-turn", isMyTurn && !isMegaRace);
+    consoleEl.classList.toggle("mod-mega-turn", isMegaRace && !!(me && me.alive));
 
     if (!me || !me.alive) {
       $("input-answer").placeholder = "Sei stato eliminato (spettatore)";
       $("input-answer").disabled = true;
       $("btn-submit-answer").disabled = true;
     } else if (m.phase === "MOD_INTRO") {
-      $("input-answer").placeholder = "Leggi il modificatore... Avvio tra poco!";
+      $("input-answer").placeholder = m.isMegaRound
+        ? "🌟 MEGA DOMANDA! Preparati a scrivere subito..."
+        : "Leggi il modificatore... Avvio tra poco!";
       $("input-answer").disabled = false;
       $("btn-submit-answer").disabled = true;
+    } else if (isMegaRace) {
+      $("input-answer").placeholder = "🌟 SCRIVI LA RISPOSTA! Il primo vince la partita!";
+      $("input-answer").disabled = false;
+      $("btn-submit-answer").disabled = false;
     } else if (isMyTurn) {
       $("input-answer").placeholder = "Tocca a te! Scrivi la risposta e premi Invio...";
       $("input-answer").disabled = false;
@@ -2346,7 +2702,22 @@
     const isBlackout = !!(m.activeModifier && m.activeModifier.id === "blackout");
     const isPassword = !!(m.activeModifier && m.activeModifier.id === "password_input");
     const comboNeedsOneMore = !!(m.activeModifier && m.activeModifier.id === "double_answer" && m.activeModifier.comboLeft === 1);
+    if (m.phase === "MEGA_RACE") {
+      $("holder-name-label").textContent = "🌟 TUTTI RISPONDONO INSIEME! Il primo che indovina vince!";
+      $("holder-typing-preview").textContent = "";
+      return;
+    }
+    if (m.phase === "MEGA_WON") {
+      $("holder-name-label").textContent = "🏆 MEGA DOMANDA RISOLTA!";
+      $("holder-typing-preview").textContent = "";
+      return;
+    }
     if (m.phase === "MOD_INTRO") {
+      if (m.isMegaRound) {
+        $("holder-name-label").textContent = "🌟 MEGA DOMANDA IN ARRIVO! Tutti pronti sulla tastiera!";
+        $("holder-typing-preview").textContent = "";
+        return;
+      }
       const nextIsMe = m.holderId === window.AstroNet.peerId;
       $("holder-name-label").textContent = nextIsMe
         ? "⏳ Preparati! Inizi tu..."
@@ -2636,6 +3007,8 @@
     hideModIntroOverlay();
     m.sequenceNum = ev.sequenceNum;
     m.phase = ev.phase || "TURN";
+    m.isMegaRound = !!ev.isMegaRound;
+    m.megaRemainingSec = ev.megaRemainingSec || 0;
     m.categoryId = ev.categoryId;
     m.prompt = ev.prompt;
     m.holderIndex = ev.holderIndex;
@@ -2662,14 +3035,16 @@
 
     if (m.phase === "MOD_INTRO" && m.activeModifier) {
       showModIntroOverlay({
-        kicker: "MODIFICATORE DEL ROUND",
+        kicker: m.isMegaRound ? "🌟 EVENTO RARISSIMO! 🌟" : "MODIFICATORE DEL ROUND",
         icon: m.activeModifier.icon,
         title: m.activeModifier.title,
         desc: m.activeModifier.desc,
         color: m.activeModifier.color,
         sound: m.activeModifier.sound,
-        durationMs: ev.introMs || MOD_ROUND_INTRO_MS,
-        hint: "Leggi l'effetto: il round parte tra poco..."
+        durationMs: ev.introMs || (m.isMegaRound ? MEGA_INTRO_MS : MOD_ROUND_INTRO_MS),
+        hint: m.isMegaRound
+          ? "Mani sulla tastiera! Tra poco si parte tutti insieme..."
+          : "Leggi l'effetto: il round parte tra poco..."
       });
     } else if (m.activeModifier) {
       window.AstroAudio.playModifier(m.activeModifier.sound);
@@ -2743,9 +3118,11 @@
     refreshProfileUI();
 
     $("results-winner-title").textContent = iWon
-      ? "🏆 Hai vinto!"
+      ? (ev.wonByMega ? "🌟 Vittoria con MEGA DOMANDA!" : "🏆 Hai vinto!")
       : "👑 Vince " + (ev.winner ? ev.winner.name : "il campione");
-    $("results-subtitle").textContent = ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round";
+    $("results-subtitle").textContent =
+      (ev.wonByMega ? "🌟 Risolta la Mega Domanda! · " : "") +
+      ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round";
 
     window.AstroSprites.renderAvatarToCanvas(
       $("winner-avatar-canvas"),
@@ -2884,7 +3261,7 @@
         const displayHeat = isHiddenFuse ? 0.22 : m.heat;
 
         const effectiveSpd = (m.speedMult || 1.0) * (m.modSpeedMult || 1.0);
-        if (m.phase === "TURN") {
+        if (m.phase === "TURN" || m.phase === "MEGA_RACE") {
           if (isHiddenFuse) {
             if (now - lastBeepAt >= 760) {
               lastBeepAt = now;
@@ -2901,17 +3278,19 @@
         }
 
         // Anello orbitale (cambia verso e tinta in base ai modificatori attivi)
-        ctx.fillStyle = modId === "freeze"
-          ? "rgba(103, 232, 249, 0.55)"
-          : (modId === "turbo"
-            ? "rgba(255, 140, 36, 0.55)"
-            : (modId === "critical_bomb" || modId === "no_buffer"
-              ? "rgba(255, 51, 112, 0.52)"
-              : (modId === "double_pts" || modId === "steal_points" || modId === "hunt_leader"
-                ? "rgba(255, 228, 94, 0.48)"
-                : (isHiddenFuse
-                  ? "rgba(148, 163, 184, 0.45)"
-                  : (dir === -1 ? "rgba(223, 87, 247, 0.52)" : "rgba(82, 113, 255, 0.28)")))));
+        ctx.fillStyle = (m.phase === "MEGA_RACE" || modId === "mega_question")
+          ? "rgba(255, 228, 94, 0.72)"
+          : (modId === "freeze"
+            ? "rgba(103, 232, 249, 0.55)"
+            : (modId === "turbo"
+              ? "rgba(255, 140, 36, 0.55)"
+              : (modId === "critical_bomb" || modId === "no_buffer"
+                ? "rgba(255, 51, 112, 0.52)"
+                : (modId === "double_pts" || modId === "steal_points" || modId === "hunt_leader"
+                  ? "rgba(255, 228, 94, 0.48)"
+                  : (isHiddenFuse
+                    ? "rgba(148, 163, 184, 0.45)"
+                    : (dir === -1 ? "rgba(223, 87, 247, 0.52)" : "rgba(82, 113, 255, 0.28)"))))));
         for (let d = 0; d < 56; d++) {
           const a = (d / 56) * Math.PI * 2 + now * 0.00025 * dir;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
@@ -2954,8 +3333,21 @@
         const isExploding = Date.now() < arenaFx.explodingUntil;
         window.AstroSprites.drawSupernovaCore(ctx, cx, cy, displayHeat, now, isExploding);
 
-        // Indicatore pixel velocità (Modalità Accelerazione o modificatore Turbo / Zero Assoluto)
-        if (m.isEscalating || (m.modSpeedMult && m.modSpeedMult !== 1.0)) {
+        // Indicatore pixel countdown durante MEGA_RACE oppure velocità in Accelerazione / Turbo / Zero Assoluto
+        if (m.phase === "MEGA_RACE") {
+          const secLeft = typeof m.megaRemainingSec === "number" ? m.megaRemainingSec : 22;
+          const megaText = "🌟 " + secLeft + "s · TUTTI INSIEME!";
+          ctx.font = "bold 13px Silkscreen, monospace";
+          ctx.textAlign = "center";
+          const mw = Math.ceil(ctx.measureText(megaText).width) + 18;
+          ctx.fillStyle = "rgba(4, 6, 16, 0.94)";
+          ctx.fillRect(Math.round(cx - mw / 2), cy + 52, mw, 22);
+          ctx.strokeStyle = secLeft <= 5 ? "#ff3370" : "#ffe45e";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(Math.round(cx - mw / 2), cy + 52, mw, 22);
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.fillText(megaText, cx, cy + 68);
+        } else if (m.isEscalating || (m.modSpeedMult && m.modSpeedMult !== 1.0)) {
           const spdVal = effectiveSpd.toFixed(1) + "x";
           const spdIcon = effectiveSpd < 0.95 ? "🧊 " : "⚡ ";
           const spdText = spdIcon + spdVal;
@@ -2992,16 +3384,21 @@
         for (let i = 0; i < total; i++) {
           const p = m.players[i];
           const seat = getSeatCoords(i, total, cx, cy, rx, ry);
+          const isMegaActive = m.phase === "MEGA_RACE" && p.alive;
           const isHolder = i === m.holderIndex && m.phase === "TURN";
           const isMe = p.id === window.AstroNet.peerId;
 
-          ctx.fillStyle = isHolder
-            ? "rgba(255, 51, 112, 0.36)"
-            : (isMe ? "rgba(34, 230, 255, 0.22)" : "rgba(18, 26, 62, 0.85)");
+          ctx.fillStyle = isMegaActive
+            ? "rgba(255, 228, 94, 0.24)"
+            : (isHolder
+              ? "rgba(255, 51, 112, 0.36)"
+              : (isMe ? "rgba(34, 230, 255, 0.22)" : "rgba(18, 26, 62, 0.85)"));
           ctx.fillRect(seat.x - 34, seat.y - 26, 68, 52);
 
-          ctx.strokeStyle = isHolder ? "#ff3370" : (p.shield && p.alive ? "#12f29d" : (isMe ? "#22e6ff" : "#324696"));
-          ctx.lineWidth = isHolder || (p.shield && p.alive) ? 3 : 2;
+          ctx.strokeStyle = isMegaActive
+            ? "#ffe45e"
+            : (isHolder ? "#ff3370" : (p.shield && p.alive ? "#12f29d" : (isMe ? "#22e6ff" : "#324696")));
+          ctx.lineWidth = isMegaActive || isHolder || (p.shield && p.alive) ? 3 : 2;
           ctx.strokeRect(seat.x - 34, seat.y - 26, 68, 52);
 
           window.AstroSprites.drawAvatar(ctx, p.avatar, seat.x, seat.y - 4, avatarSize, {
@@ -3364,7 +3761,23 @@
 
     $("answer-form").addEventListener("submit", function (ev) {
       ev.preventDefault();
-      if (!room || !room.match || room.match.phase !== "TURN") return;
+      if (!room || !room.match) return;
+      const ph = room.match.phase;
+      if (ph !== "TURN" && ph !== "MEGA_RACE") return;
+
+      if (ph === "MEGA_RACE") {
+        const me = room.match.players.find(function (p) { return p.id === window.AstroNet.peerId; });
+        if (!me || !me.alive) return;
+        const megaTxt = $("input-answer").value.trim();
+        if (!megaTxt) return;
+        if (room.isHost) {
+          hostProcessMegaAnswer(window.AstroNet.peerId, megaTxt);
+        } else {
+          sendRoomPacket({ type: "SUBMIT_ANSWER", answer: megaTxt });
+        }
+        return;
+      }
+
       if (room.match.holderId !== window.AstroNet.peerId) {
         showToast("Aspetta il tuo turno!");
         return;
@@ -3467,7 +3880,7 @@
           } else if (room.state === "PLAYING" && room.match) {
             room.match.modifiersEnabled = enabled;
             let resumeTurn = false;
-            if (!enabled) {
+            if (!enabled && !room.match.isMegaRound) {
               room.match.activeModifier = null;
               room.match.direction = 1;
               room.match.modSpeedMult = 1.0;
