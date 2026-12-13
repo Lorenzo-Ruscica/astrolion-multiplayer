@@ -84,6 +84,7 @@
   let hostTickInterval = null;
   let cancelActiveBotFn = null;
   let modIntroTimer = null;
+  let nextSeqTimer = null;
   let megaBotTimers = [];
   let lastBeepAt = 0;
   let pendingUpdateVer = null;
@@ -321,6 +322,7 @@
     if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
     cancelMegaBots();
     if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+    if (nextSeqTimer) { clearTimeout(nextSeqTimer); nextSeqTimer = null; }
     hideModIntroOverlay();
     if ($("input-answer")) $("input-answer").type = "text";
     if (hostTickInterval) { clearInterval(hostTickInterval); hostTickInterval = null; }
@@ -1721,7 +1723,9 @@
     applyMegaTimeoutEvent(timeoutPkt);
     broadcastRoomPacket(timeoutPkt);
 
-    setTimeout(function () {
+    if (nextSeqTimer) clearTimeout(nextSeqTimer);
+    nextSeqTimer = setTimeout(function () {
+      nextSeqTimer = null;
       if (!room || !room.isHost || room.state !== "PLAYING") return;
       hostStartNextSequence();
     }, 2600);
@@ -2145,7 +2149,9 @@
     }
 
     const survivors = m.players.filter(function (p) { return p.alive; });
-    setTimeout(function () {
+    if (nextSeqTimer) clearTimeout(nextSeqTimer);
+    nextSeqTimer = setTimeout(function () {
+      nextSeqTimer = null;
       if (!room || !room.isHost || room.state !== "PLAYING") return;
       if (survivors.length <= 1) {
         hostFinishMatch(survivors[0] || victim);
@@ -2155,8 +2161,142 @@
     }, 2200);
   }
 
-  function hostStartNextSequence() {
+  function hostLaunchMegaQuestion(megaQ, nextIdx, nextSeqNum) {
+    if (!room || !room.isHost || !room.match || !megaQ) return false;
+    if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
     if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+    if (nextSeqTimer) { clearTimeout(nextSeqTimer); nextSeqTimer = null; }
+    cancelMegaBots();
+
+    const m = room.match;
+    if (!room.usedMegaIds) room.usedMegaIds = [];
+    room.usedMegaIds.push(megaQ.id);
+    if (room.usedMegaIds.length > 40) room.usedMegaIds = [megaQ.id];
+
+    m._megaQuestionDone = true;
+    m.isMegaRound = true;
+    m.megaQuestionId = megaQ.id;
+    m.megaRemainingSec = Math.ceil(MEGA_DURATION_MS / 1000);
+    m.sequenceNum = nextSeqNum;
+    m.passesInSeq = 0;
+    m.speedMult = 1.0;
+    m.modSpeedMult = 1.0;
+    m.direction = 1;
+    m.activeModifier = {
+      id: "mega_question",
+      icon: "🌟",
+      title: "MEGA DOMANDA · VITTORIA ISTANTANEA!",
+      desc: "Una sola risposta esatta: il PRIMO vince subito! Se nessuno risponde, nessuna vita persa.",
+      color: "#ffe45e",
+      sound: "jackpot",
+      stageClass: "mod-mega",
+      turnsLeft: 0
+    };
+    m._hadRoundMod = true;
+    m._hadAnyModInSeq = true;
+    m._roundsWithoutMod = 0;
+    m._midEventsInSeq = 0;
+    m.phase = "MOD_INTRO";
+    m.introMs = MEGA_INTRO_MS;
+    m.categoryId = null;
+    m.prompt = megaQ.prompt;
+    m.holderIndex = nextIdx;
+    m.holderId = m.players[nextIdx].id;
+    m.liveTypingText = "";
+    m.usedCanonicalMap = Object.create(null);
+    m.usedWordsList = [];
+    m._fuseTotalMs = MEGA_DURATION_MS;
+    m._fuseRemainingMs = MEGA_DURATION_MS;
+    m.heat = 0.08;
+
+    const megaSeqPayload = {
+      type: "NEW_SEQUENCE",
+      sequenceNum: m.sequenceNum,
+      phase: "MOD_INTRO",
+      introMs: MEGA_INTRO_MS,
+      isMegaRound: true,
+      megaRemainingSec: m.megaRemainingSec,
+      categoryId: null,
+      prompt: m.prompt,
+      holderIndex: m.holderIndex,
+      holderId: m.holderId,
+      speedMult: 1.0,
+      modSpeedMult: 1.0,
+      direction: 1,
+      activeModifier: Object.assign({}, m.activeModifier)
+    };
+
+    applyNewSequenceEvent(megaSeqPayload);
+    broadcastRoomPacket(megaSeqPayload);
+    hostScheduleModIntroResume(MEGA_INTRO_MS);
+    return true;
+  }
+
+  function hostForceMegaQuestion(query) {
+    if (!window.AstroMega) {
+      console.warn("[ASTROLION] Modulo Mega Domande non caricato.");
+      return false;
+    }
+
+    if (typeof query === "string" && (query.trim().toLowerCase() === "list" || query.trim() === "?")) {
+      const rows = window.AstroMega.QUESTIONS.map(function (q) {
+        return { id: q.id, diff: q.difficulty, pack: q.pack, prompt: q.prompt };
+      });
+      if (console.table) console.table(rows);
+      else console.log(rows);
+      return rows.map(function (r) { return r.id; });
+    }
+
+    if (!room || room.state !== "PLAYING" || !room.match) {
+      console.warn("[ASTROLION] Avvia prima una partita per forzare una Mega Domanda.");
+      return false;
+    }
+    if (!room.isHost) {
+      console.warn("[ASTROLION] Solo l'host della stanza può forzare una Mega Domanda.");
+      return false;
+    }
+
+    const m = room.match;
+    if (m.phase === "MEGA_WON" || m.phase === "ENDED") {
+      console.warn("[ASTROLION] La partita è già terminata.");
+      return false;
+    }
+
+    const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
+    if (aliveCount < 2) {
+      console.warn("[ASTROLION] Servono almeno 2 giocatori in vita per la Mega Domanda.");
+      return false;
+    }
+
+    let megaQ = null;
+    if (typeof query === "string" && query.trim()) {
+      const qStr = query.trim().toLowerCase();
+      megaQ = window.AstroMega.getMegaQuestionById(qStr) ||
+        window.AstroMega.QUESTIONS.find(function (q) {
+          return q.id.toLowerCase().indexOf(qStr) !== -1 || q.prompt.toLowerCase().indexOf(qStr) !== -1;
+        }) || null;
+      if (!megaQ) {
+        console.warn("[ASTROLION] Mega Domanda non trovata per «" + query + "». Usa forceMega('list') per vedere gli ID.");
+        return false;
+      }
+    } else {
+      megaQ = window.AstroMega.pickMegaQuestion(room.settings.pack, room.settings.qDiff, room.usedMegaIds);
+    }
+
+    if (!megaQ) return false;
+    const nextIdx = (m.players[m.holderIndex] && m.players[m.holderIndex].alive)
+      ? m.holderIndex
+      : getNextAliveIndex(m.holderIndex, 1, 1);
+
+    hostLaunchMegaQuestion(megaQ, nextIdx, m.sequenceNum + 1);
+    console.log("🌟 [ASTROLION] Mega Domanda forzata:", megaQ.id, "—", megaQ.prompt);
+    return { ok: true, id: megaQ.id, prompt: megaQ.prompt };
+  }
+
+  function hostStartNextSequence() {
+    if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+    if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+    if (nextSeqTimer) { clearTimeout(nextSeqTimer); nextSeqTimer = null; }
     cancelMegaBots();
     const m = room.match;
     const nextIdx = m.players[m.holderIndex].alive ? m.holderIndex : getNextAliveIndex(m.holderIndex, 1, 1);
@@ -2175,66 +2315,7 @@
     if (shouldTriggerMega) {
       const megaQ = window.AstroMega.pickMegaQuestion(room.settings.pack, room.settings.qDiff, room.usedMegaIds);
       if (megaQ) {
-        if (!room.usedMegaIds) room.usedMegaIds = [];
-        room.usedMegaIds.push(megaQ.id);
-        if (room.usedMegaIds.length > 40) room.usedMegaIds = [megaQ.id];
-
-        m._megaQuestionDone = true;
-        m.isMegaRound = true;
-        m.megaQuestionId = megaQ.id;
-        m.megaRemainingSec = Math.ceil(MEGA_DURATION_MS / 1000);
-        m.sequenceNum = nextSeqNum;
-        m.passesInSeq = 0;
-        m.speedMult = 1.0;
-        m.modSpeedMult = 1.0;
-        m.direction = 1;
-        m.activeModifier = {
-          id: "mega_question",
-          icon: "🌟",
-          title: "MEGA DOMANDA · VITTORIA ISTANTANEA!",
-          desc: "Una sola risposta esatta: il PRIMO vince subito! Se nessuno risponde, nessuna vita persa.",
-          color: "#ffe45e",
-          sound: "jackpot",
-          stageClass: "mod-mega",
-          turnsLeft: 0
-        };
-        m._hadRoundMod = true;
-        m._hadAnyModInSeq = true;
-        m._roundsWithoutMod = 0;
-        m._midEventsInSeq = 0;
-        m.phase = "MOD_INTRO";
-        m.introMs = MEGA_INTRO_MS;
-        m.categoryId = null;
-        m.prompt = megaQ.prompt;
-        m.holderIndex = nextIdx;
-        m.holderId = m.players[nextIdx].id;
-        m.liveTypingText = "";
-        m.usedCanonicalMap = Object.create(null);
-        m.usedWordsList = [];
-        m._fuseTotalMs = MEGA_DURATION_MS;
-        m._fuseRemainingMs = MEGA_DURATION_MS;
-        m.heat = 0.08;
-
-        const megaSeqPayload = {
-          type: "NEW_SEQUENCE",
-          sequenceNum: m.sequenceNum,
-          phase: "MOD_INTRO",
-          introMs: MEGA_INTRO_MS,
-          isMegaRound: true,
-          megaRemainingSec: m.megaRemainingSec,
-          categoryId: null,
-          prompt: m.prompt,
-          holderIndex: m.holderIndex,
-          holderId: m.holderId,
-          speedMult: 1.0,
-          modSpeedMult: 1.0,
-          direction: 1,
-          activeModifier: Object.assign({}, m.activeModifier)
-        };
-
-        applyNewSequenceEvent(megaSeqPayload);
-        broadcastRoomPacket(megaSeqPayload);
-        hostScheduleModIntroResume(MEGA_INTRO_MS);
+        hostLaunchMegaQuestion(megaQ, nextIdx, nextSeqNum);
         return;
       }
     }
@@ -2321,7 +2402,9 @@
 
   function hostFinishMatch(winner, wonByMega) {
     if (!room || !room.isHost || !room.match) return;
+    if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
     if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
+    if (nextSeqTimer) { clearTimeout(nextSeqTimer); nextSeqTimer = null; }
     cancelMegaBots();
     const m = room.match;
     m.phase = "ENDED";
@@ -3754,6 +3837,7 @@
       if (!room || !room.match || room.match.phase !== "TURN") return;
       if (room.match.holderId !== window.AstroNet.peerId) return;
       const txt = $("input-answer").value;
+      if (txt.trim().indexOf("/") === 0) return;
       if (room.isHost) {
         if (room.settings.liveTyping) {
           room.match.liveTypingText = txt;
@@ -3765,9 +3849,29 @@
       }
     });
 
+    function tryHandleSecretSlashCommand() {
+      if (!room || !room.isHost || room.state !== "PLAYING" || !room.match) return false;
+      const rawCmd = $("input-answer").value.trim();
+      if (rawCmd.toLowerCase() === "/mega" || rawCmd.toLowerCase().indexOf("/mega ") === 0) {
+        $("input-answer").value = "";
+        const arg = rawCmd.slice(5).trim();
+        hostForceMegaQuestion(arg || undefined);
+        return true;
+      }
+      return false;
+    }
+
+    $("input-answer").addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && tryHandleSecretSlashCommand()) {
+        ev.preventDefault();
+      }
+    });
+
     $("answer-form").addEventListener("submit", function (ev) {
       ev.preventDefault();
       if (!room || !room.match) return;
+      if (tryHandleSecretSlashCommand()) return;
+
       const ph = room.match.phase;
       if (ph !== "TURN" && ph !== "MEGA_RACE") return;
 
@@ -3944,6 +4048,10 @@
       }
     } catch (e) {}
   }
+
+  // Comandi segreti da console browser (F12 -> Console, solo Host in partita)
+  window.forceMega = hostForceMegaQuestion;
+  window.mega = hostForceMegaQuestion;
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);
