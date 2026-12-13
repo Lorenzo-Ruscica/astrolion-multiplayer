@@ -1675,15 +1675,41 @@
       return;
     }
 
-    // VITTORIA ISTANTANEA CON MEGA DOMANDA!
+    // MEGA DOMANDA RISOLTA: chi indovina si salva, TUTTI GLI ALTRI vivi perdono -1 ♥!
     cancelMegaBots();
-    m.phase = "MEGA_WON";
+    m.phase = "MEGA_SOLVED";
 
-    const bonusPts = 250;
+    const bonusPts = 150;
     player.answersCount++;
     player.points += bonusPts;
-    player.shardsEarned += 50;
-    player.megaWinner = true;
+    player.shardsEarned += 30;
+
+    const victims = [];
+    m.players.forEach(function (p, idx) {
+      if (!p.alive || p.id === player.id) return;
+      let shieldBlocked = false;
+      let eliminated = false;
+      if (p.shield) {
+        p.shield = false;
+        shieldBlocked = true;
+      } else {
+        p.hearts = Math.max(0, p.hearts - 1);
+        if (p.hearts <= 0) {
+          p.alive = false;
+          m.eliminationCounter++;
+          p.eliminatedOrder = m.eliminationCounter;
+          eliminated = true;
+        }
+      }
+      victims.push({
+        id: p.id,
+        index: idx,
+        name: p.name,
+        remainingHearts: p.hearts,
+        shieldBlocked: shieldBlocked,
+        eliminated: eliminated
+      });
+    });
 
     const megaRecord = {
       word: check.display,
@@ -1691,7 +1717,7 @@
       playerId: player.id,
       tier: 120,
       points: bonusPts,
-      tierLabel: "🌟 MEGA JACKPOT!",
+      tierLabel: "🌟 MEGA DOMANDA!",
       cssClass: "t-mega",
       prompt: m.prompt
     };
@@ -1706,6 +1732,7 @@
       answer: check.display,
       points: bonusPts,
       prompt: m.prompt,
+      victims: victims,
       playerStats: {
         answersCount: player.answersCount,
         points: player.points
@@ -1715,10 +1742,17 @@
     applyMegaSolvedEvent(solvedPkt);
     broadcastRoomPacket(solvedPkt);
 
-    setTimeout(function () {
+    const survivors = m.players.filter(function (p) { return p.alive; });
+    if (nextSeqTimer) clearTimeout(nextSeqTimer);
+    nextSeqTimer = setTimeout(function () {
+      nextSeqTimer = null;
       if (!room || !room.isHost || room.state !== "PLAYING") return;
-      hostFinishMatch(player, true);
-    }, 2400);
+      if (survivors.length <= 1) {
+        hostFinishMatch(survivors[0] || player, false);
+      } else {
+        hostStartNextSequence();
+      }
+    }, 2600);
   }
 
   function hostMegaTimeout() {
@@ -2200,8 +2234,8 @@
     m.activeModifier = {
       id: "mega_question",
       icon: "🌟",
-      title: "MEGA DOMANDA · VITTORIA ISTANTANEA!",
-      desc: "Una sola risposta esatta: il PRIMO vince subito! Se nessuno risponde, nessuna vita persa.",
+      title: "MEGA DOMANDA · -1 ♥ AGLI ALTRI!",
+      desc: "Una sola risposta: chi indovina si salva, tutti gli altri -1 ♥! Se nessuno risponde, 0 ♥ persi.",
       color: "#ffe45e",
       sound: "jackpot",
       stageClass: "mod-mega",
@@ -2880,7 +2914,7 @@
     hideModIntroOverlay();
     if (!room || !room.match) return;
     const m = room.match;
-    m.phase = "MEGA_WON";
+    m.phase = "MEGA_SOLVED";
 
     const winnerIdx = m.players.findIndex(function (pl) { return pl.id === ev.winnerId; });
     const winnerPlayer = winnerIdx !== -1 ? m.players[winnerIdx] : null;
@@ -2894,7 +2928,7 @@
     entryEl.innerHTML =
       '<div class="feed-entry-top">' +
         '<span class="feed-word">' + escapeHtml(ev.answer) + '</span>' +
-        '<span class="tier-pill t-mega">🌟 +' + (ev.points || 250) + '</span>' +
+        '<span class="tier-pill t-mega">🌟 +' + (ev.points || 150) + '</span>' +
       '</div>' +
       '<small style="color:#ffe45e">' + escapeHtml(ev.winnerName) + '</small>';
     $("arena-answer-feed").prepend(entryEl);
@@ -2903,23 +2937,75 @@
     const geo = getArenaGeometry();
     spawnSupernovaParticles("#ffe45e");
     spawnShockwave(geo.cx, geo.cy, "#ffe45e", 420, 10.5, 5);
-    spawnShockwave(geo.cx, geo.cy, "#ffffff", 300, 7.6, 4);
-    triggerArenaFlash("#ffe45e", 0.36);
+    spawnShockwave(geo.cx, geo.cy, "#ff3370", 300, 7.6, 4);
+    triggerArenaFlash("#ffe45e", 0.30);
+
     if (winnerIdx !== -1) {
-      spawnSeatBurst(winnerIdx, "#ffe45e", 28);
-      spawnFloatingCombatText(winnerIdx, "🏆 +" + (ev.points || 250) + " VITTORIA!", "#ffe45e", true);
+      spawnSeatBurst(winnerIdx, "#ffe45e", 26);
+      spawnFloatingCombatText(winnerIdx, "🌟 SALVO! +" + (ev.points || 150), "#ffe45e", true);
     }
+
+    let anyDamaged = false;
+    let myVictimInfo = null;
+    const victims = Array.isArray(ev.victims) ? ev.victims : [];
+    victims.forEach(function (v) {
+      const vpIdx = m.players.findIndex(function (pl) { return pl.id === v.id; });
+      const vp = vpIdx !== -1 ? m.players[vpIdx] : null;
+      if (vp) {
+        vp.hearts = v.remainingHearts;
+        if (v.shieldBlocked) vp.shield = false;
+        if (v.eliminated) vp.alive = false;
+      }
+      if (v.id === window.AstroNet.peerId) {
+        myVictimInfo = v;
+      }
+      if (vpIdx !== -1) {
+        const vSeat = getSeatCoords(vpIdx, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+        if (v.shieldBlocked) {
+          spawnShockwave(vSeat.x, vSeat.y, "#12f29d", 170, 7.4, 4);
+          spawnSeatBurst(vpIdx, "#12f29d", 20);
+          spawnFloatingCombatText(vpIdx, "🛡️ PARATO!", "#12f29d", true);
+        } else {
+          anyDamaged = true;
+          spawnShockwave(vSeat.x, vSeat.y, "#ff3370", 175, 7.2, 4);
+          spawnSeatBurst(vpIdx, "#ff3370", 22);
+          spawnFloatingCombatText(vpIdx, v.eliminated ? "💀 KO!" : "💥 -1 ♥", "#ff3370", true);
+        }
+      }
+    });
+
+    if (anyDamaged) {
+      arenaFx.explodingUntil = Date.now() + 900;
+      if (profile.settings.shake) {
+        const stage = $("orbital-stage-wrap");
+        stage.classList.remove("screen-shake");
+        void stage.offsetWidth;
+        stage.classList.add("screen-shake");
+      }
+    }
+
     window.AstroAudio.playModifier("jackpot");
+    if (myVictimInfo && myVictimInfo.eliminated) {
+      window.AstroAudio.playEliminated();
+    } else if (anyDamaged) {
+      window.AstroAudio.playExplosion();
+    }
+
     showArenaFloatingBanner(
-      "🏆 " + escapeHtml(ev.winnerName) + " · «" + escapeHtml(ev.answer) + "»",
+      "🌟 " + escapeHtml(ev.winnerName) + " · «" + escapeHtml(ev.answer) + "» (-1 ♥ agli altri!)",
       "#ffe45e",
-      2400
+      2500
     );
 
     if (ev.winnerId === window.AstroNet.peerId) {
       $("input-answer").value = "";
-      $("answer-feedback").textContent = "🏆 VITTORIA!";
+      $("answer-feedback").textContent = "🌟 ESATTA! Tutti gli altri -1 ♥";
       $("answer-feedback").className = "answer-feedback ok";
+    } else if (myVictimInfo) {
+      $("answer-feedback").textContent = myVictimInfo.shieldBlocked
+        ? "🛡️ Scudo! Vita salvata!"
+        : (myVictimInfo.eliminated ? "💀 Eliminato! (" + ev.winnerName + ")" : "💥 -1 ♥ (" + ev.winnerName + " ha indovinato)");
+      $("answer-feedback").className = myVictimInfo.shieldBlocked ? "answer-feedback ok" : "answer-feedback err";
     }
     refreshArenaHUD();
   }
@@ -3897,7 +3983,7 @@
   }
 
   function resolveCoreVisualMode(m) {
-    if (m.isMegaRound || m.phase === "MEGA_RACE" || m.phase === "MEGA_WON") return "mega";
+    if (m.isMegaRound || m.phase === "MEGA_RACE" || m.phase === "MEGA_SOLVED" || m.phase === "MEGA_WON") return "mega";
     const modId = m.activeModifier ? m.activeModifier.id : "";
     if (modId === "freeze") return "freeze";
     if (modId === "turbo") return "turbo";
