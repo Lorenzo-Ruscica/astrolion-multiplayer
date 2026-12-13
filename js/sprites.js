@@ -802,10 +802,10 @@
     resize();
 
     const STAR_COLORS = ["#ffffff", "#9be7ff", "#fde047", "#ff9ebb", "#c4b5fd"];
-    for (let i = 0; i < 165; i++) {
+    for (let i = 0; i < 230; i++) {
       stars.push({
-        x: Math.random() * 2200,
-        y: Math.random() * 1500,
+        nx: Math.random(),
+        ny: Math.random(),
         size: Math.random() < 0.76 ? 2 : 4,
         speed: 0.1 + Math.random() * 0.42,
         color: STAR_COLORS[i % STAR_COLORS.length],
@@ -822,45 +822,54 @@
       stealth: ["rgba(15, 23, 42, 0.25)", "rgba(30, 41, 59, 0.20)", "rgba(51, 65, 85, 0.14)"]
     };
 
-    for (let n = 0; n < 5; n++) {
+    for (let n = 0; n < 6; n++) {
       nebulae.push({
-        x: Math.random() * Math.max(800, w),
-        y: Math.random() * Math.max(600, h),
-        r: 150 + Math.random() * 190,
+        nx: (n + 0.5) / 6 + (Math.random() - 0.5) * 0.12,
+        ny: 0.18 + Math.random() * 0.64,
+        r: 170 + Math.random() * 210,
         idx: n,
-        dx: (Math.random() - 0.5) * 0.14
+        dnx: (Math.random() - 0.5) * 0.00012
       });
     }
 
     function loop(now) {
       const mood = starfieldState.mood;
       curSpeed += (starfieldState.speedBoost - curSpeed) * 0.06;
+      const safeW = Math.max(1, w);
+      const safeH = Math.max(1, h);
 
       ctx.fillStyle = mood === "mega"
         ? "#080514"
         : (mood === "freeze" ? "#040b18" : (mood === "danger" ? "#0b0410" : "#050611"));
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(0, 0, safeW, safeH);
 
       const activeNeb = NEB_PALETTES[mood] || NEB_PALETTES.normal;
       for (let n = 0; n < nebulae.length; n++) {
         const nb = nebulae[n];
-        nb.x += nb.dx * curSpeed;
-        if (nb.x < -nb.r) nb.x = w + nb.r;
-        if (nb.x > w + nb.r) nb.x = -nb.r;
-        const g = ctx.createRadialGradient(nb.x, nb.y, 10, nb.x, nb.y, nb.r);
+        nb.nx += nb.dnx * curSpeed;
+        if (nb.nx < -0.15) nb.nx = 1.15;
+        if (nb.nx > 1.15) nb.nx = -0.15;
+        const nbx = nb.nx * safeW;
+        const nby = nb.ny * safeH;
+        const g = ctx.createRadialGradient(nbx, nby, 10, nbx, nby, nb.r);
         g.addColorStop(0, activeNeb[nb.idx % activeNeb.length]);
         g.addColorStop(1, "rgba(5, 6, 17, 0)");
         ctx.fillStyle = g;
-        ctx.fillRect(nb.x - nb.r, nb.y - nb.r, nb.r * 2, nb.r * 2);
+        ctx.fillRect(nbx - nb.r, nby - nb.r, nb.r * 2, nb.r * 2);
       }
 
-      // Stelle pixel (con effetto scia warp in Turbo / Mega / Danger!)
+      // Stelle pixel distribuite su TUTTO lo schermo (anche Ultrawide / 4K!)
       const warpLen = curSpeed > 1.8 ? Math.min(14, Math.round((curSpeed - 1.2) * 5)) : 0;
+      const invH = 1 / Math.max(500, safeH);
       for (let i = 0; i < stars.length; i++) {
         const s = stars[i];
-        s.y += s.speed * curSpeed;
-        const sx = Math.floor(s.x % Math.max(1, w));
-        const sy = Math.floor(s.y % Math.max(1, h));
+        s.ny += s.speed * curSpeed * invH;
+        if (s.ny >= 1) {
+          s.ny -= Math.floor(s.ny);
+          s.nx = Math.random();
+        }
+        const sx = Math.floor(s.nx * safeW);
+        const sy = Math.floor(s.ny * safeH);
         const twinkle = Math.sin(now * 0.003 + s.phase);
         if (twinkle > -0.65) {
           let col = s.color;
