@@ -1,6 +1,6 @@
 /* ==========================================================================
-   ASTROLION — Mega Domande Rare a Risposta Secca (Vittoria Istantanea!)
-   60 domande con UNA sola risposta esatta + alias/sinonimi + tolleranza refusi
+   ASTROLION — Mega Domande Rare e Difficili a Risposta Secca (Vittoria Istantanea!)
+   60 domande impegnative con UNA sola risposta esatta + sinonimi + tolleranza refusi
    ========================================================================== */
 (function () {
   "use strict";
@@ -46,7 +46,7 @@
   }
 
   const MEGA_QUESTIONS = [
-    // ==================== SPAZIO, SCIENZA & TECH ====================
+    // ==================== SPAZIO, SCIENZA & TECH (15) ====================
     {
       id: "mega_sagittarius_a",
       pack: "space_sci",
@@ -56,88 +56,36 @@
       answers: ["sagittarius a", "sagittarius a*", "sagittario a", "sagittario a*", "sgr a", "sgr a*"]
     },
     {
-      id: "mega_venere_rotazione",
-      pack: "space_sci",
-      difficulty: "medium",
-      prompt: "Quale pianeta del Sistema Solare ruota su se stesso in senso opposto alla Terra (il Sole sorge a Ovest)?",
-      display: "Venere",
-      answers: ["venere", "venus"]
-    },
-    {
-      id: "mega_monte_olimpo",
-      pack: "space_sci",
-      difficulty: "medium",
-      prompt: "Come si chiama il vulcano più alto dell'intero Sistema Solare (su Marte)?",
-      display: "Monte Olimpo",
-      answers: ["monte olimpo", "olympus mons", "olimpo"]
-    },
-    {
-      id: "mega_simbolo_au",
-      pack: "space_sci",
-      difficulty: "easy",
-      prompt: "Quale elemento chimico ha come simbolo «Au» nella tavola periodica?",
-      display: "Oro",
-      answers: ["oro", "aurum", "gold"]
-    },
-    {
       id: "mega_simbolo_w",
       pack: "space_sci",
       difficulty: "hard",
-      prompt: "Quale elemento chimico ha come simbolo una sola lettera «W»?",
+      prompt: "Quale elemento chimico ha come simbolo una sola lettera «W» nella tavola periodica?",
       display: "Tungsteno",
       answers: ["tungsteno", "wolframio", "volframio", "tungsten"]
     },
     {
-      id: "mega_cuori_polpo",
+      id: "mega_simbolo_sb",
       pack: "space_sci",
-      difficulty: "medium",
-      prompt: "Quanti cuori possiede un polpo?",
-      display: "3",
-      answers: ["3", "tre"],
-      exactOnly: true
+      difficulty: "hard",
+      prompt: "Quale elemento chimico ha come simbolo «Sb» nella tavola periodica?",
+      display: "Antimonio",
+      answers: ["antimonio", "stibio", "antimony"]
     },
     {
-      id: "mega_primo_pari",
+      id: "mega_simbolo_sn",
       pack: "space_sci",
-      difficulty: "easy",
-      prompt: "Qual è l'unico numero primo pari esistente?",
-      display: "2",
-      answers: ["2", "due"],
-      exactOnly: true
+      difficulty: "hard",
+      prompt: "Quale elemento chimico ha come simbolo «Sn» nella tavola periodica?",
+      display: "Stagno",
+      answers: ["stagno", "stannum", "tin"]
     },
     {
-      id: "mega_ossa_corpo",
+      id: "mega_osso_piu_piccolo",
       pack: "space_sci",
-      difficulty: "medium",
-      prompt: "Quante ossa compongono lo scheletro di un essere umano adulto?",
-      display: "206",
-      answers: ["206", "duecentosei"],
-      exactOnly: true
-    },
-    {
-      id: "mega_primo_uomo_spazio",
-      pack: "space_sci",
-      difficulty: "medium",
-      prompt: "Come si chiamava il primo essere umano ad andare nello spazio (1961)?",
-      display: "Yuri Gagarin",
-      answers: ["yuri gagarin", "gagarin", "jurij gagarin", "juri gagarin"]
-    },
-    {
-      id: "mega_apollo_anno",
-      pack: "space_sci",
-      difficulty: "easy",
-      prompt: "In che anno l'uomo mise piede per la prima volta sulla Luna (Apollo 11)?",
-      display: "1969",
-      answers: ["1969", "millenovecentosessantanove"],
-      exactOnly: true
-    },
-    {
-      id: "mega_metallo_liquido",
-      pack: "space_sci",
-      difficulty: "easy",
-      prompt: "Qual è l'unico metallo che è liquido a temperatura ambiente?",
-      display: "Mercurio",
-      answers: ["mercurio", "hg"]
+      difficulty: "hard",
+      prompt: "Come si chiama l'osso più piccolo del corpo umano (situato nell'orecchio medio)?",
+      display: "Staffa",
+      answers: ["staffa", "stapes"]
     },
     {
       id: "mega_stella_vicina",
@@ -145,15 +93,23 @@
       difficulty: "hard",
       prompt: "Qual è la stella più vicina alla Terra dopo il Sole?",
       display: "Proxima Centauri",
-      answers: ["proxima centauri", "alfa centauri", "alpha centauri", "proxima"]
+      answers: ["proxima centauri", "proxima"]
     },
     {
-      id: "mega_osso_piu_piccolo",
+      id: "mega_luna_saturno_atmosfera",
       pack: "space_sci",
       difficulty: "hard",
-      prompt: "Come si chiama l'osso più piccolo del corpo umano (si trova nell'orecchio)?",
-      display: "Staffa",
-      answers: ["staffa", "stapes"]
+      prompt: "Come si chiama la luna più grande di Saturno, unica nel Sistema Solare con un'atmosfera densa?",
+      display: "Titano",
+      answers: ["titano", "titan"]
+    },
+    {
+      id: "mega_cerere",
+      pack: "space_sci",
+      difficulty: "hard",
+      prompt: "Qual è l'unico pianeta nano situato nella fascia degli asteroidi tra Marte e Giove?",
+      display: "Cerere",
+      answers: ["cerere", "ceres"]
     },
     {
       id: "mega_inventore_web",
@@ -164,15 +120,56 @@
       answers: ["tim berners lee", "berners lee", "timothy berners lee"]
     },
     {
-      id: "mega_cane_spazio",
+      id: "mega_voyager_1",
       pack: "space_sci",
-      difficulty: "easy",
-      prompt: "Come si chiamava la cagnolina sovietica mandata in orbita sullo Sputnik 2 nel 1957?",
-      display: "Laika",
-      answers: ["laika", "lajka"]
+      difficulty: "hard",
+      prompt: "Come si chiama la prima sonda spaziale entrata nello spazio interstellare nel 2012?",
+      display: "Voyager 1",
+      answers: ["voyager 1", "voyager uno"]
+    },
+    {
+      id: "mega_scala_mohs",
+      pack: "space_sci",
+      difficulty: "hard",
+      prompt: "Come si chiama la scala da 1 a 10 usata per misurare la durezza dei minerali?",
+      display: "Scala di Mohs",
+      answers: ["mohs", "scala di mohs", "scala mohs"]
+    },
+    {
+      id: "mega_avogadro",
+      pack: "space_sci",
+      difficulty: "hard",
+      prompt: "Come si chiama la costante chimica pari a 6,022 × 10²³ particelle per mole?",
+      display: "Numero di Avogadro",
+      answers: ["avogadro", "numero di avogadro", "costante di avogadro"]
+    },
+    {
+      id: "mega_ada_lovelace",
+      pack: "space_sci",
+      difficulty: "hard",
+      prompt: "Come si chiamava la matematica inglese considerata la prima programmatrice informatica della storia?",
+      display: "Ada Lovelace",
+      answers: ["ada lovelace", "lovelace", "augusta ada lovelace", "ada byron"]
+    },
+    {
+      id: "mega_afelio",
+      pack: "space_sci",
+      difficulty: "hard",
+      prompt: "Come si chiama in astronomia il punto dell'orbita in cui un pianeta è più LONTANO dal Sole?",
+      display: "Afelio",
+      answers: ["afelio", "aphelion"]
+    },
+    {
+      id: "mega_ossa_corpo",
+      pack: "space_sci",
+      difficulty: "medium",
+      prompt: "Quante ossa compongono esattamente lo scheletro di un essere umano adulto?",
+      display: "206",
+      answers: ["206", "duecentosei"],
+      exactOnly: true
     },
 
-    // ==================== GEOGRAFIA, NATURA & STORIA ====================
+    // ==================== GEOGRAFIA, NATURA & STORIA (15) ====================
     {
       id: "mega_bandiera_nepal",
       pack: "geo_nat",
@@ -182,130 +179,121 @@
       answers: ["nepal"]
     },
     {
-      id: "mega_capitale_australia",
-      pack: "geo_nat",
-      difficulty: "easy",
-      prompt: "Qual è la capitale ufficiale dell'Australia?",
-      display: "Canberra",
-      answers: ["canberra"]
-    },
-    {
-      id: "mega_capitale_brasile",
-      pack: "geo_nat",
-      difficulty: "medium",
-      prompt: "Qual è la capitale del Brasile?",
-      display: "Brasilia",
-      answers: ["brasilia", "brasileira"]
-    },
-    {
-      id: "mega_capitale_canada",
-      pack: "geo_nat",
-      difficulty: "medium",
-      prompt: "Qual è la capitale del Canada?",
-      display: "Ottawa",
-      answers: ["ottawa"]
-    },
-    {
       id: "mega_isola_borneo",
       pack: "geo_nat",
       difficulty: "hard",
-      prompt: "Quale grande isola asiatica è divisa tra 3 nazioni (Indonesia, Malesia e Brunei)?",
+      prompt: "Quale grande isola asiatica è divisa politicamente tra 3 nazioni (Indonesia, Malesia e Brunei)?",
       display: "Borneo",
       answers: ["borneo", "kalimantan"]
     },
     {
-      id: "mega_fossa_marianne",
-      pack: "geo_nat",
-      difficulty: "easy",
-      prompt: "Come si chiama il punto più profondo degli oceani terrestri?",
-      display: "Fossa delle Marianne",
-      answers: ["fossa delle marianne", "marianne", "abisso challenger", "challenger deep"]
-    },
-    {
-      id: "mega_stato_piu_piccolo",
-      pack: "geo_nat",
-      difficulty: "easy",
-      prompt: "Qual è lo Stato indipendente più piccolo al mondo per superficie?",
-      display: "Città del Vaticano",
-      answers: ["citta del vaticano", "vaticano", "stato della citta del vaticano"]
-    },
-    {
-      id: "mega_muro_berlino",
-      pack: "geo_nat",
-      difficulty: "medium",
-      prompt: "In che anno è caduto il Muro di Berlino?",
-      display: "1989",
-      answers: ["1989"],
-      exactOnly: true
-    },
-    {
-      id: "mega_scoperta_america",
-      pack: "geo_nat",
-      difficulty: "easy",
-      prompt: "In che anno Cristoforo Colombo sbarcò in America?",
-      display: "1492",
-      answers: ["1492"],
-      exactOnly: true
-    },
-    {
-      id: "mega_mammifero_vola",
-      pack: "geo_nat",
-      difficulty: "easy",
-      prompt: "Qual è l'unico mammifero capace di volare attivamente?",
-      display: "Pipistrello",
-      answers: ["pipistrello", "pipistrelli", "chirottero", "chirotteri"]
-    },
-    {
-      id: "mega_capitale_turchia",
-      pack: "geo_nat",
-      difficulty: "medium",
-      prompt: "Qual è la capitale della Turchia?",
-      display: "Ankara",
-      answers: ["ankara"]
-    },
-    {
-      id: "mega_deserto_piu_grande",
+      id: "mega_enclave_lesotho",
       pack: "geo_nat",
       difficulty: "hard",
-      prompt: "Qual è il deserto caldo più grande della Terra?",
-      display: "Sahara",
-      answers: ["sahara", "deserto del sahara"]
+      prompt: "Quale Stato africano è completamente circondato dal territorio del Sudafrica?",
+      display: "Lesotho",
+      answers: ["lesotho", "regno del lesotho"]
     },
     {
-      id: "mega_fiume_egitto",
+      id: "mega_capitale_kazakistan",
       pack: "geo_nat",
-      difficulty: "easy",
-      prompt: "Come si chiama il fiume più lungo dell'Africa?",
-      display: "Nilo",
-      answers: ["nilo", "fiume nilo"]
+      difficulty: "hard",
+      prompt: "Qual è la capitale ufficiale del Kazakistan?",
+      display: "Astana",
+      answers: ["astana", "nur sultan", "nursultan"]
+    },
+    {
+      id: "mega_capitale_nuova_zelanda",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Qual è la capitale della Nuova Zelanda?",
+      display: "Wellington",
+      answers: ["wellington"]
+    },
+    {
+      id: "mega_capitale_marocco",
+      pack: "geo_nat",
+      difficulty: "medium",
+      prompt: "Qual è la capitale ufficiale del Marocco?",
+      display: "Rabat",
+      answers: ["rabat"]
+    },
+    {
+      id: "mega_stretto_bering",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Come si chiama lo stretto che separa la Russia dall'Alaska (Asia e Nord America)?",
+      display: "Stretto di Bering",
+      answers: ["bering", "stretto di bering"]
+    },
+    {
+      id: "mega_lago_bajkal",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Come si chiama il lago più profondo della Terra (situato in Siberia)?",
+      display: "Lago Bajkal",
+      answers: ["bajkal", "baikal", "lago bajkal", "lago baikal"]
+    },
+    {
+      id: "mega_mar_sargassi",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Qual è l'unico mare sulla Terra privo di coste, delimitato solo da correnti oceaniche?",
+      display: "Mar dei Sargassi",
+      answers: ["mar dei sargassi", "mare dei sargassi", "sargassi"]
+    },
+    {
+      id: "mega_caduta_costantinopoli",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "In quale anno esatto cadde Costantinopoli ponendo fine all'Impero Romano d'Oriente?",
+      display: "1453",
+      answers: ["1453"],
+      exactOnly: true
+    },
+    {
+      id: "mega_rivoluzione_francese",
+      pack: "geo_nat",
+      difficulty: "medium",
+      prompt: "In quale anno iniziò la Rivoluzione Francese con la presa della Bastiglia?",
+      display: "1789",
+      answers: ["1789"],
+      exactOnly: true
+    },
+    {
+      id: "mega_vallo_adriano",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Quale imperatore romano fece costruire il celebre vallo difensivo in Britannia?",
+      display: "Adriano",
+      answers: ["adriano", "publio elio adriano"]
+    },
+    {
+      id: "mega_sudamerica_inglese",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Qual è l'unico Stato indipendente del Sud America in cui la lingua ufficiale è l'inglese?",
+      display: "Guyana",
+      answers: ["guyana", "guiana"]
+    },
+    {
+      id: "mega_deserto_antartide",
+      pack: "geo_nat",
+      difficulty: "hard",
+      prompt: "Qual è il deserto più esteso della Terra includendo anche i deserti freddi?",
+      display: "Antartide",
+      answers: ["antartide", "antarctica", "polo sud"]
     },
     {
       id: "mega_capitale_islanda",
       pack: "geo_nat",
       difficulty: "medium",
-      prompt: "Qual è la capitale dell'Islanda?",
+      prompt: "Qual è la capitale più settentrionale di uno Stato sovrano al mondo (capitale dell'Islanda)?",
       display: "Reykjavik",
       answers: ["reykjavik", "reikjavik", "rekjavik"]
     },
-    {
-      id: "mega_titanic_anno",
-      pack: "geo_nat",
-      difficulty: "medium",
-      prompt: "In che anno affondò il Titanic?",
-      display: "1912",
-      answers: ["1912"],
-      exactOnly: true
-    },
 
-    // ==================== POP, GAMING, ANIME & INTERNET ====================
-    {
-      id: "mega_villaggio_naruto",
-      pack: "pop_game",
-      difficulty: "medium",
-      prompt: "Come si chiama il villaggio natale di Naruto Uzumaki?",
-      display: "Konoha",
-      answers: ["konoha", "villaggio della foglia", "konohagakure", "foglia"]
-    },
+    // ==================== POP, GAMING, ANIME & INTERNET (15) ====================
     {
       id: "mega_doge_nome",
       pack: "pop_game",
@@ -315,70 +303,12 @@
       answers: ["kabosu"]
     },
     {
-      id: "mega_youtube_anno",
-      pack: "pop_game",
-      difficulty: "medium",
-      prompt: "In che anno è nato YouTube (con il primo video «Me at the zoo»)?",
-      display: "2005",
-      answers: ["2005"],
-      exactOnly: true
-    },
-    {
-      id: "mega_favij_nome",
-      pack: "pop_game",
-      difficulty: "medium",
-      prompt: "Qual è il vero nome (o nome e cognome) dello YouTuber italiano Favij?",
-      display: "Lorenzo Ostuni",
-      answers: ["lorenzo ostuni", "lorenzo", "ostuni"]
-    },
-    {
-      id: "mega_minecraft_creatore",
-      pack: "pop_game",
-      difficulty: "medium",
-      prompt: "Con quale soprannome è conosciuto il creatore originale di Minecraft (Markus Persson)?",
-      display: "Notch",
-      answers: ["notch", "markus persson", "persson"]
-    },
-    {
-      id: "mega_minecraft_boss",
-      pack: "pop_game",
-      difficulty: "easy",
-      prompt: "Come si chiama il drago boss finale della dimensione End in Minecraft?",
-      display: "Ender Drago",
-      answers: ["ender drago", "ender dragon", "drago dell end", "enderdragon", "enderdrago"]
-    },
-    {
-      id: "mega_isla_nublar",
+      id: "mega_cheems_nome",
       pack: "pop_game",
       difficulty: "hard",
-      prompt: "Come si chiama l'isola fittizia dove sorge il primo Jurassic Park?",
-      display: "Isla Nublar",
-      answers: ["isla nublar", "nublar", "isola nublar"]
-    },
-    {
-      id: "mega_pikachu_numero",
-      pack: "pop_game",
-      difficulty: "medium",
-      prompt: "Qual è il numero di Pikachu nel Pokédex Nazionale?",
-      display: "25",
-      answers: ["25", "venticinque", "025"],
-      exactOnly: true
-    },
-    {
-      id: "mega_zelda_protagonista",
-      pack: "pop_game",
-      difficulty: "easy",
-      prompt: "Come si chiama il protagonista con la tunica verde della saga The Legend of Zelda?",
-      display: "Link",
-      answers: ["link"]
-    },
-    {
-      id: "mega_death_note_protagonista",
-      pack: "pop_game",
-      difficulty: "medium",
-      prompt: "Come si chiama lo studente protagonista di Death Note?",
-      display: "Light Yagami",
-      answers: ["light yagami", "light", "yagami", "kira"]
+      prompt: "Qual era il vero nome del cane Shiba Inu protagonista del meme «Cheems»?",
+      display: "Balltze",
+      answers: ["balltze", "ball ball"]
     },
     {
       id: "mega_one_piece_nave",
@@ -389,96 +319,113 @@
       answers: ["going merry", "merry"]
     },
     {
-      id: "mega_goku_pianeta",
-      pack: "pop_game",
-      difficulty: "medium",
-      prompt: "Come si chiamava il pianeta natale dei Saiyan in Dragon Ball?",
-      display: "Pianeta Vegeta",
-      answers: ["vegeta", "pianeta vegeta", "plant"]
-    },
-    {
-      id: "mega_gta5_citta",
-      pack: "pop_game",
-      difficulty: "easy",
-      prompt: "Come si chiama la città principale in cui è ambientato GTA V?",
-      display: "Los Santos",
-      answers: ["los santos"]
-    },
-    {
-      id: "mega_harry_potter_gufo",
-      pack: "pop_game",
-      difficulty: "easy",
-      prompt: "Come si chiama la civetta bianca di Harry Potter?",
-      display: "Edvige",
-      answers: ["edvige", "hedwig"]
-    },
-    {
-      id: "mega_fnaf_pizzeria",
-      pack: "pop_game",
-      difficulty: "medium",
-      prompt: "Come si chiama l'orso animatronico mascotte di Five Nights at Freddy's?",
-      display: "Freddy Fazbear",
-      answers: ["freddy fazbear", "freddy"]
-    },
-    {
-      id: "mega_rickroll_cantante",
-      pack: "pop_game",
-      difficulty: "medium",
-      prompt: "Chi è il cantante della canzone meme del «Rickroll» (Never Gonna Give You Up)?",
-      display: "Rick Astley",
-      answers: ["rick astley", "astley"]
-    },
-    {
-      id: "mega_tetris_paese",
+      id: "mega_isla_nublar",
       pack: "pop_game",
       difficulty: "hard",
-      prompt: "In quale Paese (allora repubblica sovietica) è stato inventato Tetris nel 1984?",
-      display: "Russia",
-      answers: ["russia", "unione sovietica", "urss"]
+      prompt: "Come si chiama l'isola fittizia in cui sorge il primo Jurassic Park?",
+      display: "Isla Nublar",
+      answers: ["isla nublar", "nublar", "isola nublar"]
     },
     {
-      id: "mega_monopoli_prigione",
+      id: "mega_youtube_anno",
+      pack: "pop_game",
+      difficulty: "medium",
+      prompt: "In quale anno esatto è stato caricato «Me at the zoo», il primissimo video su YouTube?",
+      display: "2005",
+      answers: ["2005"],
+      exactOnly: true
+    },
+    {
+      id: "mega_monopoli_costosa",
       pack: "pop_game",
       difficulty: "hard",
-      prompt: "Qual è la proprietà più costosa del classico Monopoli italiano?",
+      prompt: "Qual è la proprietà più costosa del classico tabellone del Monopoli italiano?",
       display: "Parco della Vittoria",
       answers: ["parco della vittoria"]
     },
+    {
+      id: "mega_minecraft_anno",
+      pack: "pop_game",
+      difficulty: "hard",
+      prompt: "In quale anno Notch pubblicò per la prima volta la versione giocabile di Minecraft?",
+      display: "2009",
+      answers: ["2009"],
+      exactOnly: true
+    },
+    {
+      id: "mega_zelda_regno",
+      pack: "pop_game",
+      difficulty: "medium",
+      prompt: "Come si chiama il regno fantasy in cui è ambientata quasi tutta la saga di The Legend of Zelda?",
+      display: "Hyrule",
+      answers: ["hyrule"]
+    },
+    {
+      id: "mega_creatore_mario",
+      pack: "pop_game",
+      difficulty: "hard",
+      prompt: "Come si chiama il game designer giapponese creatore di Super Mario e Zelda?",
+      display: "Shigeru Miyamoto",
+      answers: ["shigeru miyamoto", "miyamoto"]
+    },
+    {
+      id: "mega_death_note_shinigami",
+      pack: "pop_game",
+      difficulty: "medium",
+      prompt: "Come si chiama lo Shinigami amante delle mele che lascia cadere il diario in Death Note?",
+      display: "Ryuk",
+      answers: ["ryuk"]
+    },
+    {
+      id: "mega_bioshock_citta",
+      pack: "pop_game",
+      difficulty: "hard",
+      prompt: "Come si chiama la città distopica sottomarina in cui è ambientato il primo BioShock?",
+      display: "Rapture",
+      answers: ["rapture"]
+    },
+    {
+      id: "mega_creatore_tetris",
+      pack: "pop_game",
+      difficulty: "hard",
+      prompt: "Qual è il cognome (o nome completo) dell'ingegnere sovietico che creò Tetris nel 1984?",
+      display: "Aleksej Pažitnov",
+      answers: ["pajitnov", "pazitnov", "alexey pajitnov", "aleksej pazitnov", "alexei pajitnov", "pazhitnov"]
+    },
+    {
+      id: "mega_cicciogamer_nome",
+      pack: "pop_game",
+      difficulty: "hard",
+      prompt: "Qual è il vero nome e cognome dello YouTuber italiano CiccioGamer89?",
+      display: "Mirko Alessandrini",
+      answers: ["mirko alessandrini", "alessandrini"]
+    },
+    {
+      id: "mega_creatore_one_piece",
+      pack: "pop_game",
+      difficulty: "hard",
+      prompt: "Qual è il nome del mangaka creatore di One Piece?",
+      display: "Eiichiro Oda",
+      answers: ["eiichiro oda", "oda"]
+    },
+    {
+      id: "mega_mewtwo_pokedex",
+      pack: "pop_game",
+      difficulty: "hard",
+      prompt: "Qual è il numero esatto di Mewtwo nel Pokédex Nazionale?",
+      display: "150",
+      answers: ["150", "centocinquanta"],
+      exactOnly: true
+    },
 
-    // ==================== ITALIA, CIBO & QUOTIDIANO ====================
-    {
-      id: "mega_regioni_italia",
-      pack: "italia_food",
-      difficulty: "easy",
-      prompt: "Quante sono le regioni d'Italia?",
-      display: "20",
-      answers: ["20", "venti"],
-      exactOnly: true
-    },
-    {
-      id: "mega_fiume_italia",
-      pack: "italia_food",
-      difficulty: "easy",
-      prompt: "Qual è il fiume più lungo d'Italia?",
-      display: "Po",
-      answers: ["po", "fiume po"],
-      exactOnly: true
-    },
+    // ==================== ITALIA, ARTE & CURIOSITÀ TOSTE (15) ====================
     {
       id: "mega_appennini_cima",
       pack: "italia_food",
       difficulty: "hard",
-      prompt: "Qual è la vetta più alta degli Appennini (in Abruzzo)?",
-      display: "Corno Grande (Gran Sasso)",
+      prompt: "Qual è il nome esatto della vetta più alta degli Appennini (nel massiccio del Gran Sasso)?",
+      display: "Corno Grande",
       answers: ["corno grande", "gran sasso", "gran sasso d italia"]
-    },
-    {
-      id: "mega_lago_piu_grande",
-      pack: "italia_food",
-      difficulty: "easy",
-      prompt: "Qual è il lago più grande d'Italia per superficie?",
-      display: "Lago di Garda",
-      answers: ["lago di garda", "garda", "benaco"]
     },
     {
       id: "mega_citta_tiramisu",
@@ -487,39 +434,6 @@
       prompt: "Quale città veneta è tradizionalmente considerata la patria del Tiramisù?",
       display: "Treviso",
       answers: ["treviso"]
-    },
-    {
-      id: "mega_formaggio_carbonara",
-      pack: "italia_food",
-      difficulty: "easy",
-      prompt: "Qual è il formaggio della ricetta tradizionale romana della Carbonara?",
-      display: "Pecorino Romano",
-      answers: ["pecorino romano", "pecorino"]
-    },
-    {
-      id: "mega_dante_guida",
-      pack: "italia_food",
-      difficulty: "medium",
-      prompt: "Quale poeta latino guida Dante attraverso l'Inferno e il Purgatorio nella Divina Commedia?",
-      display: "Virgilio",
-      answers: ["virgilio", "publio virgilio marone"]
-    },
-    {
-      id: "mega_italia_repubblica",
-      pack: "italia_food",
-      difficulty: "medium",
-      prompt: "In che anno si tenne il referendum che fece nascere la Repubblica Italiana?",
-      display: "1946",
-      answers: ["1946"],
-      exactOnly: true
-    },
-    {
-      id: "mega_mondiali_italia_2006",
-      pack: "italia_food",
-      difficulty: "medium",
-      prompt: "In quale stadio/città l'Italia vinse i Mondiali di calcio del 2006?",
-      display: "Berlino",
-      answers: ["berlino", "olympiastadion", "stadio olimpico di berlino"]
     },
     {
       id: "mega_civita_regione",
@@ -539,13 +453,92 @@
       exactOnly: true
     },
     {
-      id: "mega_alfabeto_italiano",
+      id: "mega_comune_piu_piccolo",
+      pack: "italia_food",
+      difficulty: "hard",
+      prompt: "Come si chiama il comune più piccolo d'Italia per superficie (in Costiera Amalfitana)?",
+      display: "Atrani",
+      answers: ["atrani"]
+    },
+    {
+      id: "mega_regione_piu_comuni",
+      pack: "italia_food",
+      difficulty: "hard",
+      prompt: "Quale regione italiana possiede il maggior numero di comuni (oltre 1.500)?",
+      display: "Lombardia",
+      answers: ["lombardia"]
+    },
+    {
+      id: "mega_passo_stelvio",
+      pack: "italia_food",
+      difficulty: "hard",
+      prompt: "Come si chiama il passo alpino asfaltato più alto d'Italia (2.758 metri)?",
+      display: "Passo dello Stelvio",
+      answers: ["stelvio", "passo dello stelvio", "passo stelvio"]
+    },
+    {
+      id: "mega_prima_capitale_italia",
       pack: "italia_food",
       difficulty: "medium",
-      prompt: "Quante lettere ha l'alfabeto italiano tradizionale (escluse J, K, W, X, Y)?",
-      display: "21",
-      answers: ["21", "ventuno"],
-      exactOnly: true
+      prompt: "Quale città fu la prima capitale del Regno d'Italia nel 1861?",
+      display: "Torino",
+      answers: ["torino"]
+    },
+    {
+      id: "mega_scuola_atene",
+      pack: "italia_food",
+      difficulty: "hard",
+      prompt: "Quale celebre pittore rinascimentale affrescò la «Scuola di Atene» nei Musei Vaticani?",
+      display: "Raffaello Sanzio",
+      answers: ["raffaello", "raffaello sanzio", "sanzio"]
+    },
+    {
+      id: "mega_apollo_dafne",
+      pack: "italia_food",
+      difficulty: "hard",
+      prompt: "Quale scultore barocco scolpì il capolavoro in marmo «Apollo e Dafne» alla Galleria Borghese?",
+      display: "Gian Lorenzo Bernini",
+      answers: ["bernini", "gian lorenzo bernini", "gianlorenzo bernini"]
+    },
+    {
+      id: "mega_capoluogo_piu_alto",
+      pack: "italia_food",
+      difficulty: "hard",
+      prompt: "Qual è il capoluogo di provincia italiano situato all'altitudine più elevata (931 m)?",
+      display: "Enna",
+      answers: ["enna"]
+    },
+    {
+      id: "mega_terza_isola_italia",
+      pack: "italia_food",
+      difficulty: "medium",
+      prompt: "Qual è la terza isola più grande d'Italia per superficie dopo Sicilia e Sardegna?",
+      display: "Isola d'Elba",
+      answers: ["elba", "isola d elba", "isola delba"]
+    },
+    {
+      id: "mega_universita_antica",
+      pack: "italia_food",
+      difficulty: "medium",
+      prompt: "In quale città italiana venne fondata nel 1088 l'università più antica del mondo occidentale?",
+      display: "Bologna",
+      answers: ["bologna"]
+    },
+    {
+      id: "mega_trattato_cee",
+      pack: "italia_food",
+      difficulty: "hard",
+      prompt: "Come si chiama il trattato firmato in Italia nel 1957 che istituì la Comunità Economica Europea?",
+      display: "Trattato di Roma",
+      answers: ["trattato di roma", "trattati di roma", "roma"]
+    },
+    {
+      id: "mega_cupola_firenze",
+      pack: "italia_food",
+      difficulty: "hard",
+      prompt: "Quale architetto rinascimentale progettò la celebre Cupola di Santa Maria del Fiore a Firenze?",
+      display: "Filippo Brunelleschi",
+      answers: ["brunelleschi", "filippo brunelleschi"]
     }
   ];
 

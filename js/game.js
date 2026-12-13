@@ -1618,11 +1618,12 @@
     m.players.forEach(function (p) {
       if (!p.isBot || !p.alive) return;
       const sk = p.skill || room.settings.botSkill || "normal";
-      const knowChance = sk === "hard" ? 0.62 : (sk === "easy" ? 0.24 : 0.42);
+      // Domande molto difficili: i bot raramente le sanno e impiegano tempo realistico
+      const knowChance = sk === "hard" ? 0.34 : (sk === "easy" ? 0.10 : 0.20);
       if (Math.random() > knowChance) return;
 
-      const minDelay = sk === "hard" ? 6800 : (sk === "easy" ? 12500 : 9200);
-      const maxDelay = sk === "hard" ? 14200 : (sk === "easy" ? 19500 : 17200);
+      const minDelay = sk === "hard" ? 9500 : (sk === "easy" ? 14500 : 11500);
+      const maxDelay = sk === "hard" ? 17500 : (sk === "easy" ? 20500 : 19200);
       const delayMs = Math.round(minDelay + Math.random() * (maxDelay - minDelay));
 
       const t = setTimeout(function () {
@@ -1709,7 +1710,7 @@
     if (m.phase !== "MEGA_RACE") return;
 
     cancelMegaBots();
-    m.phase = "EXPLOSION";
+    m.phase = "MEGA_TIMEOUT";
     const q = window.AstroMega.getMegaQuestionById(m.megaQuestionId);
     const ans = q ? q.display : "—";
 
@@ -2191,7 +2192,7 @@
           id: "mega_question",
           icon: "🌟",
           title: "MEGA DOMANDA · VITTORIA ISTANTANEA!",
-          desc: "Una sola risposta esatta: tutti scrivono insieme, il PRIMO vince la partita!",
+          desc: "Una sola risposta esatta: il PRIMO vince subito! Se nessuno risponde, nessuna vita persa.",
           color: "#ffe45e",
           sound: "jackpot",
           stageClass: "mod-mega",
@@ -2313,7 +2314,7 @@
     const survivors = m.players.filter(function (p) { return p.alive; });
     if (survivors.length <= 1) {
       hostFinishMatch(survivors[0]);
-    } else if (m.holderId === peerId) {
+    } else if (m.holderId === peerId && !m.isMegaRound) {
       hostStartNextSequence();
     }
   }
@@ -2514,16 +2515,16 @@
     hideModIntroOverlay();
     if (!room || !room.match) return;
     const m = room.match;
-    m.phase = "EXPLOSION";
+    m.phase = "MEGA_TIMEOUT";
     m.megaRemainingSec = 0;
 
     window.AstroAudio.playReject();
     showArenaFloatingBanner(
-      "⏰ TEMPO SCADUTO! La risposta era: «" + escapeHtml(ev.answer || "—") + "»",
+      "⏰ TEMPO SCADUTO! Nessuno perde vite · Era: «" + escapeHtml(ev.answer || "—") + "»",
       "#ffc425",
       2500
     );
-    $("answer-feedback").textContent = "⏰ Nessuno ha indovinato! Era: " + (ev.answer || "—");
+    $("answer-feedback").textContent = "⏰ Nessuno ha indovinato (nessuna vita persa)! La partita continua...";
     $("answer-feedback").className = "answer-feedback err";
     refreshArenaHUD();
   }
@@ -2709,6 +2710,11 @@
     }
     if (m.phase === "MEGA_WON") {
       $("holder-name-label").textContent = "🏆 MEGA DOMANDA RISOLTA!";
+      $("holder-typing-preview").textContent = "";
+      return;
+    }
+    if (m.phase === "MEGA_TIMEOUT") {
+      $("holder-name-label").textContent = "⏰ Tempo scaduto — nessuno perde vite! La partita riprende...";
       $("holder-typing-preview").textContent = "";
       return;
     }
