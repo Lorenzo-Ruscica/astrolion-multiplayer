@@ -21,7 +21,7 @@
     "boomerang", "kangaroo", "vortex", "shuffle",
     "ghost", "meteor", "lightbulb", "glitch_eye",
     "curse_orb", "shop_bag", "sunglasses", "space_cat",
-    "frame_badge"
+    "frame_badge", "boss_core", "team_cyan", "team_red", "cup_flag"
   ];
 
   const VALID_ID_SET = Object.create(null);
@@ -103,7 +103,11 @@
     "😎": "sunglasses",
     "🐱": "space_cat",
     "🖼️": "frame_badge",
-    "🖼": "frame_badge"
+    "🖼": "frame_badge",
+    "👹": "boss_core",
+    "🟦": "team_cyan",
+    "🟥": "team_red",
+    "🏅": "cup_flag"
   };
 
   function escapeRegex(s) {
@@ -117,7 +121,7 @@
   const EMOJI_TOKEN_RE = new RegExp(EMOJI_KEYS_SORTED.map(escapeRegex).join("|"), "g");
 
   function getVersionSuffix() {
-    const v = Number(window.ASTROLION_VERSION) || 34;
+    const v = Number(window.ASTROLION_VERSION) || 35;
     return "?v=" + v;
   }
 

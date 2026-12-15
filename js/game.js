@@ -678,6 +678,8 @@
     floatingEmotes: [],
     meteors: [],
     ghostBeams: [],
+    bossBeams: [],
+    bossHitUntil: 0,
     passBolt: null,
     flashColor: "#ffffff",
     flashAlpha: 0,
@@ -995,6 +997,15 @@
     }
   }
 
+  function pickBalancedTeam(players) {
+    let cyan = 0, red = 0;
+    (players || []).forEach(function (p) {
+      if (p.team === "red") red++;
+      else cyan++;
+    });
+    return cyan <= red ? "cyan" : "red";
+  }
+
   function makeLocalPlayerObj() {
     syncNicknameFromInput();
     return {
@@ -1005,6 +1016,7 @@
       frame: profile.frame || "classic",
       title: profile.title || "",
       powerId: profile.selectedPower || "shield_burst",
+      team: "cyan",
       elo: profile.elo,
       isBot: false,
       isHost: false
@@ -1050,8 +1062,10 @@
     me.isHost = true;
 
     const defaults = {
-      visibility: mode === "custom" ? "private" : "public",
+      visibility: (mode === "custom" || mode === "teams" || mode === "raid") ? "private" : "public",
       maxPlayers: mode === "ranked" ? 2 : ((mode === "quick" || mode === "accel") ? 6 : 8),
+      gameMode: mode === "teams" ? "teams" : (mode === "raid" ? "raid" : "ffa"),
+      cupStages: 1,
       lives: 2,
       fuse: mode === "accel" ? "escalating" : "classic",
       minBuffer: 8, // Regola degli 8 secondi sempre attiva automaticamente
@@ -1073,6 +1087,7 @@
       players: [me],
       chat: [],
       match: null,
+      cup: null,
       usedCategoryIds: persistentSeenCats.slice(),
       usedMegaIds: persistentSeenMega.slice()
     };
@@ -1141,6 +1156,7 @@
         : room.settings.botSkill;
       const botObj = window.AstroBots.createBotPlayer(existingNames, skill);
       botObj.powerId = window.AstroExtras ? window.AstroExtras.pickRandomPowerId() : "shield_burst";
+      botObj.team = pickBalancedTeam(room.players);
       room.players.push(botObj);
     }
     syncLobbyToClients();
@@ -1284,6 +1300,7 @@
             frame: pkt.player.frame || "classic",
             title: pkt.player.title || "",
             powerId: pkt.player.powerId || "shield_burst",
+            team: pickBalancedTeam(room.players),
             elo: pkt.player.elo || 1000,
             isBot: false,
             isHost: false
@@ -1320,6 +1337,12 @@
             holderId: senderId,
             text: room.match.liveTypingText
           });
+        }
+      } else if (pkt.type === "SET_TEAM" && room.state === "LOBBY" && pkt.team) {
+        const pl = room.players.find(function (p) { return p.id === senderId; });
+        if (pl) {
+          pl.team = pkt.team === "red" ? "red" : "cyan";
+          syncLobbyToClients();
         }
       } else if (pkt.type === "SET_POWER" && room.state === "LOBBY" && pkt.powerId) {
         const pl = room.players.find(function (p) { return p.id === senderId; });
@@ -1365,6 +1388,7 @@
       room.mode = pkt.mode;
       room.settings = pkt.settings;
       room.players = pkt.players;
+      room.cup = pkt.cup || null;
       room.state = "LOBBY";
 
       if (joinTimeoutTimer) { clearTimeout(joinTimeoutTimer); joinTimeoutTimer = null; }
@@ -1457,7 +1481,8 @@
       hostId: room.hostId,
       mode: room.mode,
       settings: room.settings,
-      players: room.players
+      players: room.players,
+      cup: room.cup || null
     });
   }
 
@@ -1474,25 +1499,52 @@
   function renderLobbyUI() {
     if (!room) return;
 
+    const gm = room.settings.gameMode || "ffa";
     const modeLabels = {
       quick: "Partita Rapida",
       accel: "⚡ Accelerazione",
       ranked: "Classificata 1v1",
-      custom: room.settings.visibility === "public" ? "Stanza Pubblica" : "Stanza Privata"
+      teams: "🟦 🟥 Squadre (Rosso vs Ciano)",
+      raid: "👹 Raid Supernova (Boss)",
+      custom: gm === "teams"
+        ? "🟦 🟥 Squadre (Rosso vs Ciano)"
+        : (gm === "raid" ? "👹 Raid Supernova (Boss)" : (room.settings.visibility === "public" ? "Stanza Pubblica" : "Stanza Privata"))
     };
-    $("lobby-mode-title").innerHTML = window.AstroIcons.emojifyText(modeLabels[room.mode] || "Stanza", "px-icon-sm");
+    $("lobby-mode-title").innerHTML = window.AstroIcons.emojifyText(modeLabels[gm === "ffa" ? room.mode : gm] || "Stanza", "px-icon-sm");
     $("lobby-code-display").textContent = room.code;
     $("lobby-player-count").textContent = room.players.length + "/" + room.settings.maxPlayers;
+
+    // Banner Coppa in corso in Lobby
+    const cupBanner = $("lobby-cup-banner");
+    const resetCupBtn = $("btn-reset-cup");
+    if (cupBanner) {
+      const cupActive = !!(room.cup && room.cup.active && !room.cup.finished);
+      cupBanner.classList.toggle("hidden", !cupActive);
+      if (cupActive) {
+        $("lobby-cup-title").textContent =
+          "COPPA IN CORSO · TAPPA " + room.cup.currentStage + "/" + room.cup.totalStages;
+        if (resetCupBtn) resetCupBtn.classList.toggle("hidden", !room.isHost);
+      }
+    }
 
     const grid = $("lobby-slots-grid");
     grid.innerHTML = "";
     const totalSlots = room.settings.maxPlayers;
 
+    let cyanCount = 0;
+    let redCount = 0;
+    room.players.forEach(function (pl) {
+      if (!pl.team) pl.team = pickBalancedTeam(room.players);
+      if (pl.team === "red") redCount++;
+      else cyanCount++;
+    });
+
     for (let i = 0; i < totalSlots; i++) {
       const p = room.players[i];
       const card = document.createElement("div");
       if (p) {
-        card.className = "lobby-slot-card" + (p.id === window.AstroNet.peerId ? " is-me" : "");
+        const teamCls = gm === "teams" ? (p.team === "red" ? " team-red" : " team-cyan") : "";
+        card.className = "lobby-slot-card" + (p.id === window.AstroNet.peerId ? " is-me" : "") + teamCls;
         const avCanvas = document.createElement("canvas");
         avCanvas.width = 40;
         avCanvas.height = 40;
@@ -1506,7 +1558,13 @@
         const pObj = (room.settings.powers !== false && window.AstroExtras)
           ? window.AstroExtras.getPowerById(p.powerId)
           : null;
-        const badgesHtml = (tObj && tObj.label ? '<span class="slot-title-pill" style="color:' + tObj.color + '">' + escapeHtml(tObj.label) + '</span>' : '') +
+        const teamBadgeHtml = gm === "teams"
+          ? '<span class="slot-team-pill" style="color:' + (p.team === "red" ? "#ff3370" : "#22e6ff") + '">' +
+              window.AstroIcons.imgHtml(p.team === "red" ? "team_red" : "team_cyan", "px-icon-xs") +
+              (p.team === "red" ? " ROSSA" : " CIANO") + '</span>'
+          : "";
+        const badgesHtml = teamBadgeHtml +
+          (tObj && tObj.label ? '<span class="slot-title-pill" style="color:' + tObj.color + '">' + escapeHtml(tObj.label) + '</span>' : '') +
           (pObj ? '<span class="slot-power-pill" title="' + escapeHtml(pObj.fullName) + '">' + window.AstroIcons.imgHtml(pObj.icon, "px-icon-xs", pObj.name) + ' ' + escapeHtml(pObj.name) + '</span>' : '');
         info.innerHTML =
           '<span class="slot-name">' + escapeHtml(p.name) + '</span>' +
@@ -1520,13 +1578,37 @@
       grid.appendChild(card);
     }
 
+    // Selettore Squadre in Lobby
+    const teamBar = $("lobby-team-bar");
+    if (teamBar) {
+      teamBar.classList.toggle("hidden", gm !== "teams");
+      if (gm === "teams") {
+        const meInRoom = room.players.find(function (pl) { return pl.id === window.AstroNet.peerId; });
+        const myTeam = (meInRoom && meInRoom.team) || "cyan";
+        if ($("team-cyan-count")) $("team-cyan-count").textContent = String(cyanCount);
+        if ($("team-red-count")) $("team-red-count").textContent = String(redCount);
+        if ($("btn-pick-team-cyan")) $("btn-pick-team-cyan").classList.toggle("active", myTeam === "cyan");
+        if ($("btn-pick-team-red")) $("btn-pick-team-red").classList.toggle("active", myTeam === "red");
+        if ($("btn-balance-teams")) $("btn-balance-teams").classList.toggle("hidden", !room.isHost);
+      }
+    }
+
     const isHost = room.isHost;
     $("host-bot-controls").classList.toggle("hidden", !isHost || room.mode === "ranked");
     $("btn-start-match").classList.toggle("hidden", !isHost);
     $("client-wait-msg").classList.toggle("hidden", isHost);
     $("btn-start-match").disabled = room.players.length < 2;
+    if (room.cup && room.cup.active && !room.cup.finished) {
+      $("btn-start-match").textContent = "Avvia Tappa " + room.cup.currentStage + "/" + room.cup.totalStages;
+    } else if (Number(room.settings.cupStages) > 1) {
+      $("btn-start-match").textContent = "Avvia Coppa (" + room.settings.cupStages + " Tappe)";
+    } else {
+      $("btn-start-match").textContent = "Avvia Partita";
+    }
 
-    updateSegmentedControl("set-visibility", String(room.settings.visibility), isHost && room.mode === "custom");
+    updateSegmentedControl("set-gamemode", String(gm), isHost && room.mode !== "ranked");
+    updateSegmentedControl("set-cup", String(room.settings.cupStages || 1), isHost && room.mode !== "ranked");
+    updateSegmentedControl("set-visibility", String(room.settings.visibility), isHost && room.mode !== "ranked" && room.mode !== "quick");
     updateSegmentedControl("set-maxplayers", String(room.settings.maxPlayers), isHost && room.mode !== "ranked");
     updateSegmentedControl("set-lives", String(room.settings.lives), isHost && room.mode !== "ranked");
     updateSegmentedControl("set-fuse", String(room.settings.fuse), isHost && room.mode !== "ranked");
@@ -2322,6 +2404,45 @@
     return Math.round(preset.minMs + Math.random() * (preset.maxMs - preset.minMs));
   }
 
+  function ensureCupReadyForMatch() {
+    const totalStages = Number(room.settings.cupStages) || 1;
+    const gm = room.settings.gameMode || "ffa";
+    if (totalStages <= 1) {
+      room.cup = null;
+      return;
+    }
+    if (!room.cup || room.cup.finished || room.cup.totalStages !== totalStages || room.cup.gameMode !== gm) {
+      room.cup = {
+        active: true,
+        totalStages: totalStages,
+        currentStage: 1,
+        finished: false,
+        gameMode: gm,
+        scores: Object.create(null),
+        teamWins: { cyan: 0, red: 0 },
+        raidWins: 0,
+        history: []
+      };
+    }
+    room.players.forEach(function (p) {
+      if (!room.cup.scores[p.id]) {
+        room.cup.scores[p.id] = {
+          id: p.id,
+          name: p.name,
+          avatar: p.avatar,
+          team: p.team || "cyan",
+          wins: 0,
+          points: 0,
+          bossDamage: 0
+        };
+      } else {
+        room.cup.scores[p.id].name = p.name;
+        room.cup.scores[p.id].avatar = p.avatar;
+        room.cup.scores[p.id].team = p.team || "cyan";
+      }
+    });
+  }
+
   function hostStartMatch() {
     if (!room || !room.isHost) return;
     if (room.players.length < 2) {
@@ -2330,6 +2451,25 @@
     }
     if (matchmakingTimer) { clearInterval(matchmakingTimer); matchmakingTimer = null; }
 
+    const gameMode = room.settings.gameMode || "ffa";
+    ensureCupReadyForMatch();
+
+    // In modalità Squadre garantisce almeno 1 giocatore per squadra
+    if (gameMode === "teams") {
+      let cCnt = 0, rCnt = 0;
+      room.players.forEach(function (p) {
+        if (!p.team) p.team = pickBalancedTeam(room.players);
+        if (p.team === "red") rCnt++;
+        else cCnt++;
+      });
+      if (cCnt === 0 || rCnt === 0) {
+        room.players.forEach(function (p, idx) {
+          p.team = idx % 2 === 0 ? "cyan" : "red";
+        });
+        showToast("Squadre bilanciate automaticamente!");
+      }
+    }
+
     room.state = "PLAYING";
     announceRoomOnDirectory(false);
 
@@ -2337,6 +2477,7 @@
     const startIdx = Math.floor(Math.random() * room.players.length);
     const fuseMs = rollHiddenFuseMs(1);
     const initSpeed = computeEscalationSpeed(room.settings.fuse, 1, 0);
+    const livesSetting = Number(room.settings.lives) || 2;
 
     const matchPlayers = room.players.map(function (p) {
       return {
@@ -2349,11 +2490,13 @@
         powerId: p.powerId || (window.AstroExtras ? window.AstroExtras.pickRandomPowerId() : "shield_burst"),
         powerUsed: false,
         _lastGhostAt: 0,
+        team: p.team === "red" ? "red" : "cyan",
+        bossDamage: 0,
         elo: p.elo || 1000,
         isBot: !!p.isBot,
         skill: p.skill || room.settings.botSkill,
-        hearts: Number(room.settings.lives) || 2,
-        maxHearts: Number(room.settings.lives) || 2,
+        hearts: livesSetting,
+        maxHearts: livesSetting,
         shield: false,
         alive: true,
         answersCount: 0,
@@ -2362,6 +2505,23 @@
         eliminatedOrder: 0
       };
     });
+
+    let teamHearts = null;
+    let teamMaxHearts = 0;
+    if (gameMode === "teams") {
+      const cyanCnt = matchPlayers.filter(function (p) { return p.team === "cyan"; }).length;
+      const redCnt = matchPlayers.filter(function (p) { return p.team === "red"; }).length;
+      teamMaxHearts = Math.max(livesSetting, Math.min(10, livesSetting * Math.max(cyanCnt, redCnt)));
+      teamHearts = { cyan: teamMaxHearts, red: teamMaxHearts };
+    }
+
+    let bossMaxHp = 0;
+    let bossHp = 0;
+    if (gameMode === "raid") {
+      const diffScale = room.settings.qDiff === "easy" ? 0.85 : (room.settings.qDiff === "hard" ? 1.15 : 1.0);
+      bossMaxHp = Math.round((340 + matchPlayers.length * 130) * diffScale);
+      bossHp = bossMaxHp;
+    }
 
     const modifiersOn = room.settings.modifiers !== false;
     const powersOn = room.settings.powers !== false;
@@ -2373,6 +2533,15 @@
       sequenceNum: 1,
       phase: initPhase,
       introMs: initMod ? MOD_ROUND_INTRO_MS : 0,
+      gameMode: gameMode,
+      teamHearts: teamHearts,
+      teamMaxHearts: teamMaxHearts,
+      _teamHealDone: { cyan: false, red: false },
+      bossHp: bossHp,
+      bossMaxHp: bossMaxHp,
+      bossPhase: 1,
+      cupStage: room.cup ? room.cup.currentStage : 0,
+      cupTotal: room.cup ? room.cup.totalStages : 1,
       categoryId: cat.id,
       prompt: cat.prompt,
       players: matchPlayers,
@@ -2514,31 +2683,63 @@
     player.shardsEarned += 30;
 
     const victims = [];
-    m.players.forEach(function (p, idx) {
-      if (!p.alive || p.id === player.id) return;
-      let shieldBlocked = false;
-      let eliminated = false;
-      if (p.shield) {
-        p.shield = false;
-        shieldBlocked = true;
-      } else {
-        p.hearts = Math.max(0, p.hearts - 1);
-        if (p.hearts <= 0) {
-          p.alive = false;
-          m.eliminationCounter++;
-          p.eliminatedOrder = m.eliminationCounter;
-          eliminated = true;
-        }
+    let raidBossDmg = 0;
+    let raidBossDefeated = false;
+    let teamDamaged = null;
+    let teamWinning = null;
+
+    if (m.gameMode === "raid") {
+      // In Raid Boss Co-op, risolvere la Mega Domanda infligge un MEGA CRITICO al Boss (-220 HP)!
+      raidBossDmg = 220;
+      m.bossHp = Math.max(0, m.bossHp - raidBossDmg);
+      player.bossDamage = (player.bossDamage || 0) + raidBossDmg;
+      const ratio = m.bossMaxHp > 0 ? (m.bossHp / m.bossMaxHp) : 0;
+      m.bossPhase = ratio <= 0.30 ? 3 : (ratio <= 0.60 ? 2 : 1);
+      raidBossDefeated = m.bossHp <= 0;
+    } else if (m.gameMode === "teams" && m.teamHearts) {
+      // In Squadre, colpisce la squadra avversaria (-1 ♥ di squadra)
+      const oppTeam = player.team === "red" ? "cyan" : "red";
+      teamDamaged = oppTeam;
+      m.teamHearts[oppTeam] = Math.max(0, m.teamHearts[oppTeam] - 1);
+      if (m.teamHearts[oppTeam] <= 0) {
+        teamWinning = player.team;
+        m.players.forEach(function (p, idx) {
+          if (p.team === oppTeam && p.alive) {
+            p.alive = false;
+            p.hearts = 0;
+            m.eliminationCounter++;
+            p.eliminatedOrder = m.eliminationCounter;
+            victims.push({ id: p.id, index: idx, name: p.name, remainingHearts: 0, shieldBlocked: false, eliminated: true });
+          }
+        });
       }
-      victims.push({
-        id: p.id,
-        index: idx,
-        name: p.name,
-        remainingHearts: p.hearts,
-        shieldBlocked: shieldBlocked,
-        eliminated: eliminated
+    } else {
+      m.players.forEach(function (p, idx) {
+        if (!p.alive || p.id === player.id) return;
+        let shieldBlocked = false;
+        let eliminated = false;
+        if (p.shield) {
+          p.shield = false;
+          shieldBlocked = true;
+        } else {
+          p.hearts = Math.max(0, p.hearts - 1);
+          if (p.hearts <= 0) {
+            p.alive = false;
+            m.eliminationCounter++;
+            p.eliminatedOrder = m.eliminationCounter;
+            eliminated = true;
+          }
+        }
+        victims.push({
+          id: p.id,
+          index: idx,
+          name: p.name,
+          remainingHearts: p.hearts,
+          shieldBlocked: shieldBlocked,
+          eliminated: eliminated
+        });
       });
-    });
+    }
 
     const megaRecord = {
       word: check.display,
@@ -2562,6 +2763,12 @@
       points: bonusPts,
       prompt: m.prompt,
       victims: victims,
+      raidBossDmg: raidBossDmg,
+      bossHp: m.bossHp,
+      bossMaxHp: m.bossMaxHp,
+      bossPhase: m.bossPhase,
+      teamHearts: m.teamHearts ? Object.assign({}, m.teamHearts) : null,
+      teamDamaged: teamDamaged,
       playerStats: {
         answersCount: player.answersCount,
         points: player.points
@@ -2576,7 +2783,19 @@
     nextSeqTimer = setTimeout(function () {
       nextSeqTimer = null;
       if (!room || !room.isHost || room.state !== "PLAYING") return;
-      if (survivors.length <= 1) {
+      if (m.gameMode === "raid") {
+        if (raidBossDefeated) {
+          hostFinishMatch(player, false, { raidVictory: true });
+        } else {
+          hostStartNextSequence();
+        }
+      } else if (m.gameMode === "teams") {
+        if (teamWinning) {
+          hostFinishMatch(player, false, { winningTeam: teamWinning });
+        } else {
+          hostStartNextSequence();
+        }
+      } else if (survivors.length <= 1) {
         hostFinishMatch(survivors[0] || player, false);
       } else {
         hostStartNextSequence();
@@ -2594,9 +2813,17 @@
     const q = window.AstroMega.getMegaQuestionById(m.megaQuestionId);
     const ans = q ? q.display : "—";
 
+    let bossHeal = 0;
+    if (m.gameMode === "raid" && m.bossHp > 0) {
+      bossHeal = 50;
+      m.bossHp = Math.min(m.bossMaxHp, m.bossHp + bossHeal);
+    }
+
     const timeoutPkt = {
       type: "MEGA_TIMEOUT",
-      answer: ans
+      answer: ans,
+      bossHeal: bossHeal,
+      bossHp: m.bossHp
     };
     applyMegaTimeoutEvent(timeoutPkt);
     broadcastRoomPacket(timeoutPkt);
@@ -2615,6 +2842,14 @@
       sequenceNum: m.sequenceNum,
       phase: m.phase,
       introMs: m.introMs || 0,
+      gameMode: m.gameMode || "ffa",
+      teamHearts: m.teamHearts ? Object.assign({}, m.teamHearts) : null,
+      teamMaxHearts: m.teamMaxHearts || 0,
+      bossHp: m.bossHp || 0,
+      bossMaxHp: m.bossMaxHp || 0,
+      bossPhase: m.bossPhase || 1,
+      cupStage: m.cupStage || 0,
+      cupTotal: m.cupTotal || 1,
       categoryId: m.categoryId,
       prompt: m.prompt,
       players: m.players,
@@ -2680,7 +2915,8 @@
 
       const spd = m.speedMult || 1.0;
       const modSpd = m.modSpeedMult || 1.0;
-      m._fuseRemainingMs -= dt * spd * modSpd;
+      const bossSpd = m.gameMode === "raid" ? (m.bossPhase >= 3 ? 1.28 : (m.bossPhase === 2 ? 1.14 : 1.0)) : 1.0;
+      m._fuseRemainingMs -= dt * spd * modSpd * bossSpd;
       const rawRatio = 1 - Math.max(0, m._fuseRemainingMs) / Math.max(6000, m._fuseTotalMs);
       m.heat = Math.max(0.08, Math.min(0.98, rawRatio));
 
@@ -3089,8 +3325,30 @@
 
     ghost._lastGhostAt = now;
 
+    // In modalità Raid Boss Co-op, i Fantasmi AIUTANO la squadra contro il Boss!
+    let raidGhostBossDmg = 0;
+    let raidGhostShielded = false;
+    let raidGhostTimeAdded = false;
+    let raidBossDefeated = false;
     let curseApplied = false;
-    if (act.id === "chaos_curse" && m.modifiersEnabled) {
+
+    if (m.gameMode === "raid") {
+      if (act.id === "meteor_storm") {
+        raidGhostBossDmg = 30;
+        m.bossHp = Math.max(0, m.bossHp - raidGhostBossDmg);
+        ghost.bossDamage = (ghost.bossDamage || 0) + raidGhostBossDmg;
+        const ratio = m.bossMaxHp > 0 ? (m.bossHp / m.bossMaxHp) : 0;
+        m.bossPhase = ratio <= 0.30 ? 3 : (ratio <= 0.60 ? 2 : 1);
+        raidBossDefeated = m.bossHp <= 0;
+      } else if (act.id === "screen_glitch") {
+        m._fuseRemainingMs += 2500;
+        if (m._fuseRemainingMs > m._fuseTotalMs) m._fuseTotalMs = m._fuseRemainingMs;
+        raidGhostTimeAdded = true;
+      } else {
+        target.shield = true;
+        raidGhostShielded = true;
+      }
+    } else if (act.id === "chaos_curse" && m.modifiersEnabled) {
       const mods = window.AstroExtras.GHOST_CURSE_MOD_IDS;
       const chosenModId = mods[Math.floor(Math.random() * mods.length)];
       m.ghostCurseNextRound = {
@@ -3109,10 +3367,29 @@
       targetId: target.id,
       targetIndex: targetIdx,
       targetName: target.name,
-      curseApplied: curseApplied
+      curseApplied: curseApplied,
+      raidMode: m.gameMode === "raid",
+      raidGhostBossDmg: raidGhostBossDmg,
+      raidGhostShielded: raidGhostShielded,
+      raidGhostTimeAdded: raidGhostTimeAdded,
+      bossHp: m.bossHp,
+      bossMaxHp: m.bossMaxHp,
+      bossPhase: m.bossPhase
     };
     applyGhostSabotageEvent(ev);
     broadcastRoomPacket(ev);
+
+    if (raidBossDefeated) {
+      m.phase = "BOSS_DEFEATED";
+      if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+      if (nextSeqTimer) clearTimeout(nextSeqTimer);
+      nextSeqTimer = setTimeout(function () {
+        nextSeqTimer = null;
+        if (!room || !room.isHost || room.state !== "PLAYING") return;
+        const mvp = m.players.slice().sort(function (a, b) { return (b.bossDamage || 0) - (a.bossDamage || 0); })[0] || ghost;
+        hostFinishMatch(mvp, false, { raidVictory: true });
+      }, 2100);
+    }
   }
 
   function applyGhostSabotageEvent(ev) {
@@ -3130,6 +3407,44 @@
     if (isMeGhost && window.AstroExtras) {
       ghostCooldownUntil = Date.now() + window.AstroExtras.GHOST_COOLDOWN_MS;
       updateGhostSabotageUI();
+    }
+
+    if (ev.raidMode) {
+      if (typeof ev.bossHp === "number") m.bossHp = ev.bossHp;
+      if (typeof ev.bossPhase === "number") m.bossPhase = ev.bossPhase;
+      const geo = getArenaGeometry();
+      if (ev.actionId === "meteor_storm") {
+        if (gIdx !== -1) {
+          arenaFx.ghostBeams.push({ fromIdx: gIdx, toIdx: -1, color: "#ff9f1c", life: 30, maxLife: 30 });
+        }
+        spawnMeteorStormFX(-1);
+        arenaFx.bossHitUntil = Date.now() + 340;
+        triggerBossBarHitFlash();
+        spawnShockwave(geo.cx, geo.cy, "#ff9f1c", 230, 8.0, 4);
+        arenaFx.floatingTexts.push({ x: geo.cx, y: geo.cy - 22, dy: 0, text: "☄️ -" + (ev.raidGhostBossDmg || 30) + " HP!", color: "#ffe45e", big: true, life: 58 });
+        showArenaFloatingBanner("👻 Fantasma " + escapeHtml(ev.ghostName) + " colpisce il Boss (-" + (ev.raidGhostBossDmg || 30) + " HP)!", "#ff9f1c", 2300);
+        window.AstroAudio.playModifier("danger");
+      } else if (ev.actionId === "screen_glitch") {
+        if (gIdx !== -1) {
+          arenaFx.ghostBeams.push({ fromIdx: gIdx, toIdx: -1, color: "#22e6ff", life: 30, maxLife: 30 });
+        }
+        spawnShockwave(geo.cx, geo.cy, "#22e6ff", 240, 7.2, 4);
+        showArenaFloatingBanner("👻 Fantasma " + escapeHtml(ev.ghostName) + " rallenta il Boss (+2.5s)!", "#22e6ff", 2200);
+        window.AstroAudio.playModifier("freeze");
+      } else {
+        if (tIdx !== -1 && m.players[tIdx]) {
+          m.players[tIdx].shield = true;
+          spawnSeatBurst(tIdx, "#12f29d", 18);
+          spawnFloatingCombatText(tIdx, "🛡️ SCUDO!", "#12f29d", true);
+        }
+        if (gIdx !== -1) {
+          arenaFx.ghostBeams.push({ fromIdx: gIdx, toIdx: tIdx, color: "#12f29d", life: 30, maxLife: 30 });
+        }
+        showArenaFloatingBanner("👻 Fantasma " + escapeHtml(ev.ghostName) + " dona uno SCUDO a " + escapeHtml(ev.targetName) + "!", "#12f29d", 2300);
+        window.AstroAudio.playModifier("heal");
+      }
+      refreshArenaHUD();
+      return;
     }
 
     const beamColor = ev.actionId === "meteor_storm"
@@ -3279,7 +3594,7 @@
     }
 
     if (actionsRow) {
-      const aKey = (cooling ? "1" : "0") + "|" + (m.modifiersEnabled ? "1" : "0");
+      const aKey = (cooling ? "1" : "0") + "|" + (m.modifiersEnabled ? "1" : "0") + "|" + (m.gameMode || "ffa");
       if (actionsRow.dataset.renderKey !== aKey) {
         actionsRow.dataset.renderKey = aKey;
         actionsRow.innerHTML = "";
@@ -3288,9 +3603,26 @@
           btn.type = "button";
           btn.className = "ghost-act-btn";
           btn.disabled = cooling || aliveList.length === 0;
-          const label = (act.id === "chaos_curse" && !m.modifiersEnabled) ? "Spaventa" : act.name;
-          btn.title = act.desc;
-          btn.innerHTML = window.AstroIcons.imgHtml(act.icon, "px-icon-sm", label) + '<span>' + escapeHtml(label) + '</span>';
+          let label = act.name;
+          let iconKey = act.icon;
+          let tip = act.desc;
+          if (m.gameMode === "raid") {
+            if (act.id === "meteor_storm") {
+              label = "Attacca -30 HP";
+              tip = "Colpisce il Boss Supernova per 30 danni!";
+            } else if (act.id === "screen_glitch") {
+              label = "Rallenta +2.5s";
+              tip = "Rallenta la bomba del Boss regalando +2.5 secondi alla squadra!";
+            } else {
+              label = "Scuda Alleato";
+              iconKey = "shield";
+              tip = "Dona uno Scudo Energetico al compagno selezionato!";
+            }
+          } else if (act.id === "chaos_curse" && !m.modifiersEnabled) {
+            label = "Spaventa";
+          }
+          btn.title = tip;
+          btn.innerHTML = window.AstroIcons.imgHtml(iconKey, "px-icon-sm", label) + '<span>' + escapeHtml(label) + '</span>';
           btn.addEventListener("click", function () {
             if (Date.now() < ghostCooldownUntil) return;
             window.AstroAudio.playClick();
@@ -3479,6 +3811,40 @@
       }
     }
 
+    // Sinergia modalità SQUADRE: risposta Rara (60+) cura +1 ♥ di squadra (1 volta a round) oppure scuda un alleato!
+    let teamSynergyInfo = null;
+    if (m.gameMode === "teams" && m.teamHearts && result.tier >= 60) {
+      const myTeam = player.team === "red" ? "red" : "cyan";
+      if (m.teamHearts[myTeam] < m.teamMaxHearts && (!m._teamHealDone || !m._teamHealDone[myTeam])) {
+        if (!m._teamHealDone) m._teamHealDone = { cyan: false, red: false };
+        m._teamHealDone[myTeam] = true;
+        m.teamHearts[myTeam] = Math.min(m.teamMaxHearts, m.teamHearts[myTeam] + 1);
+        teamSynergyInfo = { type: "team_heal", team: myTeam, playerName: player.name };
+      } else {
+        const ally = m.players.find(function (pl) { return pl.alive && pl.team === myTeam && !pl.shield && pl.id !== player.id; }) || (!player.shield ? player : null);
+        if (ally) {
+          ally.shield = true;
+          teamSynergyInfo = { type: "team_shield", team: myTeam, targetId: ally.id, targetName: ally.name, playerName: player.name };
+        }
+      }
+    }
+
+    // Danno al BOSS in modalità RAID SUPERNOVA (Co-op!)
+    let bossDmg = 0;
+    let bossDefeated = false;
+    if (m.gameMode === "raid" && m.bossHp > 0) {
+      const dmgTable = { 10: 18, 15: 28, 30: 48, 60: 85, 85: 130, 100: 195 };
+      bossDmg = (dmgTable[result.tier] || 20) * (isDoublePts ? 2 : 1);
+      m.bossHp = Math.max(0, m.bossHp - bossDmg);
+      player.bossDamage = (player.bossDamage || 0) + bossDmg;
+      const hpRatio = m.bossMaxHp > 0 ? (m.bossHp / m.bossMaxHp) : 0;
+      m.bossPhase = hpRatio <= 0.30 ? 3 : (hpRatio <= 0.60 ? 2 : 1);
+      if (m.bossHp <= 0) {
+        bossDefeated = true;
+        m.phase = "BOSS_DEFEATED";
+      }
+    }
+
     // Modificatore "PAROLA BANALE = TOCCA ANCORA A TE"
     if (!holdSamePlayer && m.activeModifier && m.activeModifier.id === "common_boomerang" && result.tier <= 10) {
       holdSamePlayer = true;
@@ -3528,7 +3894,7 @@
     m.holderId = m.players[nextIndex].id;
     m.liveTypingText = "";
 
-    const pauseForMod = !!midRes.midEvent;
+    const pauseForMod = !bossDefeated && !!midRes.midEvent;
     const pauseDuration = pauseForMod ? (midRes.introMs || MOD_MID_INTRO_MS) : 0;
     if (pauseForMod) {
       m.phase = "MOD_INTRO";
@@ -3555,9 +3921,9 @@
       modSpeedMult: m.modSpeedMult || 1.0,
       direction: m.direction || 1,
       activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
-      midEvent: midRes.midEvent,
-      swappedCategory: midRes.swappedCategory,
-      shuffledPlayerIds: shuffledPlayerIds,
+      midEvent: bossDefeated ? null : midRes.midEvent,
+      swappedCategory: bossDefeated ? null : midRes.swappedCategory,
+      shuffledPlayerIds: bossDefeated ? null : shuffledPlayerIds,
       comboHoldNotice: comboHoldNotice,
       commonBounceNotice: commonBounceNotice,
       pauseForMod: pauseForMod,
@@ -3566,6 +3932,13 @@
       shieldGainedName: shieldGainedName,
       playerShield: !!player.shield,
       stealInfo: stealInfo,
+      teamHearts: m.teamHearts ? Object.assign({}, m.teamHearts) : null,
+      teamSynergyInfo: teamSynergyInfo,
+      bossDmg: bossDmg,
+      bossHp: m.bossHp,
+      bossMaxHp: m.bossMaxHp,
+      bossPhase: m.bossPhase,
+      bossDefeated: bossDefeated,
       playerHearts: player.hearts,
       playerStats: {
         answersCount: player.answersCount,
@@ -3576,7 +3949,15 @@
 
     applyAcceptedAnswerEvent(eventPayload);
     broadcastRoomPacket(eventPayload);
-    if (pauseForMod) {
+    if (bossDefeated) {
+      if (nextSeqTimer) clearTimeout(nextSeqTimer);
+      nextSeqTimer = setTimeout(function () {
+        nextSeqTimer = null;
+        if (!room || !room.isHost || room.state !== "PLAYING") return;
+        const mvp = m.players.slice().sort(function (a, b) { return (b.bossDamage || 0) - (a.bossDamage || 0); })[0] || player;
+        hostFinishMatch(mvp, false, { raidVictory: true });
+      }, 2200);
+    } else if (pauseForMod) {
       hostScheduleModIntroResume(pauseDuration);
     } else {
       scheduleBotIfNeeded();
@@ -3600,13 +3981,42 @@
       dmg = 0;
       shieldBlocked = true;
     }
-    victim.hearts = Math.max(0, victim.hearts - dmg);
+
     let eliminated = false;
-    if (victim.hearts <= 0) {
-      victim.alive = false;
-      m.eliminationCounter++;
-      victim.eliminatedOrder = m.eliminationCounter;
-      eliminated = true;
+    let winningTeam = null;
+    let bossHeal = 0;
+
+    if (m.gameMode === "teams" && m.teamHearts) {
+      const vTeam = victim.team === "red" ? "red" : "cyan";
+      if (!shieldBlocked) {
+        m.teamHearts[vTeam] = Math.max(0, m.teamHearts[vTeam] - dmg);
+        if (m.teamHearts[vTeam] <= 0) {
+          eliminated = true;
+          winningTeam = vTeam === "red" ? "cyan" : "red";
+          m.players.forEach(function (pl) {
+            if (pl.team === vTeam) {
+              pl.alive = false;
+              pl.hearts = 0;
+              m.eliminationCounter++;
+              pl.eliminatedOrder = m.eliminationCounter;
+            }
+          });
+        }
+      }
+    } else {
+      victim.hearts = Math.max(0, victim.hearts - dmg);
+      if (victim.hearts <= 0) {
+        victim.alive = false;
+        m.eliminationCounter++;
+        victim.eliminatedOrder = m.eliminationCounter;
+        eliminated = true;
+      }
+      if (m.gameMode === "raid" && !shieldBlocked && m.bossHp > 0) {
+        bossHeal = 45 * Math.max(1, dmg);
+        m.bossHp = Math.min(m.bossMaxHp, m.bossHp + bossHeal);
+        const ratio = m.bossMaxHp > 0 ? (m.bossHp / m.bossMaxHp) : 1;
+        m.bossPhase = ratio <= 0.30 ? 3 : (ratio <= 0.60 ? 2 : 1);
+      }
     }
 
     const popPayload = {
@@ -3614,10 +4024,16 @@
       victimId: victim.id,
       victimName: victim.name,
       victimIndex: m.holderIndex,
+      victimTeam: victim.team || "cyan",
       damage: dmg,
       shieldBlocked: shieldBlocked,
       remainingHearts: victim.hearts,
-      eliminated: eliminated
+      eliminated: eliminated,
+      teamHearts: m.teamHearts ? Object.assign({}, m.teamHearts) : null,
+      winningTeam: winningTeam,
+      bossHeal: bossHeal,
+      bossHp: m.bossHp,
+      bossPhase: m.bossPhase
     };
 
     applySupernovaPopEvent(popPayload);
@@ -3641,7 +4057,22 @@
     nextSeqTimer = setTimeout(function () {
       nextSeqTimer = null;
       if (!room || !room.isHost || room.state !== "PLAYING") return;
-      if (survivors.length <= 1) {
+      if (m.gameMode === "teams") {
+        if (winningTeam) {
+          const teamMvp = m.players
+            .filter(function (pl) { return pl.team === winningTeam; })
+            .sort(function (a, b) { return (b.points || 0) - (a.points || 0); })[0] || survivors[0];
+          hostFinishMatch(teamMvp, false, { winningTeam: winningTeam });
+        } else {
+          hostStartNextSequence();
+        }
+      } else if (m.gameMode === "raid") {
+        if (survivors.length === 0) {
+          hostFinishMatch(null, false, { raidVictory: false });
+        } else {
+          hostStartNextSequence();
+        }
+      } else if (survivors.length <= 1) {
         hostFinishMatch(survivors[0] || victim);
       } else {
         hostStartNextSequence();
@@ -4104,6 +4535,7 @@
     m.sequenceNum = nextSeqNum;
     m.passesInSeq = 0;
     m._botPowerCheckedKey = "";
+    m._teamHealDone = { cyan: false, red: false };
     m.speedMult = computeEscalationSpeed(room.settings.fuse, m.sequenceNum, 0);
     m.modSpeedMult = (nextMod && nextMod.id === "turbo") ? 1.55 : 1.0;
     m.direction = nextDir;
@@ -4171,22 +4603,100 @@
     }
   }
 
-  function hostFinishMatch(winner, wonByMega) {
+  function hostFinishMatch(winner, wonByMega, extraMeta) {
     if (!room || !room.isHost || !room.match) return;
     if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
     if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
     if (nextSeqTimer) { clearTimeout(nextSeqTimer); nextSeqTimer = null; }
     cancelMegaBots();
     const m = room.match;
+    const meta = extraMeta || {};
+    const gameMode = m.gameMode || "ffa";
     m.phase = "ENDED";
     room.state = "RESULTS";
 
     const standings = m.players.slice().sort(function (a, b) {
+      if (gameMode === "raid") {
+        if ((b.bossDamage || 0) !== (a.bossDamage || 0)) return (b.bossDamage || 0) - (a.bossDamage || 0);
+        return (b.points || 0) - (a.points || 0);
+      }
+      if (gameMode === "teams" && meta.winningTeam) {
+        const aWin = a.team === meta.winningTeam;
+        const bWin = b.team === meta.winningTeam;
+        if (aWin !== bWin) return aWin ? -1 : 1;
+        return (b.points || 0) - (a.points || 0);
+      }
       if (!!a.megaWinner !== !!b.megaWinner) return a.megaWinner ? -1 : 1;
       if (a.alive !== b.alive) return a.alive ? -1 : 1;
       if (a.eliminatedOrder !== b.eliminatedOrder) return b.eliminatedOrder - a.eliminatedOrder;
       return b.points - a.points;
     });
+
+    // Aggiorna classifica cumulativa Coppa / Campionato a Tappe se attiva
+    let cupSnapshot = null;
+    if (room.cup && room.cup.active) {
+      const cup = room.cup;
+      m.players.forEach(function (p) {
+        if (!cup.scores[p.id]) {
+          cup.scores[p.id] = { id: p.id, name: p.name, avatar: p.avatar, team: p.team || "cyan", wins: 0, points: 0, bossDamage: 0 };
+        }
+        const entry = cup.scores[p.id];
+        entry.name = p.name;
+        entry.avatar = p.avatar;
+        entry.team = p.team || "cyan";
+        entry.points += (p.points || 0);
+        entry.bossDamage += (p.bossDamage || 0);
+        if (gameMode === "teams" && meta.winningTeam && p.team === meta.winningTeam) {
+          entry.wins += 1;
+          entry.points += 100;
+        } else if (gameMode === "raid" && meta.raidVictory) {
+          entry.wins += 1;
+          entry.points += 100;
+        } else if (gameMode === "ffa" && winner && winner.id === p.id) {
+          entry.wins += 1;
+          entry.points += 100;
+        }
+      });
+
+      if (gameMode === "teams" && meta.winningTeam) {
+        cup.teamWins[meta.winningTeam] = (cup.teamWins[meta.winningTeam] || 0) + 1;
+      }
+      if (gameMode === "raid" && meta.raidVictory) {
+        cup.raidWins = (cup.raidWins || 0) + 1;
+      }
+
+      const stageLabel = gameMode === "teams"
+        ? (meta.winningTeam === "red" ? "Squadra Rossa" : "Squadra Ciano")
+        : (gameMode === "raid" ? (meta.raidVictory ? "Raid Vinto!" : "Boss Vince") : (winner ? winner.name : "—"));
+      cup.history.push({
+        stage: cup.currentStage,
+        winnerLabel: stageLabel
+      });
+
+      cup.finished = cup.currentStage >= cup.totalStages;
+      const cupRanking = Object.keys(cup.scores).map(function (k) { return cup.scores[k]; }).sort(function (a, b) {
+        if (b.wins !== a.wins) return b.wins - a.wins;
+        if (gameMode === "raid" && b.bossDamage !== a.bossDamage) return b.bossDamage - a.bossDamage;
+        return b.points - a.points;
+      });
+      const cupWinningTeam = gameMode === "teams"
+        ? (cup.teamWins.cyan === cup.teamWins.red ? (meta.winningTeam || "cyan") : (cup.teamWins.cyan > cup.teamWins.red ? "cyan" : "red"))
+        : null;
+
+      cupSnapshot = {
+        active: true,
+        currentStage: cup.currentStage,
+        totalStages: cup.totalStages,
+        finished: cup.finished,
+        gameMode: gameMode,
+        teamWins: Object.assign({}, cup.teamWins),
+        raidWins: cup.raidWins || 0,
+        history: cup.history.slice(),
+        ranking: cupRanking,
+        champion: cup.finished ? (cupRanking[0] || null) : null,
+        winningTeam: cup.finished ? cupWinningTeam : null
+      };
+    }
 
     const seenRareKeys = Object.create(null);
     const rarestRanking = (m.rareAnswersLog || [])
@@ -4208,6 +4718,12 @@
       type: "MATCH_OVER",
       winner: winner,
       wonByMega: !!wonByMega,
+      gameMode: gameMode,
+      winningTeam: meta.winningTeam || null,
+      raidVictory: typeof meta.raidVictory === "boolean" ? meta.raidVictory : null,
+      bossHpRemaining: m.bossHp || 0,
+      bossMaxHp: m.bossMaxHp || 0,
+      cup: cupSnapshot,
       standings: standings,
       totalPlayers: m.players.length,
       sequencesPlayed: m.sequenceNum,
@@ -4443,11 +4959,36 @@
       window.AstroAudio.playExplosion();
     }
 
-    showArenaFloatingBanner(
-      "🌟 " + escapeHtml(ev.winnerName) + " · «" + escapeHtml(ev.answer) + "» (-1 ♥ agli altri!)",
-      "#ffe45e",
-      2500
-    );
+    if (ev.teamHearts) m.teamHearts = Object.assign({}, ev.teamHearts);
+    if (typeof ev.bossHp === "number") m.bossHp = ev.bossHp;
+    if (typeof ev.bossPhase === "number") m.bossPhase = ev.bossPhase;
+
+    if (ev.raidBossDmg > 0) {
+      arenaFx.bossHitUntil = Date.now() + 450;
+      triggerBossBarHitFlash();
+      if (winnerIdx !== -1) {
+        arenaFx.bossBeams.push({ fromIdx: winnerIdx, color: "#ffe45e", life: 28, maxLife: 28 });
+      }
+      arenaFx.floatingTexts.push({ x: geo.cx, y: geo.cy - 24, dy: 0, text: "🌟 -" + ev.raidBossDmg + " HP!", color: "#ffe45e", big: true, life: 64 });
+      showArenaFloatingBanner(
+        "🌟 " + escapeHtml(ev.winnerName) + " · «" + escapeHtml(ev.answer) + "» (-" + ev.raidBossDmg + " HP al Boss!)",
+        "#ffe45e",
+        2600
+      );
+    } else if (ev.teamDamaged) {
+      const tName = ev.teamDamaged === "red" ? "Squadra Rossa" : "Squadra Ciano";
+      showArenaFloatingBanner(
+        "🌟 " + escapeHtml(ev.winnerName) + " · «" + escapeHtml(ev.answer) + "» (-1 ♥ a " + tName + "!)",
+        "#ffe45e",
+        2500
+      );
+    } else {
+      showArenaFloatingBanner(
+        "🌟 " + escapeHtml(ev.winnerName) + " · «" + escapeHtml(ev.answer) + "» (-1 ♥ agli altri!)",
+        "#ffe45e",
+        2500
+      );
+    }
 
     if (ev.winnerId === window.AstroNet.peerId) {
       $("input-answer").value = "";
@@ -4473,9 +5014,12 @@
     m.phase = "MEGA_TIMEOUT";
     m.megaRemainingSec = 0;
 
+    if (typeof ev.bossHp === "number") m.bossHp = ev.bossHp;
     window.AstroAudio.playReject();
     showArenaFloatingBanner(
-      "⏰ Era: «" + escapeHtml(ev.answer || "—") + "» · 0 ♥ persi",
+      ev.bossHeal > 0
+        ? "⏰ Era: «" + escapeHtml(ev.answer || "—") + "» · Il Boss recupera +" + ev.bossHeal + " HP!"
+        : "⏰ Era: «" + escapeHtml(ev.answer || "—") + "» · 0 ♥ persi",
       "#ffc425",
       2500
     );
@@ -4542,6 +5086,8 @@
     arenaFx.ambientSparks = [];
     arenaFx.meteors = [];
     arenaFx.ghostBeams = [];
+    arenaFx.bossBeams = [];
+    arenaFx.bossHitUntil = 0;
     arenaFx.passBolt = null;
     arenaFx.flashAlpha = 0;
     arenaFx.explodingUntil = 0;
@@ -4710,12 +5256,60 @@
     updatePixelKeyboardHints();
   }
 
+  function triggerBossBarHitFlash() {
+    const bar = $("arena-boss-bar");
+    if (!bar) return;
+    bar.classList.remove("boss-hit");
+    void bar.offsetWidth;
+    bar.classList.add("boss-hit");
+  }
+
   function refreshArenaHUD() {
     if (!room || !room.match) return;
     const m = room.match;
 
     const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
-    $("arena-alive-counter").textContent = aliveCount + "/" + m.players.length;
+    const aliveEl = $("arena-alive-counter");
+    if (m.gameMode === "teams" && m.teamHearts) {
+      aliveEl.innerHTML =
+        '<span style="color:#22e6ff">' + window.AstroIcons.imgHtml("team_cyan", "px-icon-xs") + ' ' + m.teamHearts.cyan + '</span>' +
+        ' <span style="color:#64748b">·</span> ' +
+        '<span style="color:#ff3370">' + window.AstroIcons.imgHtml("team_red", "px-icon-xs") + ' ' + m.teamHearts.red + '</span>';
+    } else {
+      aliveEl.textContent = aliveCount + "/" + m.players.length;
+    }
+
+    const cupPill = $("arena-cup-pill");
+    if (cupPill) {
+      const showCup = (m.cupTotal || 1) > 1;
+      cupPill.classList.toggle("hidden", !showCup);
+      if (showCup && $("arena-cup-label")) {
+        $("arena-cup-label").textContent = (m.cupStage || 1) + "/" + m.cupTotal;
+      }
+    }
+
+    const bossBar = $("arena-boss-bar");
+    const arenaShell = document.querySelector(".arena-shell");
+    if (arenaShell) arenaShell.classList.toggle("is-raid-mode", m.gameMode === "raid");
+    if (bossBar) {
+      const isRaid = m.gameMode === "raid";
+      bossBar.classList.toggle("hidden", !isRaid);
+      if (isRaid) {
+        const hp = Math.max(0, m.bossHp || 0);
+        const maxHp = Math.max(1, m.bossMaxHp || 1);
+        const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
+        if ($("arena-boss-hp-text")) $("arena-boss-hp-text").textContent = hp + " / " + maxHp + " HP";
+        if ($("arena-boss-hp-fill")) $("arena-boss-hp-fill").style.width = pct.toFixed(1) + "%";
+        const ph = m.bossPhase || 1;
+        bossBar.classList.toggle("boss-phase-2", ph === 2);
+        bossBar.classList.toggle("boss-phase-3", ph >= 3);
+        if ($("arena-boss-phase-label")) {
+          $("arena-boss-phase-label").textContent =
+            hp <= 0 ? "BOSS SCONFITTO!" : (ph >= 3 ? "BOSS · COLLASSO!" : (ph === 2 ? "BOSS · FURIA SOLARE" : "BOSS SUPERNOVA"));
+        }
+      }
+    }
+
     $("arena-prompt-text").textContent = m.prompt;
     const usedCnt = m.usedWordsList.length;
     const usedCntEl = $("used-sub-count");
@@ -4971,6 +5565,57 @@
       if (vicIdx !== -1) spawnFloatingCombatText(vicIdx, "💸 -" + ev.stealInfo.amount + " PT", "#ff3370", false);
     }
 
+    if (ev.teamHearts) m.teamHearts = Object.assign({}, ev.teamHearts);
+    if (typeof ev.bossHp === "number") m.bossHp = ev.bossHp;
+    if (typeof ev.bossPhase === "number") m.bossPhase = ev.bossPhase;
+    if (ev.bossDefeated) m.phase = "BOSS_DEFEATED";
+
+    if (ev.teamSynergyInfo) {
+      if (ev.teamSynergyInfo.type === "team_heal") {
+        spawnFloatingCombatText(ev.fromIndex, "💚 +1 ♥ SQUADRA!", "#12f29d", true);
+        showArenaFloatingBanner(
+          "💚 " + escapeHtml(ev.teamSynergyInfo.playerName) + " cura +1 ♥ alla " +
+            (ev.teamSynergyInfo.team === "red" ? "Squadra Rossa" : "Squadra Ciano") + "!",
+          "#12f29d",
+          2400
+        );
+      } else if (ev.teamSynergyInfo.type === "team_shield" && ev.teamSynergyInfo.targetId) {
+        const allyIdx = m.players.findIndex(function (pl) { return pl.id === ev.teamSynergyInfo.targetId; });
+        if (allyIdx !== -1) {
+          m.players[allyIdx].shield = true;
+          spawnFloatingCombatText(allyIdx, "🛡️ SCUDO ALLEATO!", "#12f29d", true);
+        }
+        showArenaFloatingBanner(
+          "🛡️ " + escapeHtml(ev.teamSynergyInfo.playerName) + " scuda " + escapeHtml(ev.teamSynergyInfo.targetName) + "!",
+          "#22e6ff",
+          2400
+        );
+      }
+    }
+
+    if (ev.bossDmg > 0) {
+      arenaFx.bossHitUntil = Date.now() + 340;
+      triggerBossBarHitFlash();
+      arenaFx.bossBeams.push({ fromIdx: ev.fromIndex, color: tierCol, life: 22, maxLife: 22 });
+      spawnShockwave(geo.cx, geo.cy, ev.bossDefeated ? "#ffe45e" : tierCol, ev.bossDefeated ? 440 : 180, ev.bossDefeated ? 11 : 7.5, 4);
+      arenaFx.floatingTexts.push({
+        x: geo.cx + Math.round((Math.random() - 0.5) * 34),
+        y: geo.cy - 20,
+        dy: 0,
+        text: (ev.tier >= 60 ? "💥 -" : "-") + ev.bossDmg + " HP",
+        color: ev.tier >= 85 ? "#ffe45e" : "#ff7aa3",
+        big: ev.tier >= 60,
+        life: 52
+      });
+      if (ev.bossDefeated) {
+        arenaFx.explodingUntil = Date.now() + 2100;
+        spawnSupernovaParticles("#ffe45e");
+        triggerArenaFlash("#ffe45e", 0.42);
+        window.AstroAudio.playExplosion();
+        showArenaFloatingBanner("👹 BOSS SUPERNOVA SCONFITTO! Vittoria del Raid!", "#ffe45e", 2600);
+      }
+    }
+
     window.AstroAudio.playRarity(ev.tierKey);
 
     if (ev.pauseForMod) {
@@ -5079,11 +5724,36 @@
     m.heat = 1.0;
     m.liveTypingText = "";
 
+    if (ev.teamHearts) m.teamHearts = Object.assign({}, ev.teamHearts);
+    if (typeof ev.bossHp === "number") m.bossHp = ev.bossHp;
+    if (typeof ev.bossPhase === "number") m.bossPhase = ev.bossPhase;
+
     const victim = m.players.find(function (p) { return p.id === ev.victimId; });
     if (victim) {
       victim.hearts = ev.remainingHearts;
       if (ev.shieldBlocked) victim.shield = false;
       if (ev.eliminated) victim.alive = false;
+    }
+    if (ev.winningTeam && m.gameMode === "teams") {
+      const loseTeam = ev.winningTeam === "red" ? "cyan" : "red";
+      m.players.forEach(function (pl) {
+        if (pl.team === loseTeam) {
+          pl.alive = false;
+          pl.hearts = 0;
+        }
+      });
+    }
+    if (ev.bossHeal > 0) {
+      const geoH = getArenaGeometry();
+      arenaFx.floatingTexts.push({
+        x: geoH.cx,
+        y: geoH.cy - 22,
+        dy: 0,
+        text: "💚 +" + ev.bossHeal + " HP BOSS",
+        color: "#12f29d",
+        big: true,
+        life: 56
+      });
     }
 
     const victimIdx = typeof ev.victimIndex === "number"
@@ -5226,7 +5896,10 @@
 
     const myStandingIdx = ev.standings.findIndex(function (p) { return p.id === window.AstroNet.peerId; });
     const meInMatch = myStandingIdx !== -1 ? ev.standings[myStandingIdx] : null;
-    const iWon = ev.winner && ev.winner.id === window.AstroNet.peerId;
+    const gm = ev.gameMode || "ffa";
+    const iWon = gm === "teams"
+      ? !!(meInMatch && ev.winningTeam && meInMatch.team === ev.winningTeam)
+      : (gm === "raid" ? !!ev.raidVictory : !!(ev.winner && ev.winner.id === window.AstroNet.peerId));
 
     let earnedShards = 12;
     let eloDelta = 0;
@@ -5242,12 +5915,19 @@
         profile.wins++;
         profile.winStreak++;
         if (profile.winStreak > profile.bestStreak) profile.bestStreak = profile.winStreak;
-        earnedShards += 35;
+        earnedShards += (gm === "raid" ? 45 : 35);
       } else {
         profile.winStreak = 0;
       }
 
-      if (ev.standings.length >= 2) {
+      if (ev.cup && ev.cup.finished) {
+        const isCupChamp = (gm === "teams" && ev.cup.winningTeam && meInMatch.team === ev.cup.winningTeam) ||
+          (gm === "raid" && ev.cup.raidWins > 0) ||
+          (ev.cup.champion && ev.cup.champion.id === window.AstroNet.peerId);
+        if (isCupChamp) earnedShards += 40;
+      }
+
+      if (ev.standings.length >= 2 && gm === "ffa") {
         const oppAvgElo =
           ev.standings
             .filter(function (p) { return p.id !== window.AstroNet.peerId; })
@@ -5277,32 +5957,120 @@
     saveProfile();
     refreshProfileUI();
 
-    $("results-winner-title").innerHTML = window.AstroIcons.emojifyText(
-      iWon
+    let resTitle = "";
+    let resSub = "";
+    if (gm === "teams" && ev.winningTeam) {
+      const teamLabel = ev.winningTeam === "red" ? "SQUADRA ROSSA" : "SQUADRA CIANO";
+      const teamIcon = ev.winningTeam === "red" ? "🟥" : "🟦";
+      resTitle = teamIcon + " Vince " + teamLabel + "!";
+      resSub = (iWon ? "Vittoria di squadra! · " : "Sconfitta · ") + ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round";
+    } else if (gm === "raid") {
+      resTitle = ev.raidVictory ? "🏆 BOSS SUPERNOVA SCONFITTO!" : "👹 IL BOSS HA VINTO!";
+      resSub = ev.raidVictory
+        ? "Raid completato in " + ev.sequencesPlayed + " round · " + ev.totalPlayers + " eroi!"
+        : "Boss rimasto con " + (ev.bossHpRemaining || 0) + "/" + (ev.bossMaxHp || 0) + " HP · " + ev.sequencesPlayed + " round";
+    } else {
+      resTitle = iWon
         ? (ev.wonByMega ? "🌟 Vittoria con MEGA DOMANDA!" : "🏆 Hai vinto!")
-        : "👑 Vince " + (ev.winner ? ev.winner.name : "il campione"),
-      "px-icon-lg"
-    );
-    $("results-subtitle").innerHTML = window.AstroIcons.emojifyText(
-      (ev.wonByMega ? "🌟 Risolta la Mega Domanda! · " : "") +
-      ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round",
-      "px-icon-xs"
-    );
+        : "👑 Vince " + (ev.winner ? ev.winner.name : "il campione");
+      resSub = (ev.wonByMega ? "🌟 Risolta la Mega Domanda! · " : "") +
+        ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round";
+    }
 
+    $("results-winner-title").innerHTML = window.AstroIcons.emojifyText(resTitle, "px-icon-lg");
+    $("results-subtitle").innerHTML = window.AstroIcons.emojifyText(resSub, "px-icon-xs");
+
+    const spotlightPlayer = ev.winner || ev.standings[0] || null;
     window.AstroSprites.renderAvatarToCanvas(
       $("winner-avatar-canvas"),
-      ev.winner ? ev.winner.avatar : "astro_krill",
-      { crown: true }
+      spotlightPlayer ? spotlightPlayer.avatar : "astro_krill",
+      { crown: gm !== "raid" || !!ev.raidVictory }
     );
-    $("winner-name-display").textContent = ev.winner ? ev.winner.name : "—";
-    $("winner-stats-line").textContent = ev.winner
-      ? ev.winner.answersCount + " risposte · " + (ev.winner.points || 0) + " punti"
+    $("winner-name-display").textContent = gm === "raid"
+      ? (spotlightPlayer ? "MVP Raid: " + spotlightPlayer.name : "Boss Supernova")
+      : (spotlightPlayer ? spotlightPlayer.name : "—");
+    $("winner-stats-line").textContent = spotlightPlayer
+      ? (gm === "raid"
+        ? (spotlightPlayer.bossDamage || 0) + " danni al Boss · " + spotlightPlayer.answersCount + " risposte"
+        : spotlightPlayer.answersCount + " risposte · " + (spotlightPlayer.points || 0) + " punti")
       : "";
 
     const eloSign = eloDelta >= 0 ? "+" + eloDelta : String(eloDelta);
     $("results-rewards-row").innerHTML =
       '<span class="reward-chip">+' + earnedShards + ' ' + window.AstroIcons.imgHtml("shard", "px-icon-xs") + '</span>' +
-      '<span class="reward-chip">Elo ' + eloSign + ' (' + profile.elo + ')</span>';
+      (gm === "ffa" ? '<span class="reward-chip">Elo ' + eloSign + ' (' + profile.elo + ')</span>' : '');
+
+    // Classifica Cumulativa Coppa / Campionato a Tappe
+    const cupBox = $("cup-standings-box");
+    const nextCupBtn = $("btn-next-cup-stage");
+    if (cupBox) {
+      if (ev.cup && ev.cup.active) {
+        cupBox.classList.remove("hidden");
+        const cupTitleEl = $("cup-standings-title");
+        if (cupTitleEl) {
+          if (ev.cup.finished) {
+            const champName = ev.cup.gameMode === "teams"
+              ? (ev.cup.winningTeam === "red" ? "SQUADRA ROSSA" : "SQUADRA CIANO")
+              : (ev.cup.gameMode === "raid"
+                ? "RAID COMPLETATI: " + (ev.cup.raidWins || 0) + "/" + ev.cup.totalStages
+                : (ev.cup.champion ? ev.cup.champion.name : "Campione"));
+            cupTitleEl.textContent = "FINALE COPPA (" + ev.cup.totalStages + "/" + ev.cup.totalStages + ") · CAMPIONE: " + champName;
+          } else {
+            cupTitleEl.textContent = "Classifica Campionato · Tappa " + ev.cup.currentStage + "/" + ev.cup.totalStages;
+          }
+        }
+        const histEl = $("cup-history-pills");
+        if (histEl) {
+          histEl.innerHTML = (ev.cup.history || []).map(function (h) {
+            return '<span class="cup-stage-pill">Tappa ' + h.stage + ': <strong>' + escapeHtml(h.winnerLabel) + '</strong></span>';
+          }).join("");
+        }
+        const listEl = $("cup-standings-list");
+        if (listEl) {
+          listEl.innerHTML = "";
+          if (ev.cup.gameMode === "teams") {
+            const teamsRows = [
+              { id: "cyan", name: "Squadra Ciano", icon: "team_cyan", color: "#22e6ff", wins: (ev.cup.teamWins && ev.cup.teamWins.cyan) || 0 },
+              { id: "red", name: "Squadra Rossa", icon: "team_red", color: "#ff3370", wins: (ev.cup.teamWins && ev.cup.teamWins.red) || 0 }
+            ].sort(function (a, b) { return b.wins - a.wins; });
+            teamsRows.forEach(function (tr, ti) {
+              const rEl = document.createElement("div");
+              rEl.className = "cup-row" + (ti === 0 ? " is-leader" : "");
+              rEl.innerHTML =
+                '<span>' + window.AstroIcons.imgHtml(ti === 0 ? "medal_1" : "medal_2", "px-icon-medal") + '</span>' +
+                '<span style="color:' + tr.color + '">' + window.AstroIcons.imgHtml(tr.icon, "px-icon-xs") + ' <strong>' + tr.name + '</strong></span>' +
+                '<span style="color:#ffe45e">' + tr.wins + ' vitt.</span>' +
+                '<span style="color:#94a3b8">' + ev.cup.currentStage + '/' + ev.cup.totalStages + '</span>';
+              listEl.appendChild(rEl);
+            });
+          } else {
+            (ev.cup.ranking || []).forEach(function (cp, ci) {
+              const rEl = document.createElement("div");
+              rEl.className = "cup-row" + (ci === 0 ? " is-leader" : "");
+              const med = ci === 0 ? window.AstroIcons.imgHtml("medal_1", "px-icon-medal")
+                : (ci === 1 ? window.AstroIcons.imgHtml("medal_2", "px-icon-medal")
+                  : (ci === 2 ? window.AstroIcons.imgHtml("medal_3", "px-icon-medal") : "#" + (ci + 1)));
+              rEl.innerHTML =
+                '<span>' + med + '</span>' +
+                '<span><strong>' + escapeHtml(cp.name) + '</strong></span>' +
+                '<span style="color:#12f29d">' + cp.wins + ' vitt.</span>' +
+                '<span style="color:#ffe45e">' + (ev.cup.gameMode === "raid" ? (cp.bossDamage || 0) + " dmg" : (cp.points || 0) + " pt") + '</span>';
+              listEl.appendChild(rEl);
+            });
+          }
+        }
+        if (nextCupBtn) {
+          const canAdvance = !!(room && room.isHost && !ev.cup.finished);
+          nextCupBtn.classList.toggle("hidden", !canAdvance);
+          if (canAdvance) {
+            nextCupBtn.textContent = "Prossima Tappa (" + (ev.cup.currentStage + 1) + "/" + ev.cup.totalStages + ") →";
+          }
+        }
+      } else {
+        cupBox.classList.add("hidden");
+        if (nextCupBtn) nextCupBtn.classList.add("hidden");
+      }
+    }
 
     const rareListEl = $("rarest-ranking-list");
     const rareList = Array.isArray(ev.rarestRanking) && ev.rarestRanking.length > 0
@@ -5348,11 +6116,17 @@
         : (i === 1
           ? window.AstroIcons.imgHtml("medal_2", "px-icon-medal", "#2")
           : (i === 2 ? window.AstroIcons.imgHtml("medal_3", "px-icon-medal", "#3") : "#" + (i + 1)));
+      const teamTagHtml = gm === "teams"
+        ? window.AstroIcons.imgHtml(p.team === "red" ? "team_red" : "team_cyan", "px-icon-xs") + " "
+        : "";
+      const rightStat = gm === "raid"
+        ? '<span style="color:#ff9f1c">' + (p.bossDamage || 0) + ' dmg</span>'
+        : '<span style="color:#ffe45e">' + (p.points || 0) + ' pt</span>';
       row.innerHTML =
         '<span class="standing-pos">' + medal + '</span>' +
-        '<span><strong>' + escapeHtml(p.name) + '</strong>' + (p.isBot ? " (Bot)" : "") + '</span>' +
+        '<span>' + teamTagHtml + '<strong>' + escapeHtml(p.name) + '</strong>' + (p.isBot ? " (Bot)" : "") + '</span>' +
         '<span style="color:#22e6ff">' + p.answersCount + ' risp.</span>' +
-        '<span style="color:#ffe45e">' + (p.points || 0) + ' pt</span>';
+        rightStat;
       table.appendChild(row);
     });
 
@@ -6020,6 +6794,48 @@
         }
         ctx.restore();
 
+        // Volto & Aura Boss Supernova in modalità Raid Boss Co-op!
+        if (m.gameMode === "raid") {
+          const bossHit = now < (arenaFx.bossHitUntil || 0);
+          const bossShakeX = bossHit ? Math.round((Math.random() - 0.5) * 8) : 0;
+          const bossShakeY = bossHit ? Math.round((Math.random() - 0.5) * 8) : 0;
+          const bossSz = Math.round(52 * coreScale);
+          if (m.bossPhase >= 2) {
+            const auraR = Math.round((46 + Math.sin(now * 0.012) * 5) * coreScale);
+            ctx.strokeStyle = m.bossPhase >= 3 ? "#ff3370" : "#ff9f1c";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(cx, cy, auraR, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          window.AstroIcons.drawCanvasIcon(ctx, "boss_core", cx + bossShakeX, cy + bossShakeY, bossSz);
+          if (bossHit) {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+            ctx.fillRect(cx - Math.round(bossSz / 2), cy - Math.round(bossSz / 2), bossSz, bossSz);
+          }
+        }
+
+        // Raggi Laser Giocatore -> Boss Supernova (Raid Co-op)
+        for (let bbi = arenaFx.bossBeams.length - 1; bbi >= 0; bbi--) {
+          const bb = arenaFx.bossBeams[bbi];
+          bb.life--;
+          const pFrom = getSeatCoords(bb.fromIdx, total, cx, cy, rx, ry);
+          const alpha = Math.max(0, bb.life / bb.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          const bSteps = 14;
+          for (let s = 0; s <= bSteps; s++) {
+            const u = s / bSteps;
+            const lx = Math.round(pFrom.x + (cx - pFrom.x) * u);
+            const ly = Math.round(pFrom.y + (cy - pFrom.y) * u);
+            ctx.fillStyle = bb.color;
+            ctx.fillRect(lx - 4, ly - 4, 8, 8);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(lx - 2, ly - 2, 4, 4);
+          }
+          ctx.restore();
+          if (bb.life <= 0) arenaFx.bossBeams.splice(bbi, 1);
+        }
         // Badge minimali SOTTO il Nucleo (scalati proporzionalmente in modalità compatta)
         const coreBadgeOff1 = Math.round(64 * coreScale);
         const coreBadgeOff2 = Math.round(90 * coreScale);
@@ -6098,6 +6914,7 @@
                 ? (displayHeat > 0.7 ? "rgba(88, 12, 38, 0.94)" : "rgba(62, 16, 46, 0.92)")
                 : (frameVis && frameVis.bgTint ? frameVis.bgTint : (isMe ? "rgba(12, 38, 68, 0.92)" : "rgba(16, 23, 56, 0.90)"))));
 
+          const teamBorderCol = m.gameMode === "teams" ? (p.team === "red" ? "#ff3370" : "#22e6ff") : null;
           const podBorder = !p.alive
             ? "#4c2b7a"
             : (isMegaActive
@@ -6106,9 +6923,11 @@
                 ? (displayHeat > 0.7 && Math.floor(now / 120) % 2 === 0 ? "#ffe45e" : "#ff3370")
                 : (p.shield
                   ? "#12f29d"
-                  : (isHuntedLeader
-                    ? "#ffc425"
-                    : (frameVis ? frameVis.border : (isMe ? "#22e6ff" : "#384ea8"))))));
+                  : (teamBorderCol
+                    ? teamBorderCol
+                    : (isHuntedLeader
+                      ? "#ffc425"
+                      : (frameVis ? frameVis.border : (isMe ? "#22e6ff" : "#384ea8")))))));
 
           const podShine = !p.alive
             ? "rgba(168, 85, 247, 0.25)"
@@ -6181,6 +7000,9 @@
           });
 
           // Badge Fantasma fluttuante se eliminato, oppure scudo pixel / pericolo "!" se vivo
+          if (m.gameMode === "teams") {
+            window.AstroIcons.drawCanvasIcon(ctx, p.team === "red" ? "team_red" : "team_cyan", seat.x - 28, seat.y - 18, 18);
+          }
           if (!p.alive) {
             const gBob = Math.floor(Math.sin(now * 0.006 + i) * 3);
             if (!window.AstroIcons.drawCanvasIcon(ctx, "ghost", seat.x + 28, seat.y - 16 + gBob, 22)) {
@@ -6214,14 +7036,21 @@
             }
           }
 
-          // Cuori pixel con contorno nitido (tinta arancio-oro se Bomba -2 Vite attiva!)
-          const heartScale = 2;
-          const totalW = p.maxHearts * 16 - 2;
-          let hx = seat.x - Math.floor(totalW / 2);
-          const critHearts = modId === "critical_bomb" && isHolder;
-          for (let hIdx = 0; hIdx < p.maxHearts; hIdx++) {
-            window.AstroSprites.drawPixelHeart(ctx, hx, seat.y + 15, heartScale, hIdx < p.hearts, critHearts);
-            hx += 16;
+          // Cuori pixel con contorno nitido (in Squadre mostra badge fazione CIANO / ROSSA, le vite condivise sono nell'HUD)
+          if (m.gameMode === "teams") {
+            ctx.font = "bold 9px Silkscreen, monospace";
+            ctx.textAlign = "center";
+            ctx.fillStyle = p.team === "red" ? "#fda4af" : "#67e8f9";
+            ctx.fillText(p.team === "red" ? "ROSSA" : "CIANO", seat.x, seat.y + 23);
+          } else {
+            const heartScale = 2;
+            const totalW = p.maxHearts * 16 - 2;
+            let hx = seat.x - Math.floor(totalW / 2);
+            const critHearts = modId === "critical_bomb" && isHolder;
+            for (let hIdx = 0; hIdx < p.maxHearts; hIdx++) {
+              window.AstroSprites.drawPixelHeart(ctx, hx, seat.y + 15, heartScale, hIdx < p.hearts, critHearts);
+              hx += 16;
+            }
           }
 
           // Targhetta Nome Pilota in font pixel nitido con bordo dedicato
@@ -6681,6 +7510,22 @@
       createHostedRoom("custom");
     });
 
+    if ($("btn-mode-teams")) {
+      $("btn-mode-teams").addEventListener("click", function () {
+        window.AstroAudio.unlock();
+        window.AstroAudio.playClick();
+        createHostedRoom("teams", { gameMode: "teams" });
+      });
+    }
+
+    if ($("btn-mode-raid")) {
+      $("btn-mode-raid").addEventListener("click", function () {
+        window.AstroAudio.unlock();
+        window.AstroAudio.playClick();
+        createHostedRoom("raid", { gameMode: "raid" });
+      });
+    }
+
     $("btn-join-code").addEventListener("click", function () {
       window.AstroAudio.unlock();
       window.AstroAudio.playClick();
@@ -6729,6 +7574,7 @@
       const names = room.players.map(function (p) { return p.name; });
       const newBot = window.AstroBots.createBotPlayer(names, room.settings.botSkill);
       newBot.powerId = window.AstroExtras ? window.AstroExtras.pickRandomPowerId() : "shield_burst";
+      newBot.team = pickBalancedTeam(room.players);
       room.players.push(newBot);
       syncLobbyToClients();
     });
@@ -6760,17 +7606,61 @@
         if (key === "botSkill") {
           room.players.forEach(function (p) { if (p.isBot) p.skill = val; });
         }
+        if (key === "gameMode" || key === "cupStages") {
+          room.cup = null;
+        }
         syncLobbyToClients();
         announceRoomOnDirectory(false);
       });
     }
 
+    bindSegmented("set-gamemode", "gameMode", false);
+    bindSegmented("set-cup", "cupStages", true);
     bindSegmented("set-visibility", "visibility", false);
     bindSegmented("set-maxplayers", "maxPlayers", true);
     bindSegmented("set-lives", "lives", true);
     bindSegmented("set-fuse", "fuse", false);
     bindSegmented("set-qdiff", "qDiff", false);
     bindSegmented("set-botskill", "botSkill", false);
+
+    function pickMyTeam(teamId) {
+      if (!room || room.state !== "LOBBY") return;
+      window.AstroAudio.playClick();
+      const targetTeam = teamId === "red" ? "red" : "cyan";
+      if (room.isHost) {
+        const me = room.players.find(function (p) { return p.id === window.AstroNet.peerId; });
+        if (me) me.team = targetTeam;
+        syncLobbyToClients();
+      } else {
+        const me = room.players.find(function (p) { return p.id === window.AstroNet.peerId; });
+        if (me) me.team = targetTeam;
+        renderLobbyUI();
+        sendRoomPacket({ type: "SET_TEAM", team: targetTeam });
+      }
+    }
+
+    if ($("btn-pick-team-cyan")) $("btn-pick-team-cyan").addEventListener("click", function () { pickMyTeam("cyan"); });
+    if ($("btn-pick-team-red")) $("btn-pick-team-red").addEventListener("click", function () { pickMyTeam("red"); });
+    if ($("btn-balance-teams")) {
+      $("btn-balance-teams").addEventListener("click", function () {
+        if (!room || !room.isHost || room.state !== "LOBBY") return;
+        window.AstroAudio.playClick();
+        room.players.forEach(function (p, idx) {
+          p.team = idx % 2 === 0 ? "cyan" : "red";
+        });
+        syncLobbyToClients();
+        showToast("Squadre bilanciate!");
+      });
+    }
+    if ($("btn-reset-cup")) {
+      $("btn-reset-cup").addEventListener("click", function () {
+        if (!room || !room.isHost || room.state !== "LOBBY") return;
+        window.AstroAudio.playClick();
+        room.cup = null;
+        syncLobbyToClients();
+        showToast("Coppa azzerata!");
+      });
+    }
 
     $("set-pack").addEventListener("change", function () {
       if (!room || !room.isHost) return;
@@ -7195,11 +8085,25 @@
       window.AstroAudio.playClick();
     });
 
+    if ($("btn-next-cup-stage")) {
+      $("btn-next-cup-stage").addEventListener("click", function () {
+        if (!room || !room.isHost || !room.cup || room.cup.finished) return;
+        window.AstroAudio.playClick();
+        room.cup.currentStage = Math.min(room.cup.totalStages, (room.cup.currentStage || 1) + 1);
+        hostStartMatch();
+      });
+    }
+
     $("btn-rematch").addEventListener("click", function () {
       window.AstroAudio.playClick();
       if (!room) {
         switchScreen("screen-home");
         return;
+      }
+      if (room.isHost && room.cup && !room.cup.finished) {
+        room.cup.currentStage = Math.min(room.cup.totalStages, (room.cup.currentStage || 1) + 1);
+      } else if (room.isHost && room.cup && room.cup.finished) {
+        room.cup = null;
       }
       room.state = "LOBBY";
       enterLobbyScreen();
