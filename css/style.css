@@ -29,6 +29,21 @@
   --font-pixel-title: "Press Start 2P", "Silkscreen", monospace;
   --font-pixel-ui: "Silkscreen", "Press Start 2P", monospace;
   --font-pixel-body: "VT323", "Consolas", monospace;
+
+  /* Viewport dinamico sincronizzato con VisualViewport (fondamentale per tastiera tablet) */
+  --vv-width: 100dvw;
+  --vv-height: 100dvh;
+  --vv-top: 0px;
+  --vv-left: 0px;
+  --arena-dock-h: 118px;
+  --arena-cy: 52%;
+  --target-size: 24px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
 }
 
 * {
@@ -45,9 +60,15 @@ html, body {
   font-family: var(--font-pixel-body);
   font-size: 22px;
   line-height: 1.3;
-  overflow-x: hidden;
+  overflow-x: clip;
   image-rendering: pixelated;
   -webkit-font-smoothing: none;
+  -webkit-tap-highlight-color: transparent;
+  scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
+button, input, select, [role="button"] {
+  touch-action: manipulation;
 }
 
 canvas {
@@ -60,6 +81,8 @@ canvas {
   inset: 0;
   width: 100vw;
   height: 100vh;
+  width: 100dvw;
+  height: 100dvh;
   z-index: 0;
   pointer-events: none;
 }
@@ -989,6 +1012,8 @@ body.crt-on .crt-overlay {
 body.in-arena {
   overflow: hidden;
   height: 100vh;
+  height: var(--vv-height, 100dvh);
+  overscroll-behavior: none;
 }
 
 body.in-arena .topbar {
@@ -999,6 +1024,8 @@ body.in-arena .app-stage {
   max-width: none;
   width: 100vw;
   height: 100vh;
+  width: var(--vv-width, 100dvw);
+  height: var(--vv-height, 100dvh);
   margin: 0;
   padding: 0;
 }
@@ -1006,10 +1033,15 @@ body.in-arena .app-stage {
 /* ==================== SCHERMATA 3: ARENA FULL-SCREEN ==================== */
 #screen-arena.active {
   position: fixed;
-  inset: 0;
+  top: var(--vv-top, 0px);
+  left: var(--vv-left, 0px);
   width: 100vw;
   height: 100vh;
+  width: var(--vv-width, 100dvw);
+  height: var(--vv-height, 100dvh);
   z-index: 15;
+  overscroll-behavior: none;
+  touch-action: manipulation;
 }
 
 .arena-shell {
@@ -1037,25 +1069,33 @@ body.in-arena .app-stage {
   width: 100%;
   height: 100%;
   display: block;
-  transform-origin: 50% 52%;
+  transform-origin: 50% var(--arena-cy, 52%);
   transition: transform 0.5s steps(6);
 }
 
-/* HUD angoli superiori (Vite a sx, Opzioni/Esci a dx) */
+/* HUD angoli superiori (Vite/Usate a sx, Tastiera/Opzioni/Esci a dx) */
 .arena-hud-top {
   position: absolute;
-  top: 12px;
-  left: 16px;
-  right: 16px;
-  z-index: 6;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  left: max(16px, env(safe-area-inset-left, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px));
+  z-index: 7;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   pointer-events: none;
 }
 
-.arena-stat-chip,
+.arena-left-controls,
 .arena-right-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.arena-stat-chip {
   pointer-events: auto;
 }
 
@@ -1132,9 +1172,95 @@ body.in-arena .app-stage {
 }
 
 .btn-arena-top {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   padding: 7px 12px;
   font-size: 12px;
-  background: rgba(13, 19, 44, 0.86);
+  background: rgba(13, 19, 44, 0.88);
+}
+
+.btn-kb-toggle {
+  border-color: var(--border-mid);
+  color: var(--text-dim);
+}
+
+.btn-kb-toggle.is-pixel-active {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  background: rgba(10, 34, 62, 0.92);
+}
+
+.kb-pixel-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.btn-used-words-toggle {
+  border-color: rgba(168, 85, 247, 0.8);
+  color: #eed6ff;
+  padding: 7px 10px;
+}
+
+.btn-used-words-toggle strong {
+  color: var(--amber);
+}
+
+/* Drawer flottante parole usate su tablet portrait / schermi compatti */
+.used-words-drawer {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top, 0px)) + 48px);
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  max-width: 460px;
+  max-height: min(44%, 240px);
+  z-index: 11;
+  background: rgba(10, 14, 34, 0.96);
+  border: 3px solid var(--quasar);
+  box-shadow: 0 0 0 2px #020308, 0 8px 24px rgba(0, 0, 0, 0.85);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.used-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-pixel-ui);
+  font-size: 11px;
+  color: var(--cyan);
+}
+
+.used-drawer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.used-drawer-chips.mod-blackout .used-chip {
+  color: transparent;
+  background: rgba(17, 23, 48, 0.92);
+  border-color: #324696;
+  position: relative;
+  user-select: none;
+  min-width: 52px;
+}
+
+.used-drawer-chips.mod-blackout .used-chip::after {
+  content: "████";
+  color: #4f67c8;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  letter-spacing: 1px;
 }
 
 /* ==================== PILLOLA COMPATTA MODIFICATORE ==================== */
@@ -1275,6 +1401,7 @@ body.in-arena .app-stage {
 .arena-console.mod-password .answer-input {
   letter-spacing: 3px;
   border-color: var(--quasar);
+  -webkit-text-security: disc;
 }
 
 .used-chips-wrap.mod-blackout .used-chip {
@@ -1331,6 +1458,7 @@ body.in-arena .app-stage {
   align-items: center;
   justify-content: center;
   padding: 18px;
+  padding-bottom: max(18px, var(--arena-dock-h, 18px));
   pointer-events: none;
 }
 
@@ -1459,9 +1587,9 @@ body.in-arena .app-stage {
 /* ==================== FEED FLOTTANTE SENZA RIQUADRI A DESTRA ==================== */
 .arena-side-feed {
   position: absolute;
-  top: 64px;
-  right: 14px;
-  bottom: 118px;
+  top: calc(max(12px, env(safe-area-inset-top, 0px)) + 52px);
+  right: max(14px, env(safe-area-inset-right, 0px));
+  bottom: calc(var(--arena-dock-h, 118px) + 12px);
   width: 195px;
   z-index: 4;
   display: flex;
@@ -1588,30 +1716,460 @@ body.in-arena .app-stage {
   font-weight: 700;
 }
 
-/* ==================== CONSOLE INPUT FLOTTANTE IN BASSO ==================== */
+/* ==================== CONSOLE INPUT FLOTTANTE + TASTIERA PIXEL ==================== */
 .arena-bottom-dock {
   position: absolute;
-  bottom: 12px;
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
-  width: calc(100% - 32px);
-  max-width: 650px;
-  z-index: 6;
+  width: calc(100% - max(24px, env(safe-area-inset-left, 0px) + env(safe-area-inset-right, 0px)));
+  max-width: 680px;
+  z-index: 8;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
 }
 
+.arena-console.pk-ready {
+  border-color: var(--cyan);
+}
+
+.arena-console.my-turn.pk-ready {
+  border-color: var(--crimson);
+}
+
+.arena-console.mod-mega-turn.pk-ready {
+  border-color: var(--quasar-gold);
+}
+
+.answer-form {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.answer-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.answer-input {
+  width: 100%;
+  flex: 1;
+  font-family: var(--font-pixel-body);
+  font-size: 26px;
+  padding: 7px 38px 7px 14px;
+}
+
+.answer-input[readonly] {
+  opacity: 1;
+  -webkit-text-fill-color: #ffffff;
+  cursor: pointer;
+}
+
+.answer-input[readonly]::placeholder {
+  -webkit-text-fill-color: #6979a8;
+  opacity: 1;
+}
+
+.arena-console.pk-ready .answer-input[readonly] {
+  border-color: var(--cyan);
+}
+
+.arena-console.my-turn.pk-ready .answer-input[readonly] {
+  border-color: #ff85ad;
+}
+
+.arena-console.mod-mega-turn.pk-ready .answer-input[readonly] {
+  border-color: var(--quasar-gold);
+}
+
+.btn-clear-input {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(30, 42, 92, 0.9);
+  border: 2px solid var(--border-mid);
+  color: var(--text-dim);
+  font-family: var(--font-pixel-ui);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+
+.btn-clear-input:active {
+  background: var(--crimson-dark);
+  border-color: var(--crimson);
+  color: #fff;
+}
+
+.btn-kb-collapse {
+  padding: 6px 11px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.btn-submit-answer {
+  background: var(--crimson);
+  border-color: #ff85ad;
+  font-size: 14px;
+  padding: 8px 20px;
+  flex-shrink: 0;
+}
+
+/* ==================== TASTIERA PIXEL-ART INTEGRATA PER TABLET ==================== */
+.pixel-keyboard {
+  width: 100%;
+  background: rgba(9, 13, 33, 0.95);
+  border: 3px solid var(--border-mid);
+  box-shadow:
+    0 0 0 2px #020308,
+    inset 0 2px 0 rgba(120, 170, 255, 0.16),
+    0 5px 0 rgba(2, 3, 10, 0.9);
+  padding: 7px 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.pk-page {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pk-row {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+}
+
+.pk-row-10 {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+
+.pk-row-9 {
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  padding: 0 3.5%;
+}
+
+.pk-row-bottom-alpha {
+  grid-template-columns: 1.45fr repeat(7, minmax(0, 1fr)) 1.65fr;
+}
+
+.pk-row-actions {
+  grid-template-columns: 1.35fr 0.85fr 3.6fr 2.2fr;
+}
+
+.pk-key {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(38px, 5.2dvh, 52px);
+  padding: 2px 2px;
+  font-family: var(--font-pixel-ui);
+  font-weight: 700;
+  font-size: clamp(13px, 1.9vw, 17px);
+  color: #f5f8ff;
+  background: #1b2659;
+  border: 2px solid #4963c8;
+  box-shadow: 0 3px 0 #040612, inset 0 2px 0 rgba(180, 210, 255, 0.14);
+  text-shadow: 1px 1px 0 #000;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.04s, background-color 0.05s, border-color 0.05s;
+}
+
+.pk-key:active,
+.pk-key.is-pressed {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #040612;
+  background: #007fa1;
+  border-color: var(--cyan);
+  color: #ffffff;
+}
+
+.pk-key-fn {
+  background: #141c42;
+  border-color: #3a4f9e;
+  color: var(--cyan);
+  font-size: clamp(11px, 1.5vw, 13px);
+}
+
+.pk-key-bksp {
+  background: #441630;
+  border-color: #d1366a;
+  color: #ffd3e2;
+  font-size: clamp(16px, 2.2vw, 20px);
+}
+
+.pk-key-bksp.is-pressed,
+.pk-key-bksp:active {
+  background: #c21850;
+  border-color: #ff85ad;
+}
+
+.pk-key-clear {
+  background: #182047;
+  border-color: #3f539e;
+  color: var(--text-dim);
+  font-size: clamp(10px, 1.4vw, 12px);
+}
+
+.pk-key-apos {
+  background: #16204a;
+  border-color: #3f539e;
+  color: var(--amber);
+}
+
+.pk-key-space {
+  background: #141d46;
+  border-color: #3f55aa;
+  color: #c5d4ff;
+  font-size: clamp(11px, 1.5vw, 13px);
+  letter-spacing: 1px;
+}
+
+.pk-key-enter {
+  background: #253470;
+  border-color: #556fd1;
+  color: #9bb0e8;
+  font-size: clamp(12px, 1.6vw, 14px);
+}
+
+.pk-key-enter.is-my-turn {
+  background: #c21850;
+  border-color: #ff85ad;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #040612, 0 0 12px rgba(255, 51, 112, 0.45);
+}
+
+.pk-key-enter.is-mega {
+  background: #b87a00;
+  border-color: var(--quasar-gold);
+  color: #ffffff;
+  box-shadow: 0 3px 0 #040612, 0 0 14px rgba(255, 228, 94, 0.55);
+}
+
+.pk-key-enter.is-disabled {
+  opacity: 0.52;
+}
+
+/* Indizi visivi modificatori sui tasti (lettera vietata / obbligatoria) */
+.pk-key.pk-key-forbid {
+  border-color: #ff3370;
+  box-shadow: 0 3px 0 #040612, inset 0 0 8px rgba(255, 51, 112, 0.45);
+  color: #ff9eb8;
+}
+
+.pk-key.pk-key-required {
+  border-color: #ffe45e;
+  background: #3d1d6e;
+  box-shadow: 0 3px 0 #040612, 0 0 10px rgba(223, 87, 247, 0.45);
+  color: #ffe45e;
+}
+
+/* ==================== LAYOUT ARENA COMPATTO PER TABLET & TASTIERA ==================== */
+body.in-arena.pixel-kb-open .arena-bottom-dock {
+  max-width: min(760px, calc(100% - 16px));
+  bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  gap: 5px;
+}
+
+body.in-arena.pixel-kb-open .arena-console {
+  padding: 6px 9px;
+}
+
+body.in-arena.pixel-kb-open .answer-input {
+  font-size: 24px;
+  padding: 5px 36px 5px 11px;
+}
+
+body.in-arena.pixel-kb-open .console-bottom-row {
+  margin-top: 4px;
+  min-height: 22px;
+}
+
+body.in-arena.pixel-kb-open .arena-emotes .emote-btn {
+  padding: 3px 6px;
+}
+
+body.in-arena.pixel-kb-open .arena-emotes .px-icon-emote {
+  width: 20px;
+  height: 20px;
+}
+
+/* Quando la tastiera NATIVA del tablet è aperta: console ultra-compatta incollata sopra la tastiera */
+body.in-arena.sys-kb-open .arena-bottom-dock {
+  bottom: max(4px, env(safe-area-inset-bottom, 0px));
+  max-width: min(720px, calc(100% - 12px));
+  gap: 3px;
+}
+
+body.in-arena.sys-kb-open .arena-console {
+  padding: 5px 8px;
+}
+
+body.in-arena.sys-kb-open .answer-input {
+  font-size: 23px;
+  padding: 5px 34px 5px 10px;
+}
+
+body.in-arena.sys-kb-open .btn-submit-answer {
+  padding: 6px 14px;
+  font-size: 13px;
+}
+
+body.in-arena.sys-kb-open .console-bottom-row {
+  margin-top: 2px;
+  min-height: 0;
+}
+
+body.in-arena.sys-kb-open .arena-emotes {
+  display: none;
+}
+
+body.in-arena.sys-kb-open .console-bottom-row:has(.answer-feedback:empty) {
+  display: none;
+}
+
+body.in-arena.sys-kb-open .arena-side-feed,
+body.in-arena.arena-ultra-compact .arena-side-feed {
+  display: none;
+}
+
+/* Domanda ancorata in ALTO (mai tagliata fuori schermo!) in modalità compatta/tastiera */
+body.in-arena.arena-compact .arena-center-top {
+  bottom: auto;
+  top: calc(max(10px, env(safe-area-inset-top, 0px)) + 48px);
+  width: min(620px, calc(100% - 24px));
+  min-width: 0;
+  gap: 4px;
+}
+
+body.in-arena.arena-compact .arena-shell.is-zero-g .arena-center-top {
+  top: calc(max(10px, env(safe-area-inset-top, 0px)) + 48px);
+  bottom: auto;
+}
+
+/* Su tablet landscape larghi (>= 960px) in modalità compatta, la domanda entra tra i pulsanti HUD in cima con margine garantito */
+@media (min-width: 960px) {
+  body.in-arena.arena-compact .arena-center-top {
+    top: max(8px, env(safe-area-inset-top, 0px));
+    width: min(490px, calc(100% - 500px));
+  }
+  body.in-arena.arena-compact .arena-shell.is-zero-g .arena-center-top {
+    top: max(8px, env(safe-area-inset-top, 0px));
+  }
+}
+
+body.in-arena.arena-compact .arena-prompt-box {
+  padding: 6px 14px;
+}
+
+body.in-arena.arena-compact .prompt-question {
+  font-size: clamp(13px, 1.8vw, 16px);
+  line-height: 1.24;
+  text-wrap: balance;
+}
+
+body.in-arena.arena-compact .arena-modifier-bar {
+  padding: 3px 10px;
+  gap: 6px;
+}
+
+body.in-arena.arena-compact .arena-modifier-bar .mod-title {
+  font-size: 11px;
+}
+
+/* Ultra-compatta (es. tablet orizzontale con tastiera nativa gigante aperta -> playfield < 300px) */
+body.in-arena.arena-ultra-compact .arena-hud-top {
+  top: max(6px, env(safe-area-inset-top, 0px));
+  left: max(8px, env(safe-area-inset-left, 0px));
+  right: max(8px, env(safe-area-inset-right, 0px));
+}
+
+body.in-arena.arena-ultra-compact .btn-arena-top,
+body.in-arena.arena-ultra-compact .arena-stat-chip {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+
+body.in-arena.arena-ultra-compact .arena-prompt-box {
+  padding: 4px 10px;
+}
+
+body.in-arena.arena-ultra-compact .prompt-question {
+  font-size: 13px;
+}
+
+body.in-arena.arena-ultra-compact .mod-intro-card {
+  padding: 12px 14px;
+  max-width: 360px;
+}
+
+body.in-arena.arena-ultra-compact .mod-intro-icon {
+  height: 40px;
+  margin-bottom: 4px;
+}
+
+body.in-arena.arena-ultra-compact .px-icon-hero {
+  width: 38px;
+  height: 38px;
+}
+
+body.in-arena.arena-ultra-compact .mod-intro-title {
+  font-size: 13px;
+}
+
+body.in-arena.arena-ultra-compact .mod-intro-desc {
+  font-size: 19px;
+  margin-bottom: 8px;
+}
+
+body.in-arena.arena-compact .holder-live-strip {
+  padding: 2px 9px;
+  gap: 6px;
+}
+
+body.in-arena.arena-compact .holder-typing {
+  font-size: 19px;
+}
+
 .holder-live-strip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 100%;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   padding: 4px 12px;
-  background: rgba(7, 10, 26, 0.88);
+  background: rgba(7, 10, 26, 0.90);
   border: 2px solid var(--border-mid);
   box-shadow: 0 3px 0 #000;
+  pointer-events: none;
 }
 
 .holder-name {
@@ -1654,25 +2212,6 @@ body.in-arena .app-stage {
   0%, 100% { transform: translateX(0); }
   25%      { transform: translateX(-6px); }
   75%      { transform: translateX(6px); }
-}
-
-.answer-form {
-  display: flex;
-  gap: 8px;
-}
-
-.answer-input {
-  flex: 1;
-  font-family: var(--font-pixel-body);
-  font-size: 26px;
-  padding: 7px 14px;
-}
-
-.btn-submit-answer {
-  background: var(--crimson);
-  border-color: #ff85ad;
-  font-size: 14px;
-  padding: 8px 20px;
 }
 
 .console-bottom-row {
@@ -1911,8 +2450,9 @@ body.in-arena .app-stage {
 .modal-card {
   width: 100%;
   max-width: 660px;
-  max-height: 88vh;
+  max-height: calc(var(--vv-height, 100dvh) - 32px);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .modal-wide { max-width: 860px; }
@@ -2031,6 +2571,26 @@ body.in-arena .app-stage {
   cursor: pointer;
 }
 
+.setting-toggle-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-slot);
+  border: 2px solid var(--border-mid);
+  padding: 11px 14px;
+}
+
+.setting-col-label {
+  font-size: 22px;
+  color: var(--text-main);
+}
+
+.setting-col-hint {
+  font-size: 17px;
+  color: var(--text-dim);
+  line-height: 1.2;
+}
+
 .global-toast {
   position: fixed;
   bottom: 22px;
@@ -2044,38 +2604,187 @@ body.in-arena .app-stage {
   color: #fff;
   padding: 10px 18px;
   box-shadow: 0 5px 0 #000;
+  pointer-events: none;
+  max-width: calc(100vw - 24px);
+  text-align: center;
 }
 
-/* ==================== RESPONSIVE & TASTIERA MOBILE ==================== */
-@media (max-width: 960px) {
-  .lobby-layout, .home-lower-dock {
-    grid-template-columns: 1fr;
+body.in-arena .global-toast {
+  top: calc(var(--vv-top, 0px) + var(--vv-height, 100dvh) - var(--arena-dock-h, 118px) - 54px);
+  bottom: auto;
+}
+
+/* ==================== RESPONSIVE TABLET, TOUCH & MOBILE ==================== */
+@media (pointer: coarse) {
+  .pixel-btn,
+  .seg-btn,
+  .emote-btn,
+  .pixel-select {
+    min-height: 44px;
   }
-  .mode-cards-row {
-    grid-template-columns: 1fr;
+  .btn-mini {
+    min-height: 38px;
+    padding: 6px 12px;
   }
+  .btn-arena-top {
+    min-height: 40px;
+    padding: 7px 12px;
+  }
+  .btn-clear-input {
+    width: 34px;
+    height: 34px;
+  }
+  .pixel-switch {
+    width: 52px;
+    height: 28px;
+  }
+  .pixel-switch::after {
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+  }
+  .pixel-switch:checked::after {
+    transform: translateX(24px);
+  }
+  .modal-head [data-close] {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 15px;
+  }
+  /* In modalità tastiera Pixel / ultra compatta, mantieni tasti tastiera comodi senza sforare l'altezza */
+  body.in-arena.pixel-kb-open .arena-emotes .emote-btn {
+    min-height: 36px;
+    min-width: 38px;
+  }
+  body.in-arena.arena-ultra-compact .btn-arena-top {
+    min-height: 34px;
+  }
+}
+
+/* Feed laterale nascosto sotto 1120px per lasciare tutta la larghezza orbitale su tablet (sostituito dal pill "Usate" in alto a sx) */
+@media (max-width: 1119px) {
   .arena-side-feed {
     display: none;
   }
 }
 
-@media (max-width: 640px) {
-  .app-stage { padding: 10px; }
-  .topbar { padding: 8px 10px; }
+/* Tablet Portrait (iPad / Android Tablet 660px - 980px): layout compatto a griglia, niente colonna stretta */
+@media (max-width: 980px) {
+  .lobby-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 980px) and (min-width: 660px) {
+  .app-stage {
+    padding: 14px 16px;
+  }
+  .topbar {
+    padding: max(10px, env(safe-area-inset-top, 0px)) 16px 6px;
+  }
+  .mode-cards-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .mode-card {
+    padding: 16px 10px 14px;
+  }
+  .mode-info strong {
+    font-size: 14px;
+  }
+  .home-lower-dock {
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.15fr);
+  }
+  .pk-key {
+    min-height: clamp(46px, 5.4dvh, 56px);
+    font-size: 16px;
+  }
+}
+
+/* Tablet Landscape (es. iPad 1024x768, 1180x820, Android 1280x800): tastiera ergonomica compatta */
+@media (min-width: 760px) and (max-height: 860px) {
+  .pixel-keyboard {
+    padding: 6px 8px 7px;
+    gap: 5px;
+  }
+  .pk-page {
+    gap: 5px;
+  }
+  .pk-row {
+    gap: 5px;
+  }
+  .pk-key {
+    min-height: clamp(38px, 5.1dvh, 46px);
+    font-size: 15px;
+  }
+}
+
+/* Schermi molto bassi (es. landscape corto con tastiera aperta) */
+@media (max-height: 580px) {
+  .pixel-keyboard {
+    padding: 4px 6px 5px;
+    gap: 4px;
+  }
+  .pk-page {
+    gap: 4px;
+  }
+  .pk-row {
+    gap: 4px;
+  }
+  .pk-key {
+    min-height: 33px;
+    font-size: 13px;
+  }
+  body.in-arena.pixel-kb-open .console-bottom-row {
+    margin-top: 2px;
+  }
+}
+
+/* Smartphone / Schermi stretti (< 660px) */
+@media (max-width: 659px) {
+  .app-stage {
+    padding: 10px;
+  }
+  .topbar {
+    padding: max(8px, env(safe-area-inset-top, 0px)) 10px 4px;
+  }
+  .home-lower-dock,
+  .mode-cards-row {
+    grid-template-columns: 1fr;
+  }
   .arena-hud-top {
-    top: 8px;
-    left: 8px;
-    right: 8px;
+    top: max(8px, env(safe-area-inset-top, 0px));
+    left: max(8px, env(safe-area-inset-left, 0px));
+    right: max(8px, env(safe-area-inset-right, 0px));
+  }
+  .btn-kb-toggle span {
+    display: none;
   }
   .arena-center-top {
-    width: calc(100vw - 24px);
+    width: calc(100% - 20px);
+    min-width: 0;
     bottom: calc(48% + 72px);
   }
   .prompt-question {
-    font-size: 15px;
+    font-size: 14px;
   }
   .arena-bottom-dock {
-    bottom: 6px;
-    width: calc(100% - 16px);
+    bottom: max(6px, env(safe-area-inset-bottom, 0px));
+    width: calc(100% - 12px);
+  }
+  .pixel-keyboard {
+    padding: 5px 4px 6px;
+    gap: 4px;
+  }
+  .pk-row {
+    gap: 3px;
+  }
+  .pk-row-9 {
+    padding: 0 2.5%;
+  }
+  .pk-key {
+    min-height: 40px;
+    font-size: 13px;
   }
 }

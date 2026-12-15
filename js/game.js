@@ -311,7 +311,7 @@
       totalPoints: 0,
       quasarHits: 0,
       rarestEver: null,
-      settings: { sfx: true, music: true, crt: false, shake: true, modifiers: true }
+      settings: { sfx: true, music: true, crt: false, shake: true, modifiers: true, keyboardMode: "auto" }
     };
     try {
       const raw = localStorage.getItem(PROFILE_KEY) || localStorage.getItem("astrolion_profile_it_v1");
@@ -365,6 +365,273 @@
   let pendingUpdateVer = null;
   let notifiedUpdateVer = null;
 
+  // ==================== GESTIONE TABLET, VISUAL VIEWPORT & TASTIERA PIXEL ====================
+  let pixelKbCollapsed = false;
+  let pixelKbPage = "alpha";
+  let hardwareKeyboardDetected = false;
+  let usedDrawerOpen = false;
+  let bkspDelayTimer = null;
+  let bkspRepeatTimer = null;
+  const orientationMaxHeight = { L: 0, P: 0 };
+  let lastViewportOrient = "";
+  let lastViewportWidth = 0;
+
+  const SUPPORTS_TEXT_SECURITY = (function () {
+    try {
+      return !!(window.CSS && typeof window.CSS.supports === "function" && window.CSS.supports("-webkit-text-security", "disc"));
+    } catch (e) {
+      return false;
+    }
+  })();
+
+  function isTouchDevice() {
+    try {
+      const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+      const noHover = window.matchMedia && window.matchMedia("(hover: none)").matches;
+      const hasTouch = (navigator.maxTouchPoints || 0) > 0 || ("ontouchstart" in window);
+      const minSide = Math.min(window.innerWidth || 1280, window.innerHeight || 800);
+      return !!(coarse || (hasTouch && noHover) || (hasTouch && minSide <= 1024));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isLocalPlayerAliveInMatch() {
+    if (!room || !room.match) return false;
+    const me = room.match.players.find(function (p) { return p.id === window.AstroNet.peerId; });
+    return !!(me && me.alive);
+  }
+
+  function shouldUsePixelKeyboard() {
+    if (!document.body.classList.contains("in-arena")) return false;
+    if (!isLocalPlayerAliveInMatch()) return false;
+    const mode = (profile && profile.settings && profile.settings.keyboardMode) || "auto";
+    if (mode === "pixel") return true;
+    if (mode === "system") return false;
+    return isTouchDevice() && !hardwareKeyboardDetected;
+  }
+
+  function syncClearAnswerButton() {
+    const inp = $("input-answer");
+    const clr = $("btn-clear-answer");
+    if (!inp || !clr) return;
+    const hasVal = !!inp.value && !inp.disabled;
+    clr.classList.toggle("hidden", !hasVal);
+  }
+
+  function setPixelKbPage(page) {
+    pixelKbPage = page === "num" ? "num" : "alpha";
+    const alphaEl = $("pk-page-alpha");
+    const numEl = $("pk-page-num");
+    if (alphaEl) alphaEl.classList.toggle("hidden", pixelKbPage !== "alpha");
+    if (numEl) numEl.classList.toggle("hidden", pixelKbPage !== "num");
+  }
+
+  function stopBackspaceRepeat() {
+    if (bkspDelayTimer) { clearTimeout(bkspDelayTimer); bkspDelayTimer = null; }
+    if (bkspRepeatTimer) { clearInterval(bkspRepeatTimer); bkspRepeatTimer = null; }
+  }
+
+  function updatePixelKeyboardHints() {
+    const kb = $("pixel-keyboard");
+    if (!kb) return;
+    const keys = kb.querySelectorAll(".pk-key[data-key]");
+    const m = room && room.match;
+    const mod = m && m.activeModifier;
+    const forbidLetter = (mod && mod.id === "forbid_letter" && mod.letter) ? String(mod.letter).toLowerCase() : "";
+    const reqChar = (mod && mod.id === "must_contain_char" && mod.requiredChar) ? String(mod.requiredChar).toLowerCase() : "";
+
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const ch = (k.dataset.key || "").toLowerCase();
+      k.classList.toggle("pk-key-forbid", !!forbidLetter && ch === forbidLetter);
+      k.classList.toggle("pk-key-required", !!reqChar && ch === reqChar);
+    }
+
+    const enterBtn = $("pk-key-enter");
+    if (enterBtn && m) {
+      const meAlive = isLocalPlayerAliveInMatch();
+      const isMegaRace = m.phase === "MEGA_RACE" && meAlive;
+      const isMyTurn = (m.phase === "TURN" && m.holderId === window.AstroNet.peerId && meAlive) || isMegaRace;
+      enterBtn.classList.toggle("is-my-turn", isMyTurn && !isMegaRace);
+      enterBtn.classList.toggle("is-mega", isMegaRace);
+      enterBtn.classList.toggle("is-disabled", !isMyTurn);
+    }
+  }
+
+  function syncUsedWordsDrawerVisibility() {
+    const toggleBtn = $("btn-used-words-toggle");
+    const drawer = $("used-words-drawer");
+    const sideFeed = $("arena-side-feed");
+    const m = room && room.match;
+    const count = m && Array.isArray(m.usedWordsList) ? m.usedWordsList.length : 0;
+    const pillCnt = $("arena-used-pill-count");
+    const drawerCnt = $("used-drawer-count");
+    if (pillCnt) pillCnt.textContent = String(count);
+    if (drawerCnt) drawerCnt.textContent = String(count);
+
+    const sideHidden = !sideFeed || window.getComputedStyle(sideFeed).display === "none";
+    const showPill = document.body.classList.contains("in-arena") && sideHidden && count > 0;
+    if (toggleBtn) {
+      toggleBtn.classList.toggle("hidden", !showPill);
+      toggleBtn.setAttribute("aria-expanded", showPill && usedDrawerOpen ? "true" : "false");
+    }
+    if (drawer) {
+      if (!showPill) usedDrawerOpen = false;
+      drawer.classList.toggle("hidden", !(showPill && usedDrawerOpen));
+    }
+  }
+
+  function syncUsedWordsDrawerChips() {
+    const drawerChips = $("used-drawer-chips");
+    if (!drawerChips) return;
+    drawerChips.innerHTML = "";
+    const m = room && room.match;
+    if (!m || !Array.isArray(m.usedWordsList)) return;
+    for (let i = 0; i < m.usedWordsList.length; i++) {
+      const chip = document.createElement("span");
+      chip.className = "used-chip";
+      chip.textContent = m.usedWordsList[i];
+      drawerChips.appendChild(chip);
+    }
+  }
+
+  function syncPixelKeyboardState() {
+    const isArena = document.body.classList.contains("in-arena");
+    const meAlive = isLocalPlayerAliveInMatch();
+    const usePixel = isArena && meAlive && shouldUsePixelKeyboard();
+    const showPixelKb = usePixel && !pixelKbCollapsed;
+
+    const kbEl = $("pixel-keyboard");
+    const collapseBtn = $("btn-kb-collapse");
+    const modeBtn = $("btn-arena-kb-mode");
+    const modeLabel = $("arena-kb-mode-label");
+    const inputEl = $("input-answer");
+    const consoleEl = $("arena-console");
+
+    if (kbEl) kbEl.classList.toggle("hidden", !showPixelKb);
+    if (!showPixelKb) stopBackspaceRepeat();
+
+    if (collapseBtn) {
+      collapseBtn.classList.toggle("hidden", !usePixel);
+      collapseBtn.textContent = pixelKbCollapsed ? "▲" : "▼";
+      collapseBtn.title = pixelKbCollapsed ? "Mostra tastiera" : "Nascondi tastiera";
+    }
+
+    if (modeBtn) modeBtn.classList.toggle("is-pixel-active", usePixel);
+    if (modeLabel) modeLabel.textContent = usePixel ? "Pixel" : "Sistema";
+
+    if (inputEl) {
+      if (usePixel) {
+        inputEl.readOnly = true;
+        inputEl.setAttribute("inputmode", "none");
+        if (document.activeElement === inputEl) {
+          inputEl.blur();
+        }
+      } else {
+        inputEl.readOnly = false;
+        inputEl.setAttribute("inputmode", "text");
+      }
+    }
+
+    if (consoleEl) consoleEl.classList.toggle("pk-ready", showPixelKb);
+    document.body.classList.toggle("pixel-kb-open", showPixelKb);
+
+    updatePixelKeyboardHints();
+    syncClearAnswerButton();
+    syncViewportMetrics();
+  }
+
+  function syncViewportMetrics() {
+    const vv = window.visualViewport;
+    const vvW = Math.round(vv ? vv.width : (window.innerWidth || 1280));
+    const vvH = Math.round(vv ? vv.height : (window.innerHeight || 760));
+    const vvTop = Math.round(vv ? vv.offsetTop : 0);
+    const vvLeft = Math.round(vv ? vv.offsetLeft : 0);
+
+    const orient = vvW > vvH ? "L" : "P";
+    if (orient !== lastViewportOrient || Math.abs(vvW - lastViewportWidth) > 80) {
+      orientationMaxHeight[orient] = vvH;
+      lastViewportOrient = orient;
+      lastViewportWidth = vvW;
+    } else if (vvH > orientationMaxHeight[orient]) {
+      orientationMaxHeight[orient] = vvH;
+    }
+
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--vv-width", vvW + "px");
+    rootStyle.setProperty("--vv-height", vvH + "px");
+    rootStyle.setProperty("--vv-top", vvTop + "px");
+    rootStyle.setProperty("--vv-left", vvLeft + "px");
+
+    const touch = isTouchDevice();
+    document.body.classList.toggle("touch-device", touch);
+
+    const activeEl = document.activeElement;
+    const isEditableFocused = !!(
+      activeEl &&
+      (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA") &&
+      !activeEl.readOnly &&
+      !activeEl.disabled
+    );
+    const heightDropLayout = (window.innerHeight || vvH) - vvH;
+    const heightDropOrient = orientationMaxHeight[orient] - vvH;
+    const pixelKbOpen = document.body.classList.contains("pixel-kb-open");
+    const sysKbOpen = !pixelKbOpen && (
+      heightDropLayout > 120 ||
+      (touch && isEditableFocused && heightDropOrient > 125)
+    );
+    document.body.classList.toggle("sys-kb-open", sysKbOpen);
+
+    if (document.body.classList.contains("in-arena")) {
+      const dockEl = $("arena-bottom-dock");
+      const dockH = dockEl ? Math.ceil(dockEl.offsetHeight + 12) : 118;
+      rootStyle.setProperty("--arena-dock-h", dockH + "px");
+
+      const estPlayH = vvH - dockH;
+      const isCompact = sysKbOpen || pixelKbOpen || touch || vvH < 700 || estPlayH < 480 || vvW <= 1120;
+      const isUltraCompact = estPlayH < 305 || vvH < 430;
+      document.body.classList.toggle("arena-compact", isCompact);
+      document.body.classList.toggle("arena-ultra-compact", isUltraCompact);
+
+      if (vvTop === 0 && window.scrollY > 0) {
+        try { window.scrollTo(0, 0); } catch (e) {}
+      }
+
+      syncUsedWordsDrawerVisibility();
+      resizeArenaCanvas();
+    } else {
+      document.body.classList.remove("arena-compact");
+      document.body.classList.remove("arena-ultra-compact");
+    }
+  }
+
+  function copyTextSafe(text) {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(text).catch(function () {
+          fallbackCopyText(text);
+        });
+        return;
+      }
+    } catch (e) {}
+    fallbackCopyText(text);
+  }
+
+  function fallbackCopyText(text) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = String(text || "");
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    } catch (e) {}
+  }
+
   const MOD_ROUND_INTRO_MS = 3000;
   const MOD_MID_INTRO_MS = 2200;
   const MEGA_INTRO_MS = 3500;
@@ -415,9 +682,23 @@
     const isArena = screenId === "screen-arena";
     document.body.classList.toggle("in-arena", isArena);
     if (isArena) {
+      usedDrawerOpen = false;
+      syncPixelKeyboardState();
       resizeArenaCanvas();
-    } else if (window.AstroSprites && window.AstroSprites.setStarfieldMood) {
-      window.AstroSprites.setStarfieldMood("normal");
+    } else {
+      usedDrawerOpen = false;
+      stopBackspaceRepeat();
+      document.body.classList.remove("pixel-kb-open", "arena-compact", "arena-ultra-compact");
+      if ($("pixel-keyboard")) $("pixel-keyboard").classList.add("hidden");
+      if ($("used-words-drawer")) $("used-words-drawer").classList.add("hidden");
+      if ($("input-answer")) {
+        $("input-answer").readOnly = false;
+        $("input-answer").setAttribute("inputmode", "text");
+      }
+      if (window.AstroSprites && window.AstroSprites.setStarfieldMood) {
+        window.AstroSprites.setStarfieldMood("normal");
+      }
+      syncViewportMetrics();
     }
     if (screenId === "screen-home" && pendingUpdateVer && !room) {
       applyForcedUpdate(pendingUpdateVer);
@@ -498,6 +779,8 @@
     window.AstroAudio.setSfx(profile.settings.sfx);
     window.AstroAudio.setMusic(profile.settings.music);
     updateSegmentedControl("home-qdiff", String(profile.preferredDiff || "all"), true);
+    updateSegmentedControl("opt-keyboard-mode", String(profile.settings.keyboardMode || "auto"), true);
+    syncPixelKeyboardState();
   }
 
   // ==================== LISTA STANZE PUBBLICHE ====================
@@ -3214,6 +3497,7 @@
     m.megaRemainingSec = Math.ceil((ev.durationMs || MEGA_DURATION_MS) / 1000);
     m.heat = 0.08;
     $("input-answer").value = "";
+    syncClearAnswerButton();
     $("answer-feedback").textContent = "";
     $("answer-feedback").className = "answer-feedback";
 
@@ -3323,6 +3607,7 @@
 
     if (ev.winnerId === window.AstroNet.peerId) {
       $("input-answer").value = "";
+      syncClearAnswerButton();
       $("answer-feedback").innerHTML = window.AstroIcons.emojifyText("🌟 ESATTA! Tutti gli altri -1 ♥", "px-icon-xs");
       $("answer-feedback").className = "answer-feedback ok";
     } else if (myVictimInfo) {
@@ -3378,7 +3663,9 @@
       m.usedCanonicalMap = Object.create(null);
       m.usedWordsList = [];
       $("used-answers-list").innerHTML = "";
+      if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
       $("input-answer").value = "";
+      syncClearAnswerButton();
       $("answer-feedback").textContent = "";
     }
 
@@ -3414,11 +3701,15 @@
     arenaFx.explodingUntil = 0;
 
     $("used-answers-list").innerHTML = "";
+    if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
     $("arena-answer-feed").innerHTML = "";
     $("input-answer").value = "";
+    syncClearAnswerButton();
     $("answer-feedback").textContent = "";
     $("arena-event-banner").classList.add("hidden");
     hideModIntroOverlay();
+    pixelKbCollapsed = false;
+    setPixelKbPage("alpha");
 
     switchScreen("screen-arena");
     refreshArenaHUD();
@@ -3443,6 +3734,7 @@
     const bar = $("arena-modifier-bar");
     const stage = $("orbital-stage-wrap");
     const usedWrap = $("used-answers-list");
+    const usedDrawerChips = $("used-drawer-chips");
     const feedWrap = $("arena-answer-feed");
     const promptBox = $("arena-prompt-box");
     const consoleEl = $("arena-console");
@@ -3458,16 +3750,20 @@
     ];
     modClasses.forEach(function (c) { stage.classList.remove(c); });
     usedWrap.classList.remove("mod-blackout");
+    if (usedDrawerChips) usedDrawerChips.classList.remove("mod-blackout");
     if (feedWrap) feedWrap.classList.remove("mod-blackout");
     if (promptBox) {
       promptBox.classList.remove("mod-blink-prompt");
       promptBox.classList.remove("mod-mega-prompt");
     }
     if (consoleEl) consoleEl.classList.remove("mod-password");
-    if (inputEl && inputEl.type !== "text") inputEl.type = "text";
+
+    let wantPasswordFallback = false;
 
     if (!room || !room.match) {
+      if (inputEl && inputEl.type !== "text") inputEl.type = "text";
       bar.classList.add("hidden");
+      updatePixelKeyboardHints();
       return;
     }
 
@@ -3522,6 +3818,7 @@
       }
       if (mod.id === "blackout") {
         usedWrap.classList.add("mod-blackout");
+        if (usedDrawerChips) usedDrawerChips.classList.add("mod-blackout");
         if (feedWrap) feedWrap.classList.add("mod-blackout");
       }
       if (mod.id === "blink_prompt" && promptBox) {
@@ -3532,7 +3829,11 @@
       }
       if (mod.id === "password_input") {
         if (consoleEl) consoleEl.classList.add("mod-password");
-        if (inputEl) inputEl.type = "password";
+        // Su tablet/Safari/Chrome usa CSS -webkit-text-security: disc senza mai cambiare input.type
+        // (evita popup Gestore Password e chiusura della tastiera virtuale!).
+        if (!SUPPORTS_TEXT_SECURITY && !isTouchDevice()) {
+          wantPasswordFallback = true;
+        }
       }
     } else if (m.direction === -1) {
       $("arena-modifier-icon").innerHTML = window.AstroIcons.imgHtml("reverse", "px-icon-mod");
@@ -3550,6 +3851,12 @@
     if (m.direction === -1 && !stage.classList.contains("mod-reverse")) {
       stage.classList.add("mod-reverse");
     }
+
+    if (inputEl) {
+      const targetType = wantPasswordFallback ? "password" : "text";
+      if (inputEl.type !== targetType) inputEl.type = targetType;
+    }
+    updatePixelKeyboardHints();
   }
 
   function refreshArenaHUD() {
@@ -3597,6 +3904,8 @@
 
     updateModifierUI();
     updateHolderStripUI();
+    syncPixelKeyboardState();
+    syncUsedWordsDrawerVisibility();
   }
 
   function updateHolderStripUI() {
@@ -3624,10 +3933,18 @@
 
   function focusInputIfMyTurn() {
     if (!room || !room.match) return;
+    if (shouldUsePixelKeyboard()) return;
     const me = room.match.players.find(function (p) { return p.id === window.AstroNet.peerId; });
     if (me && me.alive) {
       setTimeout(function () {
-        $("input-answer").focus();
+        if (shouldUsePixelKeyboard()) return;
+        const inp = $("input-answer");
+        if (!inp || inp.disabled || inp.readOnly) return;
+        try {
+          inp.focus({ preventScroll: true });
+        } catch (e) {
+          inp.focus();
+        }
       }, 40);
     }
   }
@@ -3659,7 +3976,20 @@
       void consoleEl.offsetWidth;
       consoleEl.classList.add("console-reject-shake");
     }
-    $("input-answer").select();
+    const inp = $("input-answer");
+    if (inp) {
+      syncClearAnswerButton();
+      // Su touch/tablet evita .select() per non far comparire la barra OS Copia/Incolla sopra la partita
+      if (!isTouchDevice() && !shouldUsePixelKeyboard()) {
+        inp.select();
+      } else if (!inp.readOnly && !inp.disabled) {
+        try {
+          inp.focus({ preventScroll: true });
+          const endPos = inp.value.length;
+          inp.setSelectionRange(endPos, endPos);
+        } catch (e) {}
+      }
+    }
   }
 
   function applyAcceptedAnswerEvent(ev) {
@@ -3685,7 +4015,9 @@
       m.usedCanonicalMap = Object.create(null);
       m.usedWordsList = [];
       $("used-answers-list").innerHTML = "";
+      if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
       $("input-answer").value = "";
+      syncClearAnswerButton();
       $("answer-feedback").textContent = "";
     } else {
       m.usedCanonicalMap[ev.canonicalKey] = ev.playerName;
@@ -3723,6 +4055,13 @@
       chip.className = "used-chip";
       chip.textContent = ev.canonical;
       $("used-answers-list").prepend(chip);
+      const drawerChips = $("used-drawer-chips");
+      if (drawerChips) {
+        const dChip = document.createElement("span");
+        dChip.className = "used-chip";
+        dChip.textContent = ev.canonical;
+        drawerChips.prepend(dChip);
+      }
     }
 
     const entryEl = document.createElement("div");
@@ -3844,6 +4183,7 @@
 
     if (ev.playerId === window.AstroNet.peerId) {
       $("input-answer").value = "";
+      syncClearAnswerButton();
       const fb = $("answer-feedback");
       if (ev.commonBounceNotice) {
         fb.innerHTML = window.AstroIcons.emojifyText("⚠️ Troppo banale! Un'altra!", "px-icon-xs");
@@ -3985,7 +4325,10 @@
     m.heat = 0.08;
 
     $("used-answers-list").innerHTML = "";
+    if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
+    usedDrawerOpen = false;
     $("input-answer").value = "";
+    syncClearAnswerButton();
     $("answer-feedback").textContent = "";
 
     if (m.phase === "TURN" && ev.holderId === window.AstroNet.peerId) {
@@ -4207,8 +4550,12 @@
   function resizeArenaCanvas() {
     const canvas = $("arena-canvas");
     if (!canvas) return;
-    const nw = Math.max(640, window.innerWidth || 1280);
-    const nh = Math.max(480, window.innerHeight || 760);
+    const stage = $("orbital-stage-wrap");
+    const vv = window.visualViewport;
+    const rawW = (stage && stage.clientWidth > 0) ? stage.clientWidth : (vv ? vv.width : (window.innerWidth || 1280));
+    const rawH = (stage && stage.clientHeight > 0) ? stage.clientHeight : (vv ? vv.height : (window.innerHeight || 760));
+    const nw = Math.max(320, Math.round(rawW));
+    const nh = Math.max(200, Math.round(rawH));
     if (canvas.width !== nw || canvas.height !== nh) {
       canvas.width = nw;
       canvas.height = nh;
@@ -4222,14 +4569,50 @@
     const w = canvas ? canvas.width : (window.innerWidth || 1280);
     const h = canvas ? canvas.height : (window.innerHeight || 760);
     const cx = Math.floor(w / 2);
-    const cy = Math.floor(h * 0.52);
-    const availBottomH = Math.floor(h - cy - 148);
-    const availTopH = Math.floor(cy - 92);
-    const ry = Math.min(270, Math.max(118, Math.min(availBottomH, availTopH)));
-    const sideFeedMargin = w > 960 ? 256 : 64;
-    const availHalfW = Math.min(Math.floor(w * 0.36), Math.floor(w / 2 - sideFeedMargin));
-    const rx = Math.min(490, Math.max(195, availHalfW));
-    return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry };
+    const isCompact = document.body.classList.contains("arena-compact");
+    const dockEl = $("arena-bottom-dock");
+    const dockH = dockEl && dockEl.offsetHeight > 0 ? Math.ceil(dockEl.offsetHeight + 12) : 118;
+
+    if (!isCompact && w > 820 && (h - dockH) >= 500) {
+      const cy = Math.floor(h * 0.52);
+      if (canvas) canvas.style.setProperty("--arena-cy", cy + "px");
+      const availBottomH = Math.floor(h - cy - Math.max(148, dockH + 34));
+      const availTopH = Math.floor(cy - 92);
+      const ry = Math.min(270, Math.max(110, Math.min(availBottomH, availTopH)));
+      const sideFeedEl = $("arena-side-feed");
+      const sideVisible = !!(sideFeedEl && window.getComputedStyle(sideFeedEl).display !== "none");
+      const sideFeedMargin = sideVisible ? 256 : 64;
+      const availHalfW = Math.min(Math.floor(w * 0.36), Math.floor(w / 2 - sideFeedMargin));
+      const rx = Math.min(490, Math.max(185, availHalfW));
+      return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, scale: 1.0, compact: false };
+    }
+
+    // Modalità compatta (Tablet / Tastiera Pixel / Tastiera Nativa aperta):
+    // calcola la banda libera esatta tra la domanda in alto e la dock/tastiera in basso!
+    const promptEl = $("arena-center-top");
+    let topSafe = 86;
+    if (promptEl && promptEl.offsetHeight > 0) {
+      topSafe = Math.ceil(promptEl.offsetTop + promptEl.offsetHeight + 8);
+    } else {
+      const hudTop = document.querySelector(".arena-hud-top");
+      topSafe = hudTop ? Math.ceil(hudTop.offsetTop + hudTop.offsetHeight + 10) : 72;
+    }
+    const bottomSafe = Math.max(topSafe + 110, h - dockH - 6);
+    const playH = Math.max(110, bottomSafe - topSafe);
+    const cy = Math.floor(topSafe + playH * 0.50);
+    if (canvas) canvas.style.setProperty("--arena-cy", cy + "px");
+
+    const scale = Math.max(0.56, Math.min(1.0, Math.min(playH / 330, w / 660)));
+    const podHalfH = Math.round(52 * scale);
+    const podHalfW = Math.round(54 * scale);
+
+    const sideFeedEl = $("arena-side-feed");
+    const sideVisible = !!(sideFeedEl && window.getComputedStyle(sideFeedEl).display !== "none");
+    const sideMargin = sideVisible ? (216 + podHalfW) : (podHalfW + 14);
+
+    const ry = Math.max(32, Math.min(255, Math.floor(playH / 2 - podHalfH)));
+    const rx = Math.max(88, Math.min(460, Math.min(Math.floor(w * 0.40), Math.floor(w / 2 - sideMargin))));
+    return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, scale: scale, compact: true };
   }
 
   function spawnSupernovaParticles(primaryTint) {
@@ -4308,15 +4691,27 @@
     });
   }
 
-  function getSeatCoords(index, total, cx, cy, rx, ry) {
+  function getSeatCoords(index, total, cx, cy, rx, ry, compactMode) {
+    const isCompact = typeof compactMode === "boolean"
+      ? compactMode
+      : document.body.classList.contains("arena-compact");
     if (total <= 1) {
       return { x: Math.round(cx + rx * 0.85), y: cy };
     }
     if (total === 2) {
-      // 1v1 faccia a faccia a sinistra e destra della stella centrale (spazio sopra libero per la domanda!)
+      // 1v1 faccia a faccia a sinistra e destra della stella centrale
       return {
         x: Math.round(cx + (index === 0 ? -1 : 1) * rx * 0.84),
         y: cy
+      };
+    }
+    if (isCompact) {
+      // In modalità tablet/tastiera la domanda è fissata in cima sopra l'orbita:
+      // distribuisce i pod sull'intera ellisse a 360° (con mezzo passo di offset dal picco) per zero sovrapposizioni!
+      const angle = -Math.PI / 2 + ((index + 0.5) / total) * Math.PI * 2;
+      return {
+        x: Math.round(cx + Math.cos(angle) * rx),
+        y: Math.round(cy + Math.sin(angle) * ry)
       };
     }
     // Arco aperto in alto (lascia un corridoio di ~98° sopra la stella centrale libero per la domanda!)
@@ -4403,6 +4798,8 @@
         const cy = geo.cy;
         const rx = geo.rx;
         const ry = geo.ry;
+        const arenaScale = geo.scale || 1.0;
+        const isCompactArena = !!geo.compact;
 
         ctx.clearRect(0, 0, w, h);
 
@@ -4536,9 +4933,9 @@
         const orbitSpin = now * 0.00028 * dir * Math.min(2.4, Math.max(0.45, effectiveSpd));
         for (let d = 0; d < 64; d++) {
           const a = (d / 64) * Math.PI * 2 + orbitSpin;
-          // Attenua i puntini dell'orbita nel varco superiore occupato dalla domanda
+          // Attenua i puntini dell'orbita nel varco superiore solo quando la domanda galleggia nell'arco
           const topDist = Math.abs(Math.atan2(Math.sin(a + Math.PI / 2), Math.cos(a + Math.PI / 2)));
-          const inTopArch = topDist < 0.72;
+          const inTopArch = !isCompactArena && topDist < 0.72;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
           const oy = Math.round((cy + Math.sin(a) * ry) / 3) * 3;
           ctx.fillStyle = orbitColor;
@@ -4553,7 +4950,7 @@
           for (let cIdx = 0; cIdx < 4; cIdx++) {
             const ca = (cIdx / 4) * Math.PI * 2 + orbitSpin * 2.4;
             const cTopDist = Math.abs(Math.atan2(Math.sin(ca + Math.PI / 2), Math.cos(ca + Math.PI / 2)));
-            if (cTopDist < 0.78) continue;
+            if (!isCompactArena && cTopDist < 0.78) continue;
             const px0 = cx + Math.cos(ca) * rx;
             const py0 = cy + Math.sin(ca) * ry;
             const tx = -Math.sin(ca) * dir;
@@ -4696,13 +5093,28 @@
 
         // ==================== 7. NUCLEO SUPERNOVA CENTRALE REATTIVO ====================
         const isExploding = Date.now() < arenaFx.explodingUntil;
-        window.AstroSprites.drawSupernovaCore(ctx, cx, cy, displayHeat, now, isExploding, {
-          mode: coreMode,
-          direction: dir,
-          speedMult: effectiveSpd
-        });
+        const coreScale = Math.max(0.56, Math.min(1.0, arenaScale));
+        ctx.save();
+        if (coreScale < 0.98) {
+          ctx.translate(cx, cy);
+          ctx.scale(coreScale, coreScale);
+          window.AstroSprites.drawSupernovaCore(ctx, 0, 0, displayHeat, now, isExploding, {
+            mode: coreMode,
+            direction: dir,
+            speedMult: effectiveSpd
+          });
+        } else {
+          window.AstroSprites.drawSupernovaCore(ctx, cx, cy, displayHeat, now, isExploding, {
+            mode: coreMode,
+            direction: dir,
+            speedMult: effectiveSpd
+          });
+        }
+        ctx.restore();
 
-        // Badge minimali SOTTO il Nucleo (così sopra la stella c'è solo la Domanda, zero collisioni!)
+        // Badge minimali SOTTO il Nucleo (scalati proporzionalmente in modalità compatta)
+        const coreBadgeOff1 = Math.round(64 * coreScale);
+        const coreBadgeOff2 = Math.round(90 * coreScale);
         let hasPrimaryBottomBadge = false;
         if (m.phase === "MEGA_RACE") {
           hasPrimaryBottomBadge = true;
@@ -4710,8 +5122,8 @@
           const megaText = "🌟 " + secLeft + "s";
           ctx.font = "bold 13px Silkscreen, monospace";
           const mw = Math.ceil(window.AstroIcons.measureCanvasTextWithIcons(ctx, megaText, 16)) + 20;
-          drawPixelPodBox(ctx, cx, cy + 66, mw, 24, "rgba(18, 10, 36, 0.96)", secLeft <= 5 ? "#ff3370" : "#ffe45e", "#ffffff", 3);
-          window.AstroIcons.drawCanvasTextWithIcons(ctx, megaText, cx, cy + 71, {
+          drawPixelPodBox(ctx, cx, cy + coreBadgeOff1, mw, 24, "rgba(18, 10, 36, 0.96)", secLeft <= 5 ? "#ff3370" : "#ffe45e", "#ffffff", 3);
+          window.AstroIcons.drawCanvasTextWithIcons(ctx, megaText, cx, cy + coreBadgeOff1 + 5, {
             iconSize: 16,
             fillStyle: secLeft <= 5 ? "#ff7aa3" : "#ffe45e"
           });
@@ -4725,8 +5137,8 @@
           const spdCol = effectiveSpd < 0.95
             ? "#67e8f9"
             : (effectiveSpd >= 2.0 ? "#ff3370" : (effectiveSpd >= 1.4 ? "#ffc425" : "#df57f7"));
-          drawPixelPodBox(ctx, cx, cy + 63, bw, 22, "rgba(6, 9, 24, 0.95)", spdCol, null, 3);
-          window.AstroIcons.drawCanvasTextWithIcons(ctx, spdText, cx, cy + 68, {
+          drawPixelPodBox(ctx, cx, cy + coreBadgeOff1, bw, 22, "rgba(6, 9, 24, 0.95)", spdCol, null, 3);
+          window.AstroIcons.drawCanvasTextWithIcons(ctx, spdText, cx, cy + coreBadgeOff1 + 5, {
             iconSize: 15,
             fillStyle: spdCol
           });
@@ -4736,7 +5148,7 @@
           const revText = "↺ INVERSO";
           ctx.font = "bold 11px Silkscreen, monospace";
           const rw = Math.ceil(window.AstroIcons.measureCanvasTextWithIcons(ctx, revText, 14)) + 16;
-          const revY = hasPrimaryBottomBadge ? (cy + 90) : (cy + 64);
+          const revY = hasPrimaryBottomBadge ? (cy + coreBadgeOff2) : (cy + coreBadgeOff1);
           drawPixelPodBox(ctx, cx, revY, rw, 20, "rgba(18, 8, 34, 0.95)", "#df57f7", null, 3);
           window.AstroIcons.drawCanvasTextWithIcons(ctx, revText, cx, revY + 4, {
             iconSize: 14,
@@ -4746,15 +5158,23 @@
 
         // ==================== 8. POD DA BATTAGLIA DEI PILOTI ====================
         const avatarSize = total > 10 ? 34 : 42;
+        const podScale = Math.max(0.66, Math.min(1.0, arenaScale));
         const leaderIdx = modId === "hunt_leader" ? findLeaderAliveIndex(m.players) : -1;
 
         for (let i = 0; i < total; i++) {
           const p = m.players[i];
-          const seat = getSeatCoords(i, total, cx, cy, rx, ry);
+          const seat = getSeatCoords(i, total, cx, cy, rx, ry, isCompactArena);
           const isMegaActive = m.phase === "MEGA_RACE" && p.alive;
           const isHolder = i === m.holderIndex && m.phase === "TURN";
           const isMe = p.id === window.AstroNet.peerId;
           const isHuntedLeader = i === leaderIdx && p.alive;
+
+          ctx.save();
+          if (podScale < 0.98) {
+            ctx.translate(seat.x, seat.y);
+            ctx.scale(podScale, podScale);
+            ctx.translate(-seat.x, -seat.y);
+          }
 
           const podW = 74;
           const podH = 56;
@@ -4892,6 +5312,7 @@
             iconSize: 13,
             fillStyle: nameColor
           });
+          ctx.restore();
         }
 
         // ==================== 9. PARTICELLE ESPLOSIONI / SCINTILLE ====================
@@ -5054,6 +5475,34 @@
     document.addEventListener("pointerdown", function () {
       window.AstroAudio.unlock();
     }, { once: true });
+    document.addEventListener("touchend", function () {
+      window.AstroAudio.unlock();
+    }, { once: true, passive: true });
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && (profile.settings.sfx || profile.settings.music)) {
+        window.AstroAudio.unlock();
+      }
+    });
+
+    // Sincronizzazione continua con VisualViewport (fondamentale per tastiera tablet iPadOS / Android)
+    window.addEventListener("resize", syncViewportMetrics);
+    window.addEventListener("orientationchange", function () {
+      setTimeout(syncViewportMetrics, 120);
+      setTimeout(syncViewportMetrics, 380);
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncViewportMetrics);
+      window.visualViewport.addEventListener("scroll", syncViewportMetrics);
+    }
+    document.addEventListener("focusin", function () {
+      setTimeout(syncViewportMetrics, 60);
+      setTimeout(syncViewportMetrics, 260);
+    });
+    document.addEventListener("focusout", function () {
+      setTimeout(syncViewportMetrics, 80);
+      setTimeout(syncViewportMetrics, 260);
+    });
+    syncViewportMetrics();
 
     $("input-nickname").addEventListener("change", syncNicknameFromInput);
 
@@ -5097,7 +5546,7 @@
     });
 
     $("input-room-code").addEventListener("keydown", function (ev) {
-      if (ev.key === "Enter") {
+      if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229) {
         ev.preventDefault();
         joinRoomByCode($("input-room-code").value);
       }
@@ -5116,7 +5565,7 @@
 
     $("btn-copy-code").addEventListener("click", function () {
       if (!room) return;
-      navigator.clipboard && navigator.clipboard.writeText(room.code);
+      copyTextSafe(room.code);
       showToast("Codice " + room.code + " copiato");
     });
 
@@ -5124,7 +5573,7 @@
       if (!room) return;
       const base = window.location.href.split("?")[0];
       const url = base + "?room=" + room.code;
-      navigator.clipboard && navigator.clipboard.writeText(url);
+      copyTextSafe(url);
       showToast("Link copiato");
     });
 
@@ -5224,7 +5673,7 @@
 
     $("btn-send-chat").addEventListener("click", sendLobbyChat);
     $("input-lobby-chat").addEventListener("keydown", function (ev) {
-      if (ev.key === "Enter") {
+      if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229) {
         ev.preventDefault();
         sendLobbyChat();
       }
@@ -5247,8 +5696,8 @@
     $("lobby-emote-strip").addEventListener("click", handleEmoteStripClick);
     $("arena-emote-strip").addEventListener("click", handleEmoteStripClick);
 
-    $("input-answer").addEventListener("input", function () {
-      window.AstroAudio.playKey();
+    function emitLiveTypingSync() {
+      syncClearAnswerButton();
       if (!room || !room.match || room.match.phase !== "TURN") return;
       if (room.match.holderId !== window.AstroNet.peerId) return;
       const txt = $("input-answer").value;
@@ -5262,6 +5711,216 @@
       } else {
         sendRoomPacket({ type: "LIVE_TYPING", text: txt });
       }
+    }
+
+    function applyAnswerInputChange(newVal, playSfx) {
+      const inp = $("input-answer");
+      if (!inp || inp.disabled) return;
+      const maxLen = Number(inp.getAttribute("maxlength")) || 48;
+      inp.value = String(newVal || "").slice(0, maxLen);
+      if (playSfx !== false) window.AstroAudio.playKey();
+      emitLiveTypingSync();
+    }
+
+    function keepSystemKeyboardAlive(ev) {
+      // Impedisce ai pulsanti (Invia, Cancella, Emote, Usate) di togliere il focus a #input-answer
+      // evitando la chiusura improvvisa della tastiera nativa su iPadOS / Android Tablet!
+      if (!shouldUsePixelKeyboard() && document.activeElement === $("input-answer")) {
+        ev.preventDefault();
+      }
+    }
+
+    ["btn-submit-answer", "btn-clear-answer", "btn-used-words-toggle", "btn-close-used-drawer"].forEach(function (btnId) {
+      const el = $(btnId);
+      if (!el) return;
+      el.addEventListener("pointerdown", keepSystemKeyboardAlive);
+      el.addEventListener("mousedown", keepSystemKeyboardAlive);
+    });
+    if ($("arena-emote-strip")) {
+      $("arena-emote-strip").addEventListener("pointerdown", keepSystemKeyboardAlive);
+      $("arena-emote-strip").addEventListener("mousedown", keepSystemKeyboardAlive);
+    }
+
+    $("input-answer").addEventListener("input", function () {
+      window.AstroAudio.playKey();
+      emitLiveTypingSync();
+    });
+
+    // Toccando l'input mentre la Tastiera Pixel è ridotta a icona, la riapre subito
+    $("input-answer").addEventListener("pointerdown", function () {
+      if (shouldUsePixelKeyboard() && pixelKbCollapsed) {
+        pixelKbCollapsed = false;
+        syncPixelKeyboardState();
+      }
+    });
+
+    if ($("btn-clear-answer")) {
+      $("btn-clear-answer").addEventListener("click", function () {
+        window.AstroAudio.playClick();
+        applyAnswerInputChange("", false);
+        if (!shouldUsePixelKeyboard()) {
+          const inp = $("input-answer");
+          if (inp && !inp.disabled && !inp.readOnly) {
+            try { inp.focus({ preventScroll: true }); } catch (e) {}
+          }
+        }
+      });
+    }
+
+    if ($("btn-kb-collapse")) {
+      $("btn-kb-collapse").addEventListener("click", function () {
+        window.AstroAudio.playClick();
+        pixelKbCollapsed = !pixelKbCollapsed;
+        syncPixelKeyboardState();
+      });
+    }
+
+    if ($("btn-arena-kb-mode")) {
+      $("btn-arena-kb-mode").addEventListener("click", function () {
+        window.AstroAudio.unlock();
+        window.AstroAudio.playClick();
+        const currentlyPixel = shouldUsePixelKeyboard();
+        if (currentlyPixel) {
+          profile.settings.keyboardMode = "system";
+          saveProfile();
+          updateSegmentedControl("opt-keyboard-mode", "system", true);
+          syncPixelKeyboardState();
+          // Apri subito la tastiera nativa in modo sincrono dentro il gesto dell'utente (richiesto da iPadOS Safari!)
+          const inp = $("input-answer");
+          if (inp && !inp.disabled) {
+            try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
+          }
+          showToast("Tastiera di sistema attiva");
+        } else {
+          hardwareKeyboardDetected = false;
+          pixelKbCollapsed = false;
+          profile.settings.keyboardMode = "pixel";
+          saveProfile();
+          updateSegmentedControl("opt-keyboard-mode", "pixel", true);
+          syncPixelKeyboardState();
+          showToast("Tastiera Pixel integrata attiva");
+        }
+      });
+    }
+
+    if ($("btn-used-words-toggle")) {
+      $("btn-used-words-toggle").addEventListener("click", function () {
+        window.AstroAudio.playClick();
+        usedDrawerOpen = !usedDrawerOpen;
+        syncUsedWordsDrawerChips();
+        syncUsedWordsDrawerVisibility();
+      });
+    }
+    if ($("btn-close-used-drawer")) {
+      $("btn-close-used-drawer").addEventListener("click", function () {
+        window.AstroAudio.playClick();
+        usedDrawerOpen = false;
+        syncUsedWordsDrawerVisibility();
+      });
+    }
+
+    // ==================== CONTROLLO MULTI-TOUCH TASTIERA PIXEL INTEGRATA ====================
+    const pixelKbEl = $("pixel-keyboard");
+    if (pixelKbEl) {
+      function deleteOneChar() {
+        const inp = $("input-answer");
+        if (!inp || inp.disabled || !inp.value) return;
+        applyAnswerInputChange(inp.value.slice(0, -1), true);
+      }
+
+      pixelKbEl.addEventListener("pointerdown", function (ev) {
+        const keyBtn = ev.target.closest(".pk-key");
+        if (!keyBtn) return;
+        ev.preventDefault();
+        window.AstroAudio.unlock();
+        keyBtn.classList.add("is-pressed");
+
+        const inp = $("input-answer");
+        const keyChar = keyBtn.dataset.key;
+        const action = keyBtn.dataset.action;
+
+        if (typeof keyChar === "string" && keyChar.length > 0) {
+          if (inp && !inp.disabled) {
+            applyAnswerInputChange(inp.value + keyChar, true);
+          }
+          return;
+        }
+
+        if (action === "backspace") {
+          deleteOneChar();
+          stopBackspaceRepeat();
+          bkspDelayTimer = setTimeout(function () {
+            bkspRepeatTimer = setInterval(deleteOneChar, 55);
+          }, 340);
+        } else if (action === "clear") {
+          window.AstroAudio.playClick();
+          applyAnswerInputChange("", false);
+        } else if (action === "num") {
+          window.AstroAudio.playClick();
+          setPixelKbPage("num");
+        } else if (action === "alpha") {
+          window.AstroAudio.playClick();
+          setPixelKbPage("alpha");
+        } else if (action === "submit") {
+          submitAnswerFromUI();
+        }
+      });
+
+      function releasePressedKeys(ev) {
+        stopBackspaceRepeat();
+        if (ev && ev.target) {
+          const k = ev.target.closest && ev.target.closest(".pk-key");
+          if (k) k.classList.remove("is-pressed");
+        }
+        const pressed = pixelKbEl.querySelectorAll(".pk-key.is-pressed");
+        for (let i = 0; i < pressed.length; i++) {
+          pressed[i].classList.remove("is-pressed");
+        }
+      }
+
+      pixelKbEl.addEventListener("pointerup", releasePressedKeys);
+      pixelKbEl.addEventListener("pointercancel", releasePressedKeys);
+      pixelKbEl.addEventListener("pointerout", function (ev) {
+        const k = ev.target && ev.target.closest && ev.target.closest(".pk-key");
+        if (k) {
+          k.classList.remove("is-pressed");
+          if (k.dataset.action === "backspace") stopBackspaceRepeat();
+        }
+      });
+      window.addEventListener("blur", stopBackspaceRepeat);
+    }
+
+    // Se l'utente su iPad/Tablet usa una tastiera fisica (Bluetooth / Magic Keyboard) mentre la Pixel KB è attiva:
+    // accetta subito la digitazione fisica senza perdere nemmeno il primo tasto!
+    window.addEventListener("keydown", function (ev) {
+      if (!document.body.classList.contains("in-arena")) return;
+      if (!shouldUsePixelKeyboard()) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.isComposing || ev.keyCode === 229) return;
+      const anyModalOpen = document.querySelector(".modal-backdrop:not(.hidden)");
+      if (anyModalOpen) return;
+
+      const inp = $("input-answer");
+      if (!inp || inp.disabled) return;
+
+      const isPrintable = ev.key && ev.key.length === 1;
+      const isControl = ev.key === "Backspace" || ev.key === "Enter";
+      if (!isPrintable && !isControl) return;
+
+      ev.preventDefault();
+      if ((profile.settings.keyboardMode || "auto") === "auto") {
+        hardwareKeyboardDetected = true;
+        syncPixelKeyboardState();
+        try { inp.focus({ preventScroll: true }); } catch (e) {}
+      }
+
+      if (isPrintable) {
+        applyAnswerInputChange(inp.value + ev.key, true);
+      } else if (ev.key === "Backspace") {
+        applyAnswerInputChange(inp.value.slice(0, -1), true);
+      } else if (ev.key === "Enter") {
+        submitAnswerFromUI();
+      }
     });
 
     function tryHandleSecretSlashCommand() {
@@ -5270,12 +5929,14 @@
       const lowerCmd = rawCmd.toLowerCase();
       if (lowerCmd === "/mega" || lowerCmd.indexOf("/mega ") === 0) {
         $("input-answer").value = "";
+        syncClearAnswerButton();
         const arg = rawCmd.slice(5).trim();
         hostForceMegaQuestion(arg || undefined);
         return true;
       }
       if (lowerCmd === "/mod" || lowerCmd.indexOf("/mod ") === 0) {
         $("input-answer").value = "";
+        syncClearAnswerButton();
         const rest = rawCmd.slice(4).trim();
         if (!rest) {
           hostForceModifier();
@@ -5288,24 +5949,22 @@
       return false;
     }
 
-    $("input-answer").addEventListener("keydown", function (ev) {
-      if (ev.key === "Enter" && tryHandleSecretSlashCommand()) {
-        ev.preventDefault();
-      }
-    });
-
-    $("answer-form").addEventListener("submit", function (ev) {
-      ev.preventDefault();
+    function submitAnswerFromUI() {
       if (!room || !room.match) return;
       if (tryHandleSecretSlashCommand()) return;
 
       const ph = room.match.phase;
       if (ph !== "TURN" && ph !== "MEGA_RACE") return;
 
+      const inp = $("input-answer");
+      if (!shouldUsePixelKeyboard() && inp && !inp.disabled && !inp.readOnly) {
+        try { inp.focus({ preventScroll: true }); } catch (e) {}
+      }
+
       if (ph === "MEGA_RACE") {
         const me = room.match.players.find(function (p) { return p.id === window.AstroNet.peerId; });
         if (!me || !me.alive) return;
-        const megaTxt = $("input-answer").value.trim();
+        const megaTxt = inp.value.trim();
         if (!megaTxt) return;
         if (room.isHost) {
           hostProcessMegaAnswer(window.AstroNet.peerId, megaTxt);
@@ -5319,7 +5978,7 @@
         showToast("Aspetta il tuo turno!");
         return;
       }
-      const txt = $("input-answer").value.trim();
+      const txt = inp.value.trim();
       if (!txt) return;
 
       if (room.isHost) {
@@ -5327,6 +5986,17 @@
       } else {
         sendRoomPacket({ type: "SUBMIT_ANSWER", answer: txt });
       }
+    }
+
+    $("input-answer").addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229 && tryHandleSecretSlashCommand()) {
+        ev.preventDefault();
+      }
+    });
+
+    $("answer-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      submitAnswerFromUI();
     });
 
     $("btn-quit-match").addEventListener("click", function () {
@@ -5343,7 +6013,7 @@
 
     $("btn-share-scorecard").addEventListener("click", function () {
       if (!arenaFx.lastResultSummary) return;
-      navigator.clipboard && navigator.clipboard.writeText(arenaFx.lastResultSummary);
+      copyTextSafe(arenaFx.lastResultSummary);
       $("share-toast").classList.remove("hidden");
       window.AstroAudio.playClick();
     });
@@ -5390,6 +6060,34 @@
         $(btn.dataset.close).classList.add("hidden");
       });
     });
+
+    // Toccare fuori dalla card chiude il modale comodamente su tablet
+    document.querySelectorAll(".modal-backdrop").forEach(function (backdrop) {
+      backdrop.addEventListener("click", function (ev) {
+        if (ev.target === backdrop) {
+          window.AstroAudio.playClick();
+          backdrop.classList.add("hidden");
+        }
+      });
+    });
+
+    if ($("opt-keyboard-mode")) {
+      $("opt-keyboard-mode").addEventListener("click", function (ev) {
+        const btn = ev.target.closest(".seg-btn");
+        if (!btn) return;
+        window.AstroAudio.playClick();
+        const val = btn.dataset.val;
+        if (val !== "auto" && val !== "pixel" && val !== "system") return;
+        profile.settings.keyboardMode = val;
+        if (val !== "system") {
+          hardwareKeyboardDetected = false;
+          pixelKbCollapsed = false;
+        }
+        saveProfile();
+        updateSegmentedControl("opt-keyboard-mode", val, true);
+        syncPixelKeyboardState();
+      });
+    }
 
     $("opt-sfx").addEventListener("change", function () {
       profile.settings.sfx = $("opt-sfx").checked;

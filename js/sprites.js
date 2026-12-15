@@ -794,11 +794,15 @@
     let curSpeed = 1.0;
 
     function resize() {
-      w = canvas.width = window.innerWidth;
-      h = canvas.height = window.innerHeight;
+      const vv = window.visualViewport;
+      w = canvas.width = Math.max(window.innerWidth || 0, vv ? Math.ceil(vv.width) : 0) || 1280;
+      h = canvas.height = Math.max(window.innerHeight || 0, vv ? Math.ceil(vv.height) : 0) || 760;
     }
 
     window.addEventListener("resize", resize);
+    window.addEventListener("orientationchange", function () {
+      setTimeout(resize, 150);
+    });
     resize();
 
     const STAR_COLORS = ["#ffffff", "#9be7ff", "#fde047", "#ff9ebb", "#c4b5fd"];
