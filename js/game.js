@@ -300,6 +300,14 @@
       nickname: "Pilota" + Math.floor(10 + Math.random() * 89),
       avatar: "astro_krill",
       unlockedAvatars: ["astro_krill", "cosmonauta", "alieno_zorg"],
+      trail: "classic",
+      unlockedTrails: ["classic"],
+      frame: "classic",
+      unlockedFrames: ["classic"],
+      title: "",
+      unlockedTitles: [""],
+      unlockedEmotes: [],
+      selectedPower: "shield_burst",
       shards: 90,
       elo: 1000,
       preferredDiff: "all",
@@ -311,7 +319,7 @@
       totalPoints: 0,
       quasarHits: 0,
       rarestEver: null,
-      settings: { sfx: true, music: true, crt: false, shake: true, modifiers: true, keyboardMode: "auto" }
+      settings: { sfx: true, music: true, crt: false, shake: true, modifiers: true, powers: true, keyboardMode: "auto" }
     };
     try {
       const raw = localStorage.getItem(PROFILE_KEY) || localStorage.getItem("astrolion_profile_it_v1");
@@ -320,6 +328,17 @@
       const merged = Object.assign({}, fallback, parsed, {
         settings: Object.assign({}, fallback.settings, parsed.settings || {})
       });
+      if (!Array.isArray(merged.unlockedTrails) || merged.unlockedTrails.indexOf("classic") === -1) {
+        merged.unlockedTrails = ["classic"].concat(Array.isArray(merged.unlockedTrails) ? merged.unlockedTrails : []);
+      }
+      if (!Array.isArray(merged.unlockedFrames) || merged.unlockedFrames.indexOf("classic") === -1) {
+        merged.unlockedFrames = ["classic"].concat(Array.isArray(merged.unlockedFrames) ? merged.unlockedFrames : []);
+      }
+      if (!Array.isArray(merged.unlockedTitles) || merged.unlockedTitles.indexOf("") === -1) {
+        merged.unlockedTitles = [""].concat(Array.isArray(merged.unlockedTitles) ? merged.unlockedTitles : []);
+      }
+      if (!Array.isArray(merged.unlockedEmotes)) merged.unlockedEmotes = [];
+      if (!merged.selectedPower) merged.selectedPower = "shield_burst";
       if (parsed && !localStorage.getItem(PROFILE_KEY)) {
         merged.settings.crt = false; // disattiva righe CRT di default per massima leggibilità
       }
@@ -358,6 +377,11 @@
   let directoryAnnounceInterval = null;
   let hostTickInterval = null;
   let cancelActiveBotFn = null;
+  let activeHangarTab = "avatars";
+  let ghostCooldownUntil = 0;
+  let ghostSelectedTargetId = null;
+  let ghostUiTickInterval = null;
+  let ghostGlitchTimer = null;
   let modIntroTimer = null;
   let nextSeqTimer = null;
   let megaBotTimers = [];
@@ -652,6 +676,8 @@
     boltTrail: [],
     ambientSparks: [],
     floatingEmotes: [],
+    meteors: [],
+    ghostBeams: [],
     passBolt: null,
     flashColor: "#ffffff",
     flashAlpha: 0,
@@ -749,12 +775,95 @@
     });
   }
 
+  function renderEmoteStrips() {
+    const baseLobby = [
+      { emote: "🚀", icon: "rocket", title: "Razzo" },
+      { emote: "🔥", icon: "fire", title: "Fuoco" },
+      { emote: "👾", icon: "alien", title: "Alieno" },
+      { emote: "⚡", icon: "bolt", title: "Fulmine" },
+      { emote: "😱", icon: "scream", title: "Panico" },
+      { emote: "👑", icon: "crown", title: "Corona" }
+    ];
+    const baseArena = [
+      { emote: "😱", icon: "scream", title: "Panico" },
+      { emote: "🔥", icon: "fire", title: "Fuoco" },
+      { emote: "💀", icon: "skull", title: "KO" },
+      { emote: "⚡", icon: "bolt", title: "Fulmine" },
+      { emote: "🛸", icon: "ufo", title: "UFO" },
+      { emote: "👏", icon: "clap", title: "Applauso" }
+    ];
+    const extras = [];
+    if (window.AstroExtras && Array.isArray(profile.unlockedEmotes)) {
+      window.AstroExtras.EXTRA_EMOTES.forEach(function (ex) {
+        if (profile.unlockedEmotes.indexOf(ex.id) !== -1) {
+          extras.push({ emote: ex.emote, icon: ex.icon, title: ex.name });
+        }
+      });
+    }
+
+    function fillStrip(stripId, list) {
+      const el = $(stripId);
+      if (!el) return;
+      el.innerHTML = list.map(function (item) {
+        return (
+          '<button type="button" class="emote-btn" data-emote="' + escapeHtml(item.emote) +
+          '" title="' + escapeHtml(item.title) + '">' +
+          window.AstroIcons.imgHtml(item.icon, "px-icon-emote", item.title) +
+          '</button>'
+        );
+      }).join("");
+    }
+
+    fillStrip("lobby-emote-strip", baseLobby.concat(extras));
+    fillStrip("arena-emote-strip", baseArena.concat(extras));
+  }
+
+  function syncMyProfileToLobby() {
+    if (!room || room.state !== "LOBBY") return;
+    const myId = window.AstroNet.peerId;
+    if (room.isHost) {
+      const me = room.players.find(function (p) { return p.id === myId; });
+      if (me) {
+        me.avatar = profile.avatar;
+        me.trail = profile.trail || "classic";
+        me.frame = profile.frame || "classic";
+        me.title = profile.title || "";
+        me.powerId = profile.selectedPower || "shield_burst";
+      }
+      syncLobbyToClients();
+    } else {
+      sendRoomPacket({
+        type: "PLAYER_COSMETICS_SYNC",
+        avatar: profile.avatar,
+        trail: profile.trail || "classic",
+        frame: profile.frame || "classic",
+        title: profile.title || "",
+        powerId: profile.selectedPower || "shield_burst"
+      });
+    }
+  }
+
   // ==================== PROFILO & TOPBAR ====================
   function refreshProfileUI() {
     $("top-shards").textContent = profile.shards;
     $("top-elo").textContent = profile.elo;
     $("input-nickname").value = profile.nickname;
     $("home-rank-badge").textContent = getRankTitle(profile.elo);
+
+    const titleChip = $("home-title-chip");
+    if (titleChip && window.AstroExtras) {
+      const tObj = window.AstroExtras.getTitleById(profile.title);
+      if (tObj && tObj.label) {
+        titleChip.textContent = tObj.label;
+        titleChip.style.color = tObj.color;
+        titleChip.style.borderColor = tObj.color;
+        titleChip.classList.remove("hidden");
+      } else {
+        titleChip.textContent = "";
+        titleChip.classList.add("hidden");
+      }
+    }
+
     $("home-stats-mini").innerHTML = window.AstroIcons.emojifyText(
       "🏆 " + profile.wins +
       (profile.winStreak > 0 ? " · " + profile.winStreak + "🔥" : ""),
@@ -770,11 +879,14 @@
     $("opt-crt").checked = !!profile.settings.crt;
     $("opt-shake").checked = !!profile.settings.shake;
     if ($("opt-modifiers")) $("opt-modifiers").checked = profile.settings.modifiers !== false;
+    if ($("opt-powers")) $("opt-powers").checked = profile.settings.powers !== false;
     $("audio-btn-label").innerHTML = window.AstroIcons.imgHtml(
       profile.settings.sfx || profile.settings.music ? "sound_on" : "sound_off",
       "px-icon-md",
       "Audio"
     );
+
+    renderEmoteStrips();
 
     window.AstroAudio.setSfx(profile.settings.sfx);
     window.AstroAudio.setMusic(profile.settings.music);
@@ -889,6 +1001,10 @@
       id: window.AstroNet.peerId,
       name: profile.nickname,
       avatar: profile.avatar,
+      trail: profile.trail || "classic",
+      frame: profile.frame || "classic",
+      title: profile.title || "",
+      powerId: profile.selectedPower || "shield_burst",
       elo: profile.elo,
       isBot: false,
       isHost: false
@@ -900,6 +1016,10 @@
     cancelMegaBots();
     if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
     if (nextSeqTimer) { clearTimeout(nextSeqTimer); nextSeqTimer = null; }
+    if (ghostUiTickInterval) { clearInterval(ghostUiTickInterval); ghostUiTickInterval = null; }
+    if (ghostGlitchTimer) { clearTimeout(ghostGlitchTimer); ghostGlitchTimer = null; }
+    const shellEl = document.querySelector(".arena-shell");
+    if (shellEl) shellEl.classList.remove("ghost-glitched");
     hideModIntroOverlay();
     if ($("input-answer")) $("input-answer").type = "text";
     if (hostTickInterval) { clearInterval(hostTickInterval); hostTickInterval = null; }
@@ -939,7 +1059,8 @@
       pack: "all",
       botSkill: mode === "ranked" ? (profile.elo >= 1200 ? "hard" : "normal") : "normal",
       liveTyping: true,
-      modifiers: profile.settings.modifiers !== false
+      modifiers: profile.settings.modifiers !== false,
+      powers: profile.settings.powers !== false
     };
 
     room = {
@@ -1018,7 +1139,9 @@
       const skill = room.mode === "ranked"
         ? (profile.elo >= 1220 ? "hard" : (profile.elo < 940 ? "easy" : "normal"))
         : room.settings.botSkill;
-      room.players.push(window.AstroBots.createBotPlayer(existingNames, skill));
+      const botObj = window.AstroBots.createBotPlayer(existingNames, skill);
+      botObj.powerId = window.AstroExtras ? window.AstroExtras.pickRandomPowerId() : "shield_burst";
+      room.players.push(botObj);
     }
     syncLobbyToClients();
     hostStartMatch();
@@ -1157,6 +1280,10 @@
             id: pkt.player.id,
             name: String(pkt.player.name || "Pilota").slice(0, 14),
             avatar: pkt.player.avatar || "astro_krill",
+            trail: pkt.player.trail || "classic",
+            frame: pkt.player.frame || "classic",
+            title: pkt.player.title || "",
+            powerId: pkt.player.powerId || "shield_burst",
             elo: pkt.player.elo || 1000,
             isBot: false,
             isHost: false
@@ -1194,6 +1321,26 @@
             text: room.match.liveTypingText
           });
         }
+      } else if (pkt.type === "SET_POWER" && room.state === "LOBBY" && pkt.powerId) {
+        const pl = room.players.find(function (p) { return p.id === senderId; });
+        if (pl && window.AstroExtras) {
+          pl.powerId = window.AstroExtras.getPowerById(pkt.powerId).id;
+          syncLobbyToClients();
+        }
+      } else if (pkt.type === "PLAYER_COSMETICS_SYNC" && room.state === "LOBBY") {
+        const pl = room.players.find(function (p) { return p.id === senderId; });
+        if (pl) {
+          if (pkt.avatar) pl.avatar = pkt.avatar;
+          if (typeof pkt.trail === "string") pl.trail = pkt.trail;
+          if (typeof pkt.frame === "string") pl.frame = pkt.frame;
+          if (typeof pkt.title === "string") pl.title = pkt.title;
+          if (typeof pkt.powerId === "string") pl.powerId = pkt.powerId;
+          syncLobbyToClients();
+        }
+      } else if (pkt.type === "USE_POWER" && room.state === "PLAYING") {
+        hostProcessPowerUse(senderId);
+      } else if (pkt.type === "GHOST_SABOTAGE" && room.state === "PLAYING") {
+        hostProcessGhostSabotage(senderId, pkt.actionId, pkt.targetId);
       } else if (pkt.type === "SUBMIT_ANSWER" && room.state === "PLAYING") {
         if (room.match && room.match.phase === "MEGA_RACE") {
           hostProcessMegaAnswer(senderId, pkt.answer);
@@ -1288,6 +1435,15 @@
       applySupernovaPopEvent(pkt);
     } else if (pkt.type === "NEW_SEQUENCE" && room.match) {
       applyNewSequenceEvent(pkt);
+    } else if (pkt.type === "POWERS_SYNC" && room.match) {
+      room.match.powersEnabled = !!pkt.powersEnabled;
+      updatePowerButtonUI();
+    } else if (pkt.type === "POWER_USED" && room.match) {
+      applyPowerUsedEvent(pkt);
+    } else if (pkt.type === "POWER_HINT" && pkt.targetId === window.AstroNet.peerId) {
+      showPowerHintFeedback(pkt.hintText);
+    } else if (pkt.type === "GHOST_SABOTAGE_FX" && room.match) {
+      applyGhostSabotageEvent(pkt);
     } else if (pkt.type === "MATCH_OVER") {
       applyMatchOverEvent(pkt);
     }
@@ -1346,9 +1502,16 @@
         const info = document.createElement("div");
         info.className = "slot-info";
         const tag = p.isHost ? "Host" : (p.isBot ? "Bot" : "Giocatore");
+        const tObj = window.AstroExtras ? window.AstroExtras.getTitleById(p.title) : null;
+        const pObj = (room.settings.powers !== false && window.AstroExtras)
+          ? window.AstroExtras.getPowerById(p.powerId)
+          : null;
+        const badgesHtml = (tObj && tObj.label ? '<span class="slot-title-pill" style="color:' + tObj.color + '">' + escapeHtml(tObj.label) + '</span>' : '') +
+          (pObj ? '<span class="slot-power-pill" title="' + escapeHtml(pObj.fullName) + '">' + window.AstroIcons.imgHtml(pObj.icon, "px-icon-xs", pObj.name) + ' ' + escapeHtml(pObj.name) + '</span>' : '');
         info.innerHTML =
           '<span class="slot-name">' + escapeHtml(p.name) + '</span>' +
-          '<span class="slot-sub">' + tag + ' · ' + (p.elo || 1000) + ' Elo</span>';
+          '<span class="slot-sub">' + tag + ' · ' + (p.elo || 1000) + ' Elo</span>' +
+          (badgesHtml ? '<div class="slot-badges-line">' + badgesHtml + '</div>' : '');
         card.appendChild(info);
       } else {
         card.className = "lobby-slot-card empty-slot";
@@ -1378,6 +1541,54 @@
       $("chk-modifiers").checked = room.settings.modifiers !== false;
       $("chk-modifiers").disabled = !isHost;
     }
+    if ($("chk-powers")) {
+      $("chk-powers").checked = room.settings.powers !== false;
+      $("chk-powers").disabled = !isHost;
+    }
+    renderLobbyPowerPicker();
+  }
+
+  function renderLobbyPowerPicker() {
+    const bar = $("lobby-power-bar");
+    const grid = $("lobby-power-grid");
+    const descEl = $("lobby-power-desc");
+    if (!bar || !grid || !window.AstroExtras) return;
+
+    const enabled = room && room.settings && room.settings.powers !== false;
+    bar.classList.toggle("hidden", !enabled);
+    if (!enabled) return;
+
+    const myPlayer = room ? room.players.find(function (p) { return p.id === window.AstroNet.peerId; }) : null;
+    const selectedId = (myPlayer && myPlayer.powerId) || profile.selectedPower || "shield_burst";
+    const selObj = window.AstroExtras.getPowerById(selectedId);
+    if (descEl) descEl.textContent = selObj ? selObj.desc : "";
+
+    grid.innerHTML = "";
+    window.AstroExtras.POWERS.forEach(function (pw) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "power-pick-btn" + (pw.id === selectedId ? " active" : "");
+      btn.title = pw.fullName + " — " + pw.desc;
+      btn.innerHTML = window.AstroIcons.imgHtml(pw.icon, "px-icon-sm", pw.name) + '<span>' + escapeHtml(pw.name) + '</span>';
+      btn.addEventListener("click", function () {
+        window.AstroAudio.playClick();
+        profile.selectedPower = pw.id;
+        saveProfile();
+        if (room && room.state === "LOBBY") {
+          if (room.isHost) {
+            const me = room.players.find(function (p) { return p.id === window.AstroNet.peerId; });
+            if (me) me.powerId = pw.id;
+            syncLobbyToClients();
+          } else {
+            const me = room.players.find(function (p) { return p.id === window.AstroNet.peerId; });
+            if (me) me.powerId = pw.id;
+            renderLobbyPowerPicker();
+            sendRoomPacket({ type: "SET_POWER", powerId: pw.id });
+          }
+        }
+      });
+      grid.appendChild(btn);
+    });
   }
 
   function updateSegmentedControl(containerId, activeVal, enabled) {
@@ -2132,6 +2343,12 @@
         id: p.id,
         name: p.name,
         avatar: p.avatar,
+        trail: p.trail || "classic",
+        frame: p.frame || "classic",
+        title: p.title || "",
+        powerId: p.powerId || (window.AstroExtras ? window.AstroExtras.pickRandomPowerId() : "shield_burst"),
+        powerUsed: false,
+        _lastGhostAt: 0,
         elo: p.elo || 1000,
         isBot: !!p.isBot,
         skill: p.skill || room.settings.botSkill,
@@ -2147,6 +2364,7 @@
     });
 
     const modifiersOn = room.settings.modifiers !== false;
+    const powersOn = room.settings.powers !== false;
     const initMod = rollRoundModifier(matchPlayers, cat.id, null, modifiersOn, 1, 0, false);
     const initDir = (initMod && initMod.id === "reverse") ? -1 : 1;
     const initPhase = initMod ? "MOD_INTRO" : "TURN";
@@ -2172,7 +2390,10 @@
       modSpeedMult: 1.0,
       direction: initDir,
       modifiersEnabled: modifiersOn,
+      powersEnabled: powersOn,
       activeModifier: initMod,
+      ghostCurseNextRound: null,
+      _botPowerCheckedKey: "",
       _lastModId: initMod ? initMod.id : null,
       _lastMidModPass: 0,
       _hadRoundMod: !!initMod,
@@ -2408,6 +2629,7 @@
       modSpeedMult: m.modSpeedMult || 1.0,
       direction: m.direction || 1,
       modifiersEnabled: !!m.modifiersEnabled,
+      powersEnabled: m.powersEnabled !== false,
       activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
       isEscalating: !!m.isEscalating,
       heat: m.heat
@@ -2477,8 +2699,617 @@
 
       if (m._fuseRemainingMs <= 0) {
         hostTriggerSupernovaExplosion();
+        return;
+      }
+
+      // I Bot usano tatticamente il proprio Potere quando la miccia scotta (se Poteri attivi)
+      if (m.powersEnabled && m.heat >= 0.72) {
+        const holder = m.players[m.holderIndex];
+        const turnKey = m.sequenceNum + ":" + m.passesInSeq;
+        if (holder && holder.isBot && holder.alive && !holder.powerUsed && m._botPowerCheckedKey !== turnKey) {
+          m._botPowerCheckedKey = turnKey;
+          const pid = holder.powerId;
+          const canBotUse =
+            (pid === "shield_burst" && !holder.shield) ||
+            pid === "time_boost" ||
+            pid === "skip_turn" ||
+            pid === "flip_dir";
+          if (canBotUse && Math.random() < 0.45) {
+            hostProcessPowerUse(holder.id);
+          }
+        }
       }
     }, 80);
+  }
+
+  // ==================== POTERI ATTIVI & SABOTAGGIO FANTASMA (v34) ====================
+  function buildCursedModifierById(modId, players, catId) {
+    const map = {
+      zero_g: {
+        id: "zero_g", icon: "🙃", title: "ARENA CAPOVOLTA",
+        desc: "Schermo a testa in giù a 180°!", color: "#df57f7", sound: "default", stageClass: "mod-zero-g", turnsLeft: 3
+      },
+      password_input: {
+        id: "password_input", icon: "🔒", title: "SCRITTURA NASCOSTA (••••)",
+        desc: "Mentre scrivi vedi solo pallini: fidati della tastiera!", color: "#df57f7", sound: "default", stageClass: "", turnsLeft: 3
+      },
+      reverse: {
+        id: "reverse", icon: "🔄", title: "GIRO AL CONTRARIO",
+        desc: "La bomba gira in senso antiorario!", color: "#df57f7", sound: "default", stageClass: "mod-reverse", turnsLeft: 0
+      },
+      turbo: {
+        id: "turbo", icon: "⚡", title: "BOMBA VELOCE 1.55x",
+        desc: "La miccia corre molto più veloce!", color: "#ff8c24", sound: "danger", stageClass: "mod-turbo", turnsLeft: 3
+      },
+      blackout: {
+        id: "blackout", icon: "🙈", title: "PAROLE NASCOSTE",
+        desc: "Risposte già usate oscurate: vai a memoria!", color: "#5b7aff", sound: "default", stageClass: "", turnsLeft: 0
+      },
+      blink_prompt: {
+        id: "blink_prompt", icon: "🔦", title: "DOMANDA A INTERMITTENZA",
+        desc: "La domanda sparisce e riappare ogni 2 secondi!", color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0
+      },
+      random_target: {
+        id: "random_target", icon: "🎲", title: "TURNI A CASO",
+        desc: "La bomba salta su un giocatore casuale!", color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0
+      },
+      critical_bomb: {
+        id: "critical_bomb", icon: "☠️", title: "BOMBA -2 VITE",
+        desc: "Se esplode toglie 2 ♥ invece di 1!", color: "#ff3370", sound: "danger", stageClass: "mod-critical", turnsLeft: 0
+      }
+    };
+    return map[modId] ? Object.assign({}, map[modId]) : null;
+  }
+
+  function buildMaskedHintForCategory(categoryId, usedMap, valOpts) {
+    const cat = window.AstroDB && window.AstroDB.getCategoryById(categoryId);
+    if (!cat || !Array.isArray(cat.entries)) return null;
+    const good = [];
+    const fallback = [];
+    for (let i = 0; i < cat.entries.length; i++) {
+      const e = cat.entries[i];
+      if (!e || !e.canonical || usedMap[e.canonicalKey]) continue;
+      if (window.AstroValidator) {
+        const chk = window.AstroValidator.validateAnswer(categoryId, e.canonical, usedMap, valOpts);
+        if (!chk.ok) continue;
+      }
+      if (e.tier >= 15 && e.tier <= 60) good.push(e.canonical);
+      else fallback.push(e.canonical);
+    }
+    const pool = good.length > 0 ? good : fallback;
+    if (!pool.length) return null;
+    const raw = pool[Math.floor(Math.random() * pool.length)];
+    const cleanLen = raw.replace(/[^a-zA-Z0-9àèéìòùÀÈÉÌÒÙ]/g, "").length;
+    const words = raw.split(/\s+/);
+    const masked = words.map(function (w) {
+      if (w.length <= 2) return w[0].toUpperCase() + (w.length === 2 ? "_" : "");
+      return w[0].toUpperCase() + " " + "_ ".repeat(Math.min(7, w.length - 2)) + w[w.length - 1].toUpperCase();
+    }).join("  ·  ");
+    return masked + " (" + cleanLen + " lett.)";
+  }
+
+  function hostProcessPowerUse(playerId) {
+    if (!room || !room.isHost || !room.match || !window.AstroExtras) return;
+    const m = room.match;
+    if (!m.powersEnabled || m.phase !== "TURN") return;
+
+    const pIdx = m.players.findIndex(function (p) { return p.id === playerId; });
+    if (pIdx === -1) return;
+    const player = m.players[pIdx];
+    if (!player.alive || player.powerUsed) return;
+
+    const pw = window.AstroExtras.getPowerById(player.powerId);
+    if (!pw) return;
+
+    const isHolder = m.holderId === playerId;
+    if (pw.turnOnly && !isHolder) {
+      if (playerId === window.AstroNet.peerId) showToast("Usabile solo nel tuo turno!");
+      return;
+    }
+
+    if (pw.id === "shield_burst") {
+      if (player.shield) {
+        if (playerId === window.AstroNet.peerId) showToast("Hai già uno Scudo attivo!");
+        return;
+      }
+      player.shield = true;
+      player.powerUsed = true;
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " attiva SCUDO RAPIDO!",
+        floatText: "🛡️ SCUDO!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+      return;
+    }
+
+    if (pw.id === "flip_dir") {
+      m.direction = (m.direction === -1) ? 1 : -1;
+      player.powerUsed = true;
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        direction: m.direction,
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " inverte il giro!",
+        floatText: "🔄 INVERSO!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+      return;
+    }
+
+    if (pw.id === "time_boost") {
+      m._fuseRemainingMs += 5000;
+      if (m._fuseRemainingMs > m._fuseTotalMs) m._fuseTotalMs = m._fuseRemainingMs;
+      const rawRatio = 1 - Math.max(0, m._fuseRemainingMs) / Math.max(6000, m._fuseTotalMs);
+      m.heat = Math.max(0.08, Math.min(0.98, rawRatio));
+      player.powerUsed = true;
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        heat: m.heat,
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " ricarica +5s alla miccia!",
+        floatText: "⏳ +5s!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+      return;
+    }
+
+    if (pw.id === "skip_turn") {
+      const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
+      if (aliveCount < 2) return;
+      if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+      const useRand = !!(m.activeModifier && m.activeModifier.id === "random_target");
+      const nextIdx = useRand
+        ? pickRandomAliveIndex(pIdx)
+        : getNextAliveIndex(pIdx, m.direction || 1, 1);
+      m.holderIndex = nextIdx;
+      m.holderId = m.players[nextIdx].id;
+      m.liveTypingText = "";
+      m.passesInSeq = (m.passesInSeq || 0) + 1;
+      player.powerUsed = true;
+
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        nextHolderIndex: nextIdx,
+        nextHolderId: m.holderId,
+        trailId: player.trail || "classic",
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " usa SALTA TURNO!",
+        floatText: "🦘 SALTA!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+      scheduleBotIfNeeded();
+      return;
+    }
+
+    if (pw.id === "hint_letter") {
+      const hint = buildMaskedHintForCategory(m.categoryId, m.usedCanonicalMap, getActiveValidationOptions(m));
+      if (!hint) {
+        if (playerId === window.AstroNet.peerId) showToast("Nessun indizio disponibile ora.");
+        return;
+      }
+      player.powerUsed = true;
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " consulta un INDIZIO segreto!",
+        floatText: "💡 INDIZIO!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+
+      if (playerId === window.AstroNet.peerId) {
+        showPowerHintFeedback(hint);
+      } else if (!player.isBot) {
+        broadcastRoomPacket({
+          type: "POWER_HINT",
+          targetId: playerId,
+          hintText: hint
+        });
+      }
+    }
+  }
+
+  function showPowerHintFeedback(hintText) {
+    const fb = $("answer-feedback");
+    if (fb) {
+      fb.innerHTML = window.AstroIcons.emojifyText("💡 Indizio: " + hintText, "px-icon-xs");
+      fb.className = "answer-feedback ok";
+    }
+    showToast("💡 Indizio: " + hintText);
+  }
+
+  function applyPowerUsedEvent(ev) {
+    if (!room || !room.match) return;
+    const m = room.match;
+    const pIdx = typeof ev.playerIndex === "number"
+      ? ev.playerIndex
+      : m.players.findIndex(function (p) { return p.id === ev.playerId; });
+    const player = pIdx !== -1 ? m.players[pIdx] : null;
+    if (player) {
+      player.powerUsed = true;
+      if (ev.powerId === "shield_burst") player.shield = true;
+    }
+    if (typeof ev.direction === "number") m.direction = ev.direction;
+    if (typeof ev.heat === "number") m.heat = ev.heat;
+    if (typeof ev.nextHolderIndex === "number") {
+      m.holderIndex = ev.nextHolderIndex;
+      m.holderId = ev.nextHolderId;
+      m.liveTypingText = "";
+      if (pIdx !== -1) {
+        arenaFx.passBolt = {
+          fromIdx: pIdx,
+          toIdx: ev.nextHolderIndex,
+          progress: 0,
+          color: ev.color || "#22e6ff",
+          trailId: ev.trailId || (player && player.trail) || "classic",
+          tier: 60
+        };
+      }
+      if (ev.nextHolderId === window.AstroNet.peerId) {
+        window.AstroAudio.playTurnAlert();
+      }
+    }
+
+    const col = ev.color || "#22e6ff";
+    if (pIdx !== -1) {
+      spawnSeatBurst(pIdx, col, 16);
+      spawnFloatingCombatText(pIdx, ev.floatText || "⚡ POTERE!", col, true);
+      const geo = getArenaGeometry();
+      const seat = getSeatCoords(pIdx, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+      spawnShockwave(seat.x, seat.y, col, 175, 6.8, 4);
+    }
+    if (ev.bannerText) showArenaFloatingBanner(ev.bannerText, col, 2200);
+    window.AstroAudio.playModifier(ev.powerId === "shield_burst" || ev.powerId === "time_boost" ? "freeze" : "default");
+    refreshArenaHUD();
+    focusInputIfMyTurn();
+  }
+
+  function updatePowerButtonUI() {
+    const btn = $("btn-use-power");
+    if (!btn || !window.AstroExtras) return;
+    if (!room || !room.match || !room.match.powersEnabled || room.match.phase === "ENDED") {
+      btn.classList.add("hidden");
+      return;
+    }
+    const m = room.match;
+    const me = m.players.find(function (p) { return p.id === window.AstroNet.peerId; });
+    if (!me || !me.alive) {
+      btn.classList.add("hidden");
+      return;
+    }
+    const pw = window.AstroExtras.getPowerById(me.powerId || profile.selectedPower);
+    if (!pw) {
+      btn.classList.add("hidden");
+      return;
+    }
+    btn.classList.remove("hidden");
+    const isMyTurn = m.phase === "TURN" && m.holderId === me.id;
+    const canActivate =
+      !me.powerUsed &&
+      m.phase === "TURN" &&
+      (!pw.turnOnly || isMyTurn) &&
+      !(pw.id === "shield_burst" && me.shield);
+
+    btn.classList.remove("is-ready", "is-wait", "is-used");
+    if (me.powerUsed) {
+      btn.classList.add("is-used");
+      btn.disabled = true;
+      btn.innerHTML = window.AstroIcons.imgHtml(pw.icon, "px-icon-xs", pw.name) + "<span>Usato</span>";
+      btn.title = pw.fullName + " (già usato in questa partita)";
+    } else if (canActivate) {
+      btn.classList.add("is-ready");
+      btn.disabled = false;
+      btn.innerHTML = window.AstroIcons.imgHtml(pw.icon, "px-icon-xs", pw.name) + "<span>" + escapeHtml(pw.name) + "</span>";
+      btn.title = pw.fullName + " — " + pw.desc;
+    } else {
+      btn.classList.add("is-wait");
+      btn.disabled = true;
+      btn.innerHTML = window.AstroIcons.imgHtml(pw.icon, "px-icon-xs", pw.name) + "<span>" + escapeHtml(pw.name) + "</span>";
+      btn.title = pw.id === "shield_burst" && me.shield
+        ? "Hai già uno Scudo attivo!"
+        : (pw.turnOnly ? "Usabile nel tuo turno (" + pw.fullName + ")" : "Attendi il turno attivo");
+    }
+  }
+
+  function spawnMeteorStormFX(targetIdx) {
+    const geo = getArenaGeometry();
+    const w = geo.w || 1280;
+    const h = geo.h || 760;
+    for (let i = 0; i < 18; i++) {
+      arenaFx.meteors.push({
+        x: Math.random() * (w + 260) - 60,
+        y: -40 - Math.random() * 340,
+        vx: -(6.5 + Math.random() * 5.0),
+        vy: 6.2 + Math.random() * 4.8,
+        size: 6 + Math.floor(Math.random() * 5),
+        life: 65 + Math.floor(Math.random() * 45),
+        color: i % 2 === 0 ? "#ff9f1c" : "#ff3370"
+      });
+    }
+    if (typeof targetIdx === "number" && targetIdx >= 0) {
+      spawnSeatBurst(targetIdx, "#ff9f1c", 18);
+    }
+  }
+
+  function hostProcessGhostSabotage(ghostId, actionId, targetId) {
+    if (!room || !room.isHost || !room.match || !window.AstroExtras) return;
+    const m = room.match;
+    if (m.phase === "ENDED") return;
+
+    const gIdx = m.players.findIndex(function (p) { return p.id === ghostId; });
+    if (gIdx === -1) return;
+    const ghost = m.players[gIdx];
+    if (ghost.alive) return; // Solo i giocatori eliminati possono sabotare!
+
+    const now = Date.now();
+    if (now - (ghost._lastGhostAt || 0) < window.AstroExtras.GHOST_COOLDOWN_MS - 600) return;
+
+    const act = window.AstroExtras.getGhostActionById(actionId);
+    if (!act) return;
+
+    const alivePlayers = m.players.filter(function (p) { return p.alive; });
+    if (alivePlayers.length === 0) return;
+
+    let target = alivePlayers.find(function (p) { return p.id === targetId; });
+    if (!target) {
+      target = m.players[m.holderIndex] && m.players[m.holderIndex].alive ? m.players[m.holderIndex] : alivePlayers[0];
+    }
+    const targetIdx = m.players.findIndex(function (p) { return p.id === target.id; });
+
+    ghost._lastGhostAt = now;
+
+    let curseApplied = false;
+    if (act.id === "chaos_curse" && m.modifiersEnabled) {
+      const mods = window.AstroExtras.GHOST_CURSE_MOD_IDS;
+      const chosenModId = mods[Math.floor(Math.random() * mods.length)];
+      m.ghostCurseNextRound = {
+        ghostName: ghost.name,
+        modId: chosenModId
+      };
+      curseApplied = true;
+    }
+
+    const ev = {
+      type: "GHOST_SABOTAGE_FX",
+      ghostId: ghost.id,
+      ghostIndex: gIdx,
+      ghostName: ghost.name,
+      actionId: act.id,
+      targetId: target.id,
+      targetIndex: targetIdx,
+      targetName: target.name,
+      curseApplied: curseApplied
+    };
+    applyGhostSabotageEvent(ev);
+    broadcastRoomPacket(ev);
+  }
+
+  function applyGhostSabotageEvent(ev) {
+    if (!room || !room.match) return;
+    const m = room.match;
+    const gIdx = typeof ev.ghostIndex === "number"
+      ? ev.ghostIndex
+      : m.players.findIndex(function (p) { return p.id === ev.ghostId; });
+    const tIdx = typeof ev.targetIndex === "number"
+      ? ev.targetIndex
+      : m.players.findIndex(function (p) { return p.id === ev.targetId; });
+    const isMeTarget = ev.targetId === window.AstroNet.peerId;
+    const isMeGhost = ev.ghostId === window.AstroNet.peerId;
+
+    if (isMeGhost && window.AstroExtras) {
+      ghostCooldownUntil = Date.now() + window.AstroExtras.GHOST_COOLDOWN_MS;
+      updateGhostSabotageUI();
+    }
+
+    const beamColor = ev.actionId === "meteor_storm"
+      ? "#ff9f1c"
+      : (ev.actionId === "screen_glitch" ? "#22e6ff" : "#df57f7");
+
+    if (gIdx !== -1) {
+      arenaFx.ghostBeams.push({
+        fromIdx: gIdx,
+        toIdx: ev.actionId === "chaos_curse" ? -1 : tIdx,
+        color: beamColor,
+        life: 32,
+        maxLife: 32
+      });
+    }
+
+    if (ev.actionId === "meteor_storm") {
+      spawnMeteorStormFX(tIdx);
+      if (tIdx !== -1) spawnFloatingCombatText(tIdx, "☄️ METEORITI!", "#ff9f1c", true);
+      showArenaFloatingBanner(
+        "👻 " + escapeHtml(ev.ghostName) + " lancia METEORITI su " + escapeHtml(ev.targetName) + "!",
+        "#ff9f1c",
+        2400
+      );
+      if (isMeTarget) {
+        triggerArenaFlash("#ff9f1c", 0.22);
+        triggerScreenShake();
+      }
+      window.AstroAudio.playModifier("danger");
+    } else if (ev.actionId === "screen_glitch") {
+      if (tIdx !== -1) {
+        spawnSeatBurst(tIdx, "#22e6ff", 16);
+        spawnFloatingCombatText(tIdx, "📡 GLITCH!", "#22e6ff", true);
+      }
+      showArenaFloatingBanner(
+        "👻 " + escapeHtml(ev.ghostName) + " manda un GLITCH a " + escapeHtml(ev.targetName) + "!",
+        "#22e6ff",
+        2400
+      );
+      if (isMeTarget) {
+        const shellEl = document.querySelector(".arena-shell");
+        if (shellEl) {
+          shellEl.classList.add("ghost-glitched");
+          if (ghostGlitchTimer) clearTimeout(ghostGlitchTimer);
+          ghostGlitchTimer = setTimeout(function () {
+            shellEl.classList.remove("ghost-glitched");
+            ghostGlitchTimer = null;
+          }, 3800);
+        }
+        triggerArenaFlash("#22e6ff", 0.20);
+      }
+      window.AstroAudio.playModifier("default");
+    } else {
+      const geo = getArenaGeometry();
+      spawnShockwave(geo.cx, geo.cy, "#df57f7", 300, 7.8, 4);
+      if (ev.curseApplied) {
+        showArenaFloatingBanner(
+          "🔮 Fantasma " + escapeHtml(ev.ghostName) + " maledice il prossimo round!",
+          "#df57f7",
+          2600
+        );
+      } else {
+        if (tIdx !== -1) {
+          spawnSeatBurst(tIdx, "#df57f7", 18);
+          spawnFloatingCombatText(tIdx, "👻 BOO!", "#df57f7", true);
+        }
+        showArenaFloatingBanner(
+          "👻 Fantasma " + escapeHtml(ev.ghostName) + " spaventa " + escapeHtml(ev.targetName) + "!",
+          "#df57f7",
+          2400
+        );
+        if (isMeTarget) triggerScreenShake();
+      }
+      window.AstroAudio.playModifier("danger");
+    }
+  }
+
+  function updateGhostSabotageUI() {
+    const bar = $("ghost-sabotage-bar");
+    const form = $("answer-form");
+    const targetsRow = $("ghost-targets-row");
+    const actionsRow = $("ghost-actions-row");
+    const cdBadge = $("ghost-cooldown-badge");
+    if (!bar || !form || !window.AstroExtras) return;
+
+    const m = room && room.match;
+    const me = m ? m.players.find(function (p) { return p.id === window.AstroNet.peerId; }) : null;
+    const isGhostMode = !!(m && m.phase !== "ENDED" && me && !me.alive);
+
+    bar.classList.toggle("hidden", !isGhostMode);
+    form.classList.toggle("hidden", isGhostMode);
+
+    if (!isGhostMode) {
+      if (ghostUiTickInterval) {
+        clearInterval(ghostUiTickInterval);
+        ghostUiTickInterval = null;
+      }
+      return;
+    }
+
+    if (!ghostUiTickInterval) {
+      ghostUiTickInterval = setInterval(function () {
+        if (!room || !room.match || room.match.phase === "ENDED") {
+          clearInterval(ghostUiTickInterval);
+          ghostUiTickInterval = null;
+          return;
+        }
+        updateGhostSabotageUI();
+      }, 300);
+    }
+
+    const aliveList = m.players.filter(function (p) { return p.alive; });
+    if (aliveList.length > 0) {
+      const stillAlive = aliveList.some(function (p) { return p.id === ghostSelectedTargetId; });
+      if (!stillAlive) {
+        const holder = m.players[m.holderIndex];
+        ghostSelectedTargetId = (holder && holder.alive) ? holder.id : aliveList[0].id;
+      }
+    }
+
+    const remMs = Math.max(0, ghostCooldownUntil - Date.now());
+    const cooling = remMs > 0;
+    if (cdBadge) {
+      cdBadge.textContent = cooling ? Math.ceil(remMs / 1000) + "s" : "PRONTO!";
+      cdBadge.classList.toggle("cooling", cooling);
+    }
+
+    if (targetsRow) {
+      const tKey = aliveList.map(function (p) { return p.id + ":" + (p.id === ghostSelectedTargetId ? "1" : "0"); }).join("|");
+      if (targetsRow.dataset.renderKey !== tKey) {
+        targetsRow.dataset.renderKey = tKey;
+        targetsRow.innerHTML = '<span class="ghost-target-label">Bersaglio:</span>';
+        aliveList.forEach(function (pl) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "ghost-target-btn" + (pl.id === ghostSelectedTargetId ? " active" : "");
+          btn.textContent = pl.name;
+          btn.addEventListener("click", function () {
+            window.AstroAudio.playClick();
+            ghostSelectedTargetId = pl.id;
+            targetsRow.dataset.renderKey = "";
+            updateGhostSabotageUI();
+          });
+          targetsRow.appendChild(btn);
+        });
+      }
+    }
+
+    if (actionsRow) {
+      const aKey = (cooling ? "1" : "0") + "|" + (m.modifiersEnabled ? "1" : "0");
+      if (actionsRow.dataset.renderKey !== aKey) {
+        actionsRow.dataset.renderKey = aKey;
+        actionsRow.innerHTML = "";
+        window.AstroExtras.GHOST_ACTIONS.forEach(function (act) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "ghost-act-btn";
+          btn.disabled = cooling || aliveList.length === 0;
+          const label = (act.id === "chaos_curse" && !m.modifiersEnabled) ? "Spaventa" : act.name;
+          btn.title = act.desc;
+          btn.innerHTML = window.AstroIcons.imgHtml(act.icon, "px-icon-sm", label) + '<span>' + escapeHtml(label) + '</span>';
+          btn.addEventListener("click", function () {
+            if (Date.now() < ghostCooldownUntil) return;
+            window.AstroAudio.playClick();
+            ghostCooldownUntil = Date.now() + window.AstroExtras.GHOST_COOLDOWN_MS;
+            if (room.isHost) {
+              hostProcessGhostSabotage(window.AstroNet.peerId, act.id, ghostSelectedTargetId);
+            } else {
+              sendRoomPacket({
+                type: "GHOST_SABOTAGE",
+                actionId: act.id,
+                targetId: ghostSelectedTargetId
+              });
+            }
+            updateGhostSabotageUI();
+          });
+          actionsRow.appendChild(btn);
+        });
+      }
+    }
   }
 
   function getNextAliveIndex(fromIdx, dir, steps) {
@@ -3254,7 +4085,16 @@
     const newFuse = rollHiddenFuseMs(nextSeqNum);
     const prevHadAnyMod = !!m._hadAnyModInSeq;
     const roundsDry = prevHadAnyMod ? 0 : (m._roundsWithoutMod || 0);
-    const nextMod = rollRoundModifier(m.players, cat.id, m._lastModId, m.modifiersEnabled, nextSeqNum, roundsDry, !!m._hadRoundMod);
+    let nextMod = null;
+    if (m.ghostCurseNextRound && m.modifiersEnabled) {
+      const curse = m.ghostCurseNextRound;
+      m.ghostCurseNextRound = null;
+      nextMod = buildCursedModifierById(curse.modId, m.players, cat.id);
+      if (nextMod) nextMod.cursedBy = curse.ghostName;
+    }
+    if (!nextMod) {
+      nextMod = rollRoundModifier(m.players, cat.id, m._lastModId, m.modifiersEnabled, nextSeqNum, roundsDry, !!m._hadRoundMod);
+    }
     const nextDir = (nextMod && nextMod.id === "reverse") ? -1 : 1;
     const nextPhase = nextMod ? "MOD_INTRO" : "TURN";
 
@@ -3263,8 +4103,9 @@
     m.megaRemainingSec = 0;
     m.sequenceNum = nextSeqNum;
     m.passesInSeq = 0;
+    m._botPowerCheckedKey = "";
     m.speedMult = computeEscalationSpeed(room.settings.fuse, m.sequenceNum, 0);
-    m.modSpeedMult = 1.0;
+    m.modSpeedMult = (nextMod && nextMod.id === "turbo") ? 1.55 : 1.0;
     m.direction = nextDir;
     m.activeModifier = nextMod;
     if (nextMod) m._lastModId = nextMod.id;
@@ -3438,6 +4279,9 @@
     if (kickerEl) {
       if (isMegaOverlay) {
         kickerEl.innerHTML = window.AstroIcons.emojifyText("🌟 EVENTO RARO", "px-icon-sm");
+        kickerEl.classList.remove("hidden");
+      } else if (room && room.match && room.match.activeModifier && room.match.activeModifier.cursedBy) {
+        kickerEl.innerHTML = window.AstroIcons.emojifyText("🔮 MALEDIZIONE DI " + room.match.activeModifier.cursedBy.toUpperCase(), "px-icon-sm");
         kickerEl.classList.remove("hidden");
       } else {
         kickerEl.textContent = "";
@@ -3696,9 +4540,16 @@
     arenaFx.floatingTexts = [];
     arenaFx.boltTrail = [];
     arenaFx.ambientSparks = [];
+    arenaFx.meteors = [];
+    arenaFx.ghostBeams = [];
     arenaFx.passBolt = null;
     arenaFx.flashAlpha = 0;
     arenaFx.explodingUntil = 0;
+    ghostCooldownUntil = 0;
+    ghostSelectedTargetId = null;
+    if (ghostGlitchTimer) { clearTimeout(ghostGlitchTimer); ghostGlitchTimer = null; }
+    const shellEl = document.querySelector(".arena-shell");
+    if (shellEl) shellEl.classList.remove("ghost-glitched");
 
     $("used-answers-list").innerHTML = "";
     if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
@@ -3904,6 +4755,8 @@
 
     updateModifierUI();
     updateHolderStripUI();
+    updatePowerButtonUI();
+    updateGhostSabotageUI();
     syncPixelKeyboardState();
     syncUsedWordsDrawerVisibility();
   }
@@ -4077,11 +4930,13 @@
     trimFloatingAnswerFeed();
 
     const tierCol = resolveTierColor(ev.tier);
+    const thrower = m.players[ev.fromIndex];
     arenaFx.passBolt = {
       fromIdx: ev.fromIndex,
       toIdx: ev.nextHolderIndex,
       progress: 0,
       color: tierCol,
+      trailId: (thrower && thrower.trail) || "classic",
       tier: ev.tier || 10
     };
 
@@ -4514,6 +5369,10 @@
       topRareLine + "\n" +
       "Elo: " + profile.elo + " (" + eloSign + ")";
 
+    if (ghostUiTickInterval) { clearInterval(ghostUiTickInterval); ghostUiTickInterval = null; }
+    if (ghostGlitchTimer) { clearTimeout(ghostGlitchTimer); ghostGlitchTimer = null; }
+    const shellElOver = document.querySelector(".arena-shell");
+    if (shellElOver) shellElOver.classList.remove("ghost-glitched");
     $("share-toast").classList.add("hidden");
     switchScreen("screen-results");
   }
@@ -5078,19 +5937,34 @@
           const px = omt * omt * pFrom.x + 2 * omt * t * midX + t * t * pTo.x;
           const py = omt * omt * pFrom.y + 2 * omt * t * midY + t * t * pTo.y;
 
+          const boltCol = window.AstroExtras
+            ? window.AstroExtras.sampleTrailColor(pb.trailId, Math.floor(pb.progress * 18), pb.color || "#12f29d")
+            : (pb.color || "#12f29d");
+          const boltCol2 = window.AstroExtras
+            ? window.AstroExtras.sampleTrailColor(pb.trailId, Math.floor(pb.progress * 18) + 2, boltCol)
+            : boltCol;
+
           arenaFx.boltTrail.push({
             x: Math.round(px),
             y: Math.round(py),
-            color: pb.color || "#12f29d",
-            life: 14
+            color: boltCol,
+            life: 16
           });
+          if (pb.trailId && pb.trailId !== "classic") {
+            arenaFx.boltTrail.push({
+              x: Math.round(px + (Math.random() - 0.5) * 10),
+              y: Math.round(py + (Math.random() - 0.5) * 10),
+              color: boltCol2,
+              life: 11
+            });
+          }
 
-          ctx.fillStyle = pb.color || "#12f29d";
+          ctx.fillStyle = boltCol;
           ctx.fillRect(Math.round(px) - 7, Math.round(py) - 7, 14, 14);
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(Math.round(px) - 3, Math.round(py) - 3, 6, 6);
           if (pb.progress >= 1) {
-            spawnSeatBurst(pb.toIdx, pb.color || "#12f29d", 12);
+            spawnSeatBurst(pb.toIdx, boltCol, 14);
             arenaFx.passBolt = null;
           }
         }
@@ -5212,37 +6086,58 @@
 
           const podW = 74;
           const podH = 56;
+          const frameVis = p.alive && window.AstroExtras
+            ? window.AstroExtras.resolvePodFrameVisual(p.frame, now)
+            : null;
+
           const podBg = !p.alive
-            ? "rgba(10, 14, 30, 0.78)"
+            ? "rgba(22, 12, 42, 0.72)"
             : (isMegaActive
               ? "rgba(58, 36, 10, 0.92)"
               : (isHolder
                 ? (displayHeat > 0.7 ? "rgba(88, 12, 38, 0.94)" : "rgba(62, 16, 46, 0.92)")
-                : (isMe ? "rgba(12, 38, 68, 0.92)" : "rgba(16, 23, 56, 0.90)")));
+                : (frameVis && frameVis.bgTint ? frameVis.bgTint : (isMe ? "rgba(12, 38, 68, 0.92)" : "rgba(16, 23, 56, 0.90)"))));
 
           const podBorder = !p.alive
-            ? "#243056"
+            ? "#4c2b7a"
             : (isMegaActive
               ? "#ffe45e"
               : (isHolder
                 ? (displayHeat > 0.7 && Math.floor(now / 120) % 2 === 0 ? "#ffe45e" : "#ff3370")
                 : (p.shield
                   ? "#12f29d"
-                  : (isHuntedLeader ? "#ffc425" : (isMe ? "#22e6ff" : "#384ea8")))));
+                  : (isHuntedLeader
+                    ? "#ffc425"
+                    : (frameVis ? frameVis.border : (isMe ? "#22e6ff" : "#384ea8"))))));
 
           const podShine = !p.alive
-            ? null
-            : (isMegaActive ? "rgba(255, 228, 94, 0.55)" : (isHolder ? "rgba(255, 122, 163, 0.55)" : "rgba(140, 185, 255, 0.25)"));
+            ? "rgba(168, 85, 247, 0.25)"
+            : (isMegaActive ? "rgba(255, 228, 94, 0.55)" : (isHolder ? "rgba(255, 122, 163, 0.55)" : (frameVis ? frameVis.accent : "rgba(140, 185, 255, 0.25)")));
 
           // Fiamma propulsore pixel sotto ai pod dei piloti in vita
           if (p.alive) {
             const thrustFlicker = Math.floor(now / 90 + i) % 2;
-            ctx.fillStyle = isMegaActive ? "#ffe45e" : (isHolder ? "#ff3370" : "#22e6ff");
+            ctx.fillStyle = isMegaActive ? "#ffe45e" : (isHolder ? "#ff3370" : (frameVis ? frameVis.thruster : "#22e6ff"));
             ctx.fillRect(seat.x - 8, seat.y + 28, 4, 3 + thrustFlicker * 2);
             ctx.fillRect(seat.x + 4, seat.y + 28, 4, 3 + (1 - thrustFlicker) * 2);
           }
 
           drawPixelPodBox(ctx, seat.x, seat.y, podW, podH, podBg, podBorder, podShine, 4);
+
+          // Dettagli angolari cosmetici sempre visibili per le Cornici Pod sbloccate
+          if (frameVis && p.alive) {
+            const fx0 = seat.x - Math.floor(podW / 2);
+            const fy0 = seat.y - Math.floor(podH / 2);
+            ctx.fillStyle = frameVis.accent;
+            ctx.fillRect(fx0 - 2, fy0 - 2, 7, 3);
+            ctx.fillRect(fx0 - 2, fy0 - 2, 3, 7);
+            ctx.fillRect(fx0 + podW - 5, fy0 - 2, 7, 3);
+            ctx.fillRect(fx0 + podW - 1, fy0 - 2, 3, 7);
+            ctx.fillRect(fx0 - 2, fy0 + podH - 1, 7, 3);
+            ctx.fillRect(fx0 - 2, fy0 + podH - 5, 3, 7);
+            ctx.fillRect(fx0 + podW - 5, fy0 + podH - 1, 7, 3);
+            ctx.fillRect(fx0 + podW - 1, fy0 + podH - 5, 3, 7);
+          }
 
           // Mirino TARGET LOCK pulsante sul giocatore che ha la bomba (o su tutti in Mega Domanda!)
           if (isHolder || isMegaActive) {
@@ -5285,9 +6180,12 @@
             crown: isHuntedLeader
           });
 
-          // Badge teschio pixel se eliminato, oppure scudo pixel / pericolo "!" se vivo
+          // Badge Fantasma fluttuante se eliminato, oppure scudo pixel / pericolo "!" se vivo
           if (!p.alive) {
-            window.AstroSprites.drawPixelSkull(ctx, seat.x + 25, seat.y - 16, 2);
+            const gBob = Math.floor(Math.sin(now * 0.006 + i) * 3);
+            if (!window.AstroIcons.drawCanvasIcon(ctx, "ghost", seat.x + 28, seat.y - 16 + gBob, 22)) {
+              window.AstroSprites.drawPixelSkull(ctx, seat.x + 25, seat.y - 16, 2);
+            }
           } else {
             if (p.shield) {
               window.AstroSprites.drawPixelShieldBadge(ctx, seat.x + 29, seat.y - 18, 2);
@@ -5346,7 +6244,71 @@
             iconSize: 13,
             fillStyle: nameColor
           });
+
+          // Mini Titolo Cosmetico sotto al Pod (se equipaggiato)
+          if (p.title && window.AstroExtras) {
+            const tObj = window.AstroExtras.getTitleById(p.title);
+            if (tObj && tObj.label) {
+              ctx.font = "bold 9px Silkscreen, monospace";
+              const tw = Math.ceil(ctx.measureText(tObj.label).width) + 10;
+              const tx = Math.round(seat.x - tw / 2);
+              const ty = seat.y + 33;
+              ctx.fillStyle = "rgba(4, 6, 18, 0.88)";
+              ctx.fillRect(tx, ty, tw, 13);
+              ctx.fillStyle = tObj.color;
+              ctx.textAlign = "center";
+              ctx.fillText(tObj.label, seat.x, ty + 10);
+            }
+          }
           ctx.restore();
+        }
+
+        // ==================== 8b. RAGGI SPETTRALI & TEMPESTA DI METEORITI ====================
+        for (let gi = arenaFx.ghostBeams.length - 1; gi >= 0; gi--) {
+          const gb = arenaFx.ghostBeams[gi];
+          gb.life--;
+          const pFrom = getSeatCoords(gb.fromIdx, total, cx, cy, rx, ry);
+          const pTo = gb.toIdx >= 0 ? getSeatCoords(gb.toIdx, total, cx, cy, rx, ry) : { x: cx, y: cy };
+          const alpha = Math.max(0, gb.life / gb.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          const steps = 16;
+          for (let s = 0; s <= steps; s++) {
+            const u = s / steps;
+            const jitter = Math.sin(u * Math.PI * 4 + now * 0.03) * 8;
+            const gx = Math.round(pFrom.x + (pTo.x - pFrom.x) * u + jitter);
+            const gy = Math.round(pFrom.y + (pTo.y - pFrom.y) * u - jitter * 0.5);
+            ctx.fillStyle = gb.color;
+            ctx.fillRect(gx - 3, gy - 3, 6, 6);
+            if (s % 2 === 0) {
+              ctx.fillStyle = "#ffffff";
+              ctx.fillRect(gx - 1, gy - 1, 2, 2);
+            }
+          }
+          ctx.restore();
+          if (gb.life <= 0) arenaFx.ghostBeams.splice(gi, 1);
+        }
+
+        for (let mi = arenaFx.meteors.length - 1; mi >= 0; mi--) {
+          const mt = arenaFx.meteors[mi];
+          mt.x += mt.vx;
+          mt.y += mt.vy;
+          mt.life--;
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, mt.life / 16);
+          for (let tail = 4; tail >= 1; tail--) {
+            ctx.fillStyle = tail <= 2 ? "#ffe45e" : mt.color;
+            const tx = Math.round(mt.x - mt.vx * tail * 1.4);
+            const ty = Math.round(mt.y - mt.vy * tail * 1.4);
+            const tsz = Math.max(3, mt.size - tail);
+            ctx.fillRect(tx, ty, tsz, tsz);
+          }
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(Math.round(mt.x), Math.round(mt.y), mt.size, mt.size);
+          ctx.restore();
+          if (mt.life <= 0 || mt.y > h + 60 || mt.x < -80) {
+            arenaFx.meteors.splice(mi, 1);
+          }
         }
 
         // ==================== 9. PARTICELLE ESPLOSIONI / SCINTILLE ====================
@@ -5423,8 +6385,9 @@
     requestAnimationFrame(render);
   }
 
-  // ==================== AVATAR & STATISTICHE ====================
-  function openHangarModal() {
+  // ==================== NEGOZIO COSMETICI & HANGAR (v34) ====================
+  function openHangarModal(tabOverride) {
+    if (tabOverride) activeHangarTab = tabOverride;
     $("hangar-shards").textContent = profile.shards;
 
     const stats = [
@@ -5439,59 +6402,204 @@
       return '<div class="stat-box"><span>' + s.label + '</span><strong>' + s.val + '</strong></div>';
     }).join("");
 
-    const avGrid = $("hangar-avatars-grid");
-    avGrid.innerHTML = "";
-    window.AstroSprites.AVATARS.forEach(function (av) {
-      const unlocked = profile.unlockedAvatars.indexOf(av.id) !== -1;
-      const selected = profile.avatar === av.id;
+    const tabsWrap = $("hangar-tabs");
+    if (tabsWrap) {
+      const tabBtns = tabsWrap.querySelectorAll(".hangar-tab");
+      for (let i = 0; i < tabBtns.length; i++) {
+        tabBtns[i].classList.toggle("active", tabBtns[i].dataset.tab === activeHangarTab);
+      }
+    }
 
-      const card = document.createElement("div");
-      card.className = "avatar-card" + (selected ? " selected" : "");
+    const grid = $("hangar-avatars-grid");
+    grid.innerHTML = "";
 
-      const cv = document.createElement("canvas");
-      cv.width = 56;
-      cv.height = 56;
-      window.AstroSprites.renderAvatarToCanvas(cv, av.id, { grayscale: !unlocked });
-      card.appendChild(cv);
-
-      const title = document.createElement("strong");
-      title.textContent = av.name;
-      card.appendChild(title);
-
+    function makeActionButton(opts) {
       const btn = document.createElement("button");
-      if (selected) {
+      if (opts.selected) {
         btn.className = "pixel-btn btn-mini btn-green";
-        btn.textContent = "In uso";
+        btn.innerHTML = window.AstroIcons.emojifyText(opts.selectedLabel || "In uso", "px-icon-xs");
         btn.disabled = true;
-      } else if (unlocked) {
+      } else if (opts.unlocked) {
         btn.className = "pixel-btn btn-mini btn-cyan";
-        btn.textContent = "Scegli";
+        btn.textContent = opts.equipLabel || "Scegli";
         btn.addEventListener("click", function () {
           window.AstroAudio.playClick();
-          profile.avatar = av.id;
+          opts.onEquip();
           saveProfile();
           refreshProfileUI();
+          syncMyProfileToLobby();
           openHangarModal();
         });
       } else {
         btn.className = "pixel-btn btn-mini btn-amber";
-        btn.innerHTML = av.cost + " " + window.AstroIcons.imgHtml("shard", "px-icon-xs");
-        btn.disabled = profile.shards < av.cost;
+        btn.innerHTML = opts.cost + " " + window.AstroIcons.imgHtml("shard", "px-icon-xs");
+        btn.disabled = profile.shards < opts.cost;
         btn.addEventListener("click", function () {
-          if (profile.shards < av.cost) return;
-          profile.shards -= av.cost;
-          profile.unlockedAvatars.push(av.id);
-          profile.avatar = av.id;
+          if (profile.shards < opts.cost) return;
+          profile.shards -= opts.cost;
+          opts.onBuy();
           saveProfile();
           window.AstroAudio.playRarity("quasar");
           refreshProfileUI();
+          syncMyProfileToLobby();
           openHangarModal();
-          showToast("Sbloccato: " + av.name);
+          showToast("Sbloccato: " + opts.name);
         });
       }
-      card.appendChild(btn);
-      avGrid.appendChild(card);
-    });
+      return btn;
+    }
+
+    if (activeHangarTab === "avatars") {
+      window.AstroSprites.AVATARS.forEach(function (av) {
+        const unlocked = profile.unlockedAvatars.indexOf(av.id) !== -1;
+        const selected = profile.avatar === av.id;
+        const card = document.createElement("div");
+        card.className = "avatar-card" + (selected ? " selected" : "");
+        const cv = document.createElement("canvas");
+        cv.width = 56;
+        cv.height = 56;
+        window.AstroSprites.renderAvatarToCanvas(cv, av.id, { grayscale: !unlocked });
+        card.appendChild(cv);
+        const title = document.createElement("strong");
+        title.textContent = av.name;
+        card.appendChild(title);
+        card.appendChild(makeActionButton({
+          selected: selected,
+          unlocked: unlocked,
+          cost: av.cost,
+          name: av.name,
+          onEquip: function () { profile.avatar = av.id; },
+          onBuy: function () {
+            profile.unlockedAvatars.push(av.id);
+            profile.avatar = av.id;
+          }
+        }));
+        grid.appendChild(card);
+      });
+    } else if (activeHangarTab === "trails" && window.AstroExtras) {
+      window.AstroExtras.TRAILS.forEach(function (tr) {
+        const unlocked = profile.unlockedTrails.indexOf(tr.id) !== -1;
+        const selected = (profile.trail || "classic") === tr.id;
+        const card = document.createElement("div");
+        card.className = "avatar-card" + (selected ? " selected" : "");
+        const bar = document.createElement("div");
+        bar.className = "cosmetic-preview-bar";
+        bar.style.background = tr.preview;
+        card.appendChild(bar);
+        const title = document.createElement("strong");
+        title.textContent = tr.name;
+        card.appendChild(title);
+        const desc = document.createElement("span");
+        desc.className = "cosmetic-desc";
+        desc.textContent = tr.desc;
+        card.appendChild(desc);
+        card.appendChild(makeActionButton({
+          selected: selected,
+          unlocked: unlocked,
+          cost: tr.cost,
+          name: tr.name,
+          onEquip: function () { profile.trail = tr.id; },
+          onBuy: function () {
+            profile.unlockedTrails.push(tr.id);
+            profile.trail = tr.id;
+          }
+        }));
+        grid.appendChild(card);
+      });
+    } else if (activeHangarTab === "frames" && window.AstroExtras) {
+      window.AstroExtras.FRAMES.forEach(function (fr) {
+        const unlocked = profile.unlockedFrames.indexOf(fr.id) !== -1;
+        const selected = (profile.frame || "classic") === fr.id;
+        const card = document.createElement("div");
+        card.className = "avatar-card" + (selected ? " selected" : "");
+        const prev = document.createElement("div");
+        prev.className = "cosmetic-frame-preview";
+        prev.style.borderColor = fr.border;
+        if (fr.bgTint) prev.style.background = fr.bgTint;
+        prev.innerHTML = window.AstroIcons.imgHtml("frame_badge", "px-icon-md", fr.name);
+        card.appendChild(prev);
+        const title = document.createElement("strong");
+        title.textContent = fr.name;
+        card.appendChild(title);
+        const desc = document.createElement("span");
+        desc.className = "cosmetic-desc";
+        desc.textContent = fr.desc;
+        card.appendChild(desc);
+        card.appendChild(makeActionButton({
+          selected: selected,
+          unlocked: unlocked,
+          cost: fr.cost,
+          name: fr.name,
+          onEquip: function () { profile.frame = fr.id; },
+          onBuy: function () {
+            profile.unlockedFrames.push(fr.id);
+            profile.frame = fr.id;
+          }
+        }));
+        grid.appendChild(card);
+      });
+    } else if (activeHangarTab === "extras" && window.AstroExtras) {
+      const head1 = document.createElement("div");
+      head1.className = "shop-section-heading";
+      head1.textContent = "Titoli Pilota";
+      grid.appendChild(head1);
+
+      window.AstroExtras.TITLES.forEach(function (ti) {
+        const unlocked = profile.unlockedTitles.indexOf(ti.id) !== -1;
+        const selected = (profile.title || "") === ti.id;
+        const card = document.createElement("div");
+        card.className = "avatar-card" + (selected ? " selected" : "");
+        const sample = document.createElement("span");
+        sample.className = "cosmetic-title-sample";
+        sample.style.color = ti.color;
+        sample.textContent = ti.label || "NESSUNO";
+        card.appendChild(sample);
+        const title = document.createElement("strong");
+        title.textContent = ti.name;
+        card.appendChild(title);
+        card.appendChild(makeActionButton({
+          selected: selected,
+          unlocked: unlocked,
+          cost: ti.cost,
+          name: "Titolo " + ti.name,
+          onEquip: function () { profile.title = ti.id; },
+          onBuy: function () {
+            profile.unlockedTitles.push(ti.id);
+            profile.title = ti.id;
+          }
+        }));
+        grid.appendChild(card);
+      });
+
+      const head2 = document.createElement("div");
+      head2.className = "shop-section-heading";
+      head2.textContent = "Emote Extra (aggiunte alla barra in Lobby e Arena)";
+      grid.appendChild(head2);
+
+      window.AstroExtras.EXTRA_EMOTES.forEach(function (ex) {
+        const unlocked = profile.unlockedEmotes.indexOf(ex.id) !== -1;
+        const card = document.createElement("div");
+        card.className = "avatar-card" + (unlocked ? " selected" : "");
+        const iconWrap = document.createElement("div");
+        iconWrap.innerHTML = window.AstroIcons.imgHtml(ex.icon, "px-icon-mode", ex.name);
+        card.appendChild(iconWrap);
+        const title = document.createElement("strong");
+        title.textContent = ex.name;
+        card.appendChild(title);
+        card.appendChild(makeActionButton({
+          selected: unlocked,
+          selectedLabel: "Attiva ✓",
+          unlocked: unlocked,
+          cost: ex.cost,
+          name: "Emote " + ex.name,
+          onEquip: function () {},
+          onBuy: function () {
+            profile.unlockedEmotes.push(ex.id);
+          }
+        }));
+        grid.appendChild(card);
+      });
+    }
 
     $("modal-hangar").classList.remove("hidden");
   }
@@ -5619,7 +6727,9 @@
       }
       window.AstroAudio.playClick();
       const names = room.players.map(function (p) { return p.name; });
-      room.players.push(window.AstroBots.createBotPlayer(names, room.settings.botSkill));
+      const newBot = window.AstroBots.createBotPlayer(names, room.settings.botSkill);
+      newBot.powerId = window.AstroExtras ? window.AstroExtras.pickRandomPowerId() : "shield_burst";
+      room.players.push(newBot);
       syncLobbyToClients();
     });
 
@@ -5683,6 +6793,39 @@
         saveProfile();
         if ($("opt-modifiers")) $("opt-modifiers").checked = enabled;
         syncLobbyToClients();
+      });
+    }
+
+    if ($("chk-powers")) {
+      $("chk-powers").addEventListener("change", function () {
+        if (!room || !room.isHost) return;
+        const enabled = $("chk-powers").checked;
+        room.settings.powers = enabled;
+        profile.settings.powers = enabled;
+        saveProfile();
+        if ($("opt-powers")) $("opt-powers").checked = enabled;
+        syncLobbyToClients();
+      });
+    }
+
+    if ($("hangar-tabs")) {
+      $("hangar-tabs").addEventListener("click", function (ev) {
+        const tabBtn = ev.target.closest(".hangar-tab");
+        if (!tabBtn) return;
+        window.AstroAudio.playClick();
+        openHangarModal(tabBtn.dataset.tab || "avatars");
+      });
+    }
+
+    if ($("btn-use-power")) {
+      $("btn-use-power").addEventListener("click", function () {
+        if (!room || room.state !== "PLAYING" || !room.match || !room.match.powersEnabled) return;
+        window.AstroAudio.playClick();
+        if (room.isHost) {
+          hostProcessPowerUse(window.AstroNet.peerId);
+        } else {
+          sendRoomPacket({ type: "USE_POWER" });
+        }
       });
     }
 
@@ -5764,7 +6907,7 @@
       }
     }
 
-    ["btn-submit-answer", "btn-clear-answer", "btn-used-words-toggle", "btn-close-used-drawer"].forEach(function (btnId) {
+    ["btn-submit-answer", "btn-clear-answer", "btn-used-words-toggle", "btn-close-used-drawer", "btn-use-power"].forEach(function (btnId) {
       const el = $(btnId);
       if (!el) return;
       el.addEventListener("pointerdown", keepSystemKeyboardAlive);
@@ -6181,6 +7324,28 @@
               resumeTurn: resumeTurn
             });
             showToast(enabled ? "Modificatori casuali attivati" : "Modificatori casuali disattivati");
+          }
+        }
+      });
+    }
+    if ($("opt-powers")) {
+      $("opt-powers").addEventListener("change", function () {
+        const enabled = $("opt-powers").checked;
+        profile.settings.powers = enabled;
+        saveProfile();
+        if (room && room.isHost) {
+          room.settings.powers = enabled;
+          if ($("chk-powers")) $("chk-powers").checked = enabled;
+          if (room.state === "LOBBY") {
+            syncLobbyToClients();
+          } else if (room.state === "PLAYING" && room.match) {
+            room.match.powersEnabled = enabled;
+            updatePowerButtonUI();
+            broadcastRoomPacket({
+              type: "POWERS_SYNC",
+              powersEnabled: enabled
+            });
+            showToast(enabled ? "Poteri attivati" : "Poteri disattivati");
           }
         }
       });

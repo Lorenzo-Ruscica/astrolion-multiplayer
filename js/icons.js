@@ -18,7 +18,10 @@
     "bomb", "money_bag", "flashlight", "forbidden",
     "ice", "ruler", "pinch", "abc",
     "target", "upside_down", "lock", "hourglass",
-    "boomerang", "kangaroo", "vortex", "shuffle"
+    "boomerang", "kangaroo", "vortex", "shuffle",
+    "ghost", "meteor", "lightbulb", "glitch_eye",
+    "curse_orb", "shop_bag", "sunglasses", "space_cat",
+    "frame_badge"
   ];
 
   const VALID_ID_SET = Object.create(null);
@@ -88,7 +91,19 @@
     "🪃": "boomerang",
     "🦘": "kangaroo",
     "🌀": "vortex",
-    "🔀": "shuffle"
+    "🔀": "shuffle",
+    "👻": "ghost",
+    "☄️": "meteor",
+    "☄": "meteor",
+    "💡": "lightbulb",
+    "📡": "glitch_eye",
+    "🔮": "curse_orb",
+    "🛍️": "shop_bag",
+    "🛍": "shop_bag",
+    "😎": "sunglasses",
+    "🐱": "space_cat",
+    "🖼️": "frame_badge",
+    "🖼": "frame_badge"
   };
 
   function escapeRegex(s) {
@@ -102,7 +117,7 @@
   const EMOJI_TOKEN_RE = new RegExp(EMOJI_KEYS_SORTED.map(escapeRegex).join("|"), "g");
 
   function getVersionSuffix() {
-    const v = Number(window.ASTROLION_VERSION) || 31;
+    const v = Number(window.ASTROLION_VERSION) || 34;
     return "?v=" + v;
   }
 

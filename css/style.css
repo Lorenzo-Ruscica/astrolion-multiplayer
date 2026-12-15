@@ -2766,3 +2766,405 @@ body.in-arena .global-toast {
     font-size: 13px;
   }
 }
+
+/* ==================== V34: NEGOZIO COSMETICI, POTERI & FANTASMA ==================== */
+.title-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  font-family: var(--font-pixel-ui);
+  font-size: 10px;
+  letter-spacing: 0.4px;
+  background: rgba(8, 14, 38, 0.92);
+  border: 2px solid var(--cyan);
+  color: var(--cyan);
+  text-transform: uppercase;
+}
+
+.slot-badges-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.slot-title-pill {
+  font-family: var(--font-pixel-ui);
+  font-size: 9px;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  background: rgba(6, 10, 28, 0.85);
+}
+
+.slot-power-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-pixel-ui);
+  font-size: 9px;
+  color: #e2e8f0;
+  padding: 1px 5px;
+  background: rgba(16, 28, 66, 0.9);
+  border: 1px solid #3c53aa;
+}
+
+/* ---- Hangar Shop Tabs & Cards ---- */
+.hangar-shop-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+
+.hangar-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hangar-tab {
+  background: #141c42;
+  border-color: #35499a;
+  color: #cbd5e1;
+}
+
+.hangar-tab.active {
+  background: #1b2f72;
+  border-color: var(--cyan);
+  color: var(--cyan);
+  box-shadow: 0 0 0 2px #020308, 0 3px 0 #000;
+}
+
+.hangar-wallet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: rgba(16, 24, 58, 0.94);
+  border: 2px solid var(--amber);
+  font-family: var(--font-pixel-title);
+  font-size: 13px;
+  color: var(--amber);
+}
+
+.cosmetic-preview-bar {
+  width: 100%;
+  height: 22px;
+  border: 2px solid #040612;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14);
+}
+
+.cosmetic-frame-preview {
+  width: 56px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 20, 48, 0.94);
+  border: 3px solid var(--cyan);
+  position: relative;
+}
+
+.cosmetic-frame-preview::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+}
+
+.cosmetic-desc {
+  font-size: 16px;
+  line-height: 1.15;
+  color: var(--text-dim);
+  min-height: 30px;
+}
+
+.shop-section-heading {
+  grid-column: 1 / -1;
+  font-family: var(--font-pixel-ui);
+  font-size: 12px;
+  color: var(--amber);
+  text-transform: uppercase;
+  padding: 6px 2px 2px;
+  border-bottom: 2px solid rgba(255, 228, 94, 0.25);
+  margin-top: 4px;
+}
+
+.cosmetic-title-sample {
+  font-family: var(--font-pixel-ui);
+  font-size: 11px;
+  padding: 4px 8px;
+  border: 2px solid currentColor;
+  background: rgba(4, 8, 22, 0.9);
+  margin: 4px 0;
+}
+
+/* ---- Lobby Power Selector ---- */
+.lobby-power-bar {
+  background: rgba(10, 16, 42, 0.88);
+  border: 2px solid #324696;
+  padding: 9px 10px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lobby-power-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lobby-power-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-pixel-ui);
+  font-size: 11px;
+  color: var(--amber);
+  text-transform: uppercase;
+}
+
+.lobby-power-desc {
+  font-size: 17px;
+  color: #bae6fd;
+  line-height: 1.15;
+}
+
+.lobby-power-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.power-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 6px;
+  background: #141e47;
+  border: 2px solid #344795;
+  color: #e2e8f0;
+  font-family: var(--font-pixel-ui);
+  font-size: 11px;
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.12s ease;
+}
+
+.power-pick-btn:hover {
+  border-color: var(--cyan);
+}
+
+.power-pick-btn.active {
+  background: #1d2f74;
+  border-color: var(--amber);
+  color: var(--amber);
+  box-shadow: 0 0 0 2px #020308, 0 3px 0 #000;
+}
+
+/* ---- Arena Power Trigger Button ---- */
+.power-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  font-size: 11px;
+  line-height: 1;
+  background: #152b54;
+  border: 2px solid var(--cyan);
+  color: #ffffff;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.power-trigger-btn.is-ready {
+  background: linear-gradient(180deg, #1b4b7a, #102a52);
+  border-color: var(--amber);
+  color: var(--amber);
+  box-shadow: 0 0 10px rgba(255, 228, 94, 0.32), 0 3px 0 #000;
+  animation: powerPulse 1.4s steps(2) infinite;
+}
+
+.power-trigger-btn.is-wait {
+  opacity: 0.56;
+  border-color: #3a4f96;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.power-trigger-btn.is-used {
+  opacity: 0.4;
+  border-color: #273462;
+  color: #64748b;
+  text-decoration: line-through;
+  cursor: default;
+}
+
+@keyframes powerPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.18); }
+}
+
+/* ---- Ghost Mode / Spectator Sabotage Bar ---- */
+.ghost-sabotage-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 6px 8px 8px;
+  background: linear-gradient(180deg, rgba(32, 14, 66, 0.94), rgba(12, 16, 44, 0.96));
+  border: 2px solid #a855f7;
+  box-shadow: inset 0 0 14px rgba(168, 85, 247, 0.25);
+  margin-bottom: 6px;
+}
+
+.ghost-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ghost-badge-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-pixel-title);
+  font-size: 11px;
+  color: #e9d5ff;
+  letter-spacing: 0.5px;
+}
+
+.ghost-cd-pill {
+  font-family: var(--font-pixel-ui);
+  font-size: 11px;
+  padding: 2px 8px;
+  border: 2px solid #12f29d;
+  color: #12f29d;
+  background: rgba(6, 26, 28, 0.9);
+}
+
+.ghost-cd-pill.cooling {
+  border-color: #a855f7;
+  color: #d8b4fe;
+}
+
+.ghost-targets-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ghost-target-label {
+  font-family: var(--font-pixel-ui);
+  font-size: 10px;
+  color: #cbd5e1;
+  margin-right: 2px;
+}
+
+.ghost-target-btn {
+  padding: 4px 8px;
+  font-family: var(--font-pixel-ui);
+  font-size: 10px;
+  background: #181a44;
+  border: 2px solid #45418c;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.ghost-target-btn.active {
+  background: #3b1764;
+  border-color: #ff3370;
+  color: #ffe45e;
+}
+
+.ghost-actions-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ghost-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 8px;
+  font-family: var(--font-pixel-ui);
+  font-size: 11px;
+  background: #1b174a;
+  border: 2px solid #7e22ce;
+  color: #f8fafc;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #04050e;
+}
+
+.ghost-act-btn:hover:not(:disabled) {
+  border-color: var(--cyan);
+  background: #27206a;
+}
+
+.ghost-act-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Effetto visivo Glitch Olografico sul bersaglio sabotato dal Fantasma */
+.arena-shell.ghost-glitched .arena-prompt-box,
+.arena-shell.ghost-glitched .arena-console {
+  animation: ghostGlitchShake 0.22s steps(2) infinite;
+  box-shadow: 0 0 0 2px #22e6ff, 0 0 18px rgba(223, 87, 247, 0.65);
+}
+
+.arena-shell.ghost-glitched::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 45;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(34, 230, 255, 0.08) 0px,
+    rgba(34, 230, 255, 0.08) 2px,
+    rgba(223, 87, 247, 0.07) 2px,
+    rgba(223, 87, 247, 0.07) 5px,
+    transparent 5px,
+    transparent 11px
+  );
+  animation: ghostScanShift 0.18s steps(3) infinite;
+}
+
+@keyframes ghostGlitchShake {
+  0% { transform: translate(0, 0); filter: hue-rotate(0deg); }
+  25% { transform: translate(-2px, 1px); filter: hue-rotate(24deg); }
+  50% { transform: translate(2px, -1px); filter: hue-rotate(-24deg); }
+  75% { transform: translate(-1px, -1px); filter: hue-rotate(12deg); }
+  100% { transform: translate(0, 0); filter: hue-rotate(0deg); }
+}
+
+@keyframes ghostScanShift {
+  0% { opacity: 0.55; background-position: 0 0; }
+  50% { opacity: 0.85; background-position: 0 7px; }
+  100% { opacity: 0.45; background-position: 0 -5px; }
+}
+
+@media (max-width: 720px) {
+  .lobby-power-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ghost-actions-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ghost-act-btn {
+    padding: 7px 4px;
+    font-size: 10px;
+  }
+}
