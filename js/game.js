@@ -1539,8 +1539,7 @@
       else cyanCount++;
     });
 
-    for (let i = 0; i < totalSlots; i++) {
-      const p = room.players[i];
+    function buildLobbySlotCard(p, showTeamPill) {
       const card = document.createElement("div");
       if (p) {
         const teamCls = gm === "teams" ? (p.team === "red" ? " team-red" : " team-cyan") : "";
@@ -1558,7 +1557,7 @@
         const pObj = (room.settings.powers !== false && window.AstroExtras)
           ? window.AstroExtras.getPowerById(p.powerId)
           : null;
-        const teamBadgeHtml = gm === "teams"
+        const teamBadgeHtml = showTeamPill
           ? '<span class="slot-team-pill" style="color:' + (p.team === "red" ? "#ff3370" : "#22e6ff") + '">' +
               window.AstroIcons.imgHtml(p.team === "red" ? "team_red" : "team_cyan", "px-icon-xs") +
               (p.team === "red" ? " ROSSA" : " CIANO") + '</span>'
@@ -1575,7 +1574,40 @@
         card.className = "lobby-slot-card empty-slot";
         card.innerHTML = '<div class="slot-info"><span class="slot-name">Libero</span></div>';
       }
-      grid.appendChild(card);
+      return card;
+    }
+
+    if (gm === "teams") {
+      grid.classList.add("is-teams-split");
+      const cyanPlayers = room.players.filter(function (p) { return p.team !== "red"; });
+      const redPlayers = room.players.filter(function (p) { return p.team === "red"; });
+      const perSideSlots = Math.max(2, Math.ceil(totalSlots / 2), cyanPlayers.length, redPlayers.length);
+
+      function buildTeamCol(sideId, titleText, iconId, list) {
+        const col = document.createElement("div");
+        col.className = "lobby-team-col col-" + sideId;
+        const head = document.createElement("div");
+        head.className = "lobby-team-col-head";
+        head.innerHTML =
+          '<span style="display:inline-flex;align-items:center;gap:6px">' +
+            window.AstroIcons.imgHtml(iconId, "px-icon-sm") +
+            '<strong>' + titleText + '</strong>' +
+          '</span>' +
+          '<span>' + list.length + '/' + perSideSlots + '</span>';
+        col.appendChild(head);
+        for (let s = 0; s < perSideSlots; s++) {
+          col.appendChild(buildLobbySlotCard(list[s] || null, false));
+        }
+        return col;
+      }
+
+      grid.appendChild(buildTeamCol("cyan", "SQUADRA CIANO", "team_cyan", cyanPlayers));
+      grid.appendChild(buildTeamCol("red", "SQUADRA ROSSA", "team_red", redPlayers));
+    } else {
+      grid.classList.remove("is-teams-split");
+      for (let i = 0; i < totalSlots; i++) {
+        grid.appendChild(buildLobbySlotCard(room.players[i] || null, false));
+      }
     }
 
     // Selettore Squadre in Lobby
@@ -2479,7 +2511,20 @@
     const initSpeed = computeEscalationSpeed(room.settings.fuse, 1, 0);
     const livesSetting = Number(room.settings.lives) || 2;
 
-    const matchPlayers = room.players.map(function (p) {
+    // In modalità Squadre alterna i turni Ciano <-> Rossa (C1, R1, C2, R2...) così la bomba attraversa sempre il campo!
+    let orderedSource = room.players.slice();
+    if (gameMode === "teams") {
+      const cList = orderedSource.filter(function (p) { return p.team !== "red"; });
+      const rList = orderedSource.filter(function (p) { return p.team === "red"; });
+      orderedSource = [];
+      const maxLen = Math.max(cList.length, rList.length);
+      for (let k = 0; k < maxLen; k++) {
+        if (cList[k]) orderedSource.push(cList[k]);
+        if (rList[k]) orderedSource.push(rList[k]);
+      }
+    }
+
+    const matchPlayers = orderedSource.map(function (p) {
       return {
         id: p.id,
         name: p.name,
@@ -4959,7 +5004,10 @@
       window.AstroAudio.playExplosion();
     }
 
-    if (ev.teamHearts) m.teamHearts = Object.assign({}, ev.teamHearts);
+    if (ev.teamHearts) {
+      m.teamHearts = Object.assign({}, ev.teamHearts);
+      if (!ev.shieldBlocked && ev.victimTeam) pulseTeamHudSide(ev.victimTeam);
+    }
     if (typeof ev.bossHp === "number") m.bossHp = ev.bossHp;
     if (typeof ev.bossPhase === "number") m.bossPhase = ev.bossPhase;
 
@@ -5264,19 +5312,49 @@
     bar.classList.add("boss-hit");
   }
 
+  function pulseTeamHudSide(teamId) {
+    const el = $(teamId === "red" ? "teams-hud-red" : "teams-hud-cyan");
+    if (!el) return;
+    el.classList.remove("hud-pulse");
+    void el.offsetWidth;
+    el.classList.add("hud-pulse");
+  }
+
+  function renderTeamHeartsPips(containerEl, cur, max) {
+    if (!containerEl) return;
+    const safeMax = Math.max(1, max || 2);
+    const safeCur = Math.max(0, Math.min(safeMax, cur || 0));
+    if (safeMax <= 6) {
+      let html = "";
+      for (let i = 0; i < safeMax; i++) {
+        html += '<span class="team-pip-heart ' + (i < safeCur ? "filled" : "empty") + '"></span>';
+      }
+      containerEl.innerHTML = html;
+    } else {
+      containerEl.innerHTML = '<span class="team-pip-heart filled"></span><strong class="team-hearts-num">' + safeCur + '</strong>';
+    }
+  }
+
   function refreshArenaHUD() {
     if (!room || !room.match) return;
     const m = room.match;
 
     const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
+    const isTeams = m.gameMode === "teams" && !!m.teamHearts;
+    const aliveChip = $("arena-alive-chip");
     const aliveEl = $("arena-alive-counter");
-    if (m.gameMode === "teams" && m.teamHearts) {
-      aliveEl.innerHTML =
-        '<span style="color:#22e6ff">' + window.AstroIcons.imgHtml("team_cyan", "px-icon-xs") + ' ' + m.teamHearts.cyan + '</span>' +
-        ' <span style="color:#64748b">·</span> ' +
-        '<span style="color:#ff3370">' + window.AstroIcons.imgHtml("team_red", "px-icon-xs") + ' ' + m.teamHearts.red + '</span>';
-    } else {
+    if (aliveChip) aliveChip.classList.toggle("hidden", isTeams);
+    if (!isTeams && aliveEl) {
       aliveEl.textContent = aliveCount + "/" + m.players.length;
+    }
+
+    const teamsHud = $("arena-teams-hud");
+    if (teamsHud) {
+      teamsHud.classList.toggle("hidden", !isTeams);
+      if (isTeams) {
+        renderTeamHeartsPips($("teams-hearts-cyan"), m.teamHearts.cyan, m.teamMaxHearts);
+        renderTeamHeartsPips($("teams-hearts-red"), m.teamHearts.red, m.teamMaxHearts);
+      }
     }
 
     const cupPill = $("arena-cup-pill");
@@ -5290,7 +5368,10 @@
 
     const bossBar = $("arena-boss-bar");
     const arenaShell = document.querySelector(".arena-shell");
-    if (arenaShell) arenaShell.classList.toggle("is-raid-mode", m.gameMode === "raid");
+    if (arenaShell) {
+      arenaShell.classList.toggle("is-raid-mode", m.gameMode === "raid");
+      arenaShell.classList.toggle("is-teams-mode", isTeams);
+    }
     if (bossBar) {
       const isRaid = m.gameMode === "raid";
       bossBar.classList.toggle("hidden", !isRaid);
@@ -5565,13 +5646,17 @@
       if (vicIdx !== -1) spawnFloatingCombatText(vicIdx, "💸 -" + ev.stealInfo.amount + " PT", "#ff3370", false);
     }
 
-    if (ev.teamHearts) m.teamHearts = Object.assign({}, ev.teamHearts);
+    if (ev.teamHearts) {
+      m.teamHearts = Object.assign({}, ev.teamHearts);
+      if (!ev.shieldBlocked && ev.victimTeam) pulseTeamHudSide(ev.victimTeam);
+    }
     if (typeof ev.bossHp === "number") m.bossHp = ev.bossHp;
     if (typeof ev.bossPhase === "number") m.bossPhase = ev.bossPhase;
     if (ev.bossDefeated) m.phase = "BOSS_DEFEATED";
 
     if (ev.teamSynergyInfo) {
       if (ev.teamSynergyInfo.type === "team_heal") {
+        pulseTeamHudSide(ev.teamSynergyInfo.team);
         spawnFloatingCombatText(ev.fromIndex, "💚 +1 ♥ SQUADRA!", "#12f29d", true);
         showArenaFloatingBanner(
           "💚 " + escapeHtml(ev.teamSynergyInfo.playerName) + " cura +1 ♥ alla " +
@@ -5724,7 +5809,10 @@
     m.heat = 1.0;
     m.liveTypingText = "";
 
-    if (ev.teamHearts) m.teamHearts = Object.assign({}, ev.teamHearts);
+    if (ev.teamHearts) {
+      m.teamHearts = Object.assign({}, ev.teamHearts);
+      if (!ev.shieldBlocked && ev.victimTeam) pulseTeamHudSide(ev.victimTeam);
+    }
     if (typeof ev.bossHp === "number") m.bossHp = ev.bossHp;
     if (typeof ev.bossPhase === "number") m.bossPhase = ev.bossPhase;
 
@@ -6371,6 +6459,34 @@
   }
 
   function getSeatCoords(index, total, cx, cy, rx, ry) {
+    // In modalità SQUADRE (Rosso vs Ciano): campo diviso nettamente!
+    // Squadra Ciano sempre a SINISTRA, Squadra Rossa sempre a DESTRA (corridoio domanda in alto sempre libero!)
+    if (room && room.match && room.match.gameMode === "teams" && Array.isArray(room.match.players) && room.match.players[index]) {
+      const players = room.match.players;
+      const isRed = players[index].team === "red";
+      const sideIndices = [];
+      for (let pi = 0; pi < players.length; pi++) {
+        if ((players[pi].team === "red") === isRed) sideIndices.push(pi);
+      }
+      const posInSide = sideIndices.indexOf(index);
+      const count = Math.max(1, sideIndices.length);
+      if (count === 1) {
+        return {
+          x: Math.round(cx + (isRed ? 1 : -1) * rx * 0.88),
+          y: cy
+        };
+      }
+      const halfSpread = count === 2 ? 0.56 : (count === 3 ? 0.82 : Math.min(1.04, 0.76 + (count - 2) * 0.09));
+      const frac = posInSide / (count - 1); // 0 = in alto, 1 = in basso
+      const angle = isRed
+        ? (-halfSpread + frac * (2 * halfSpread))
+        : (Math.PI + halfSpread - frac * (2 * halfSpread));
+      return {
+        x: Math.round(cx + Math.cos(angle) * rx),
+        y: Math.round(cy + Math.sin(angle) * ry)
+      };
+    }
+
     if (total <= 1) {
       return { x: Math.round(cx + rx * 0.85), y: cy };
     }
@@ -6578,7 +6694,29 @@
           if (sp.life <= 0) arenaFx.ambientSparks.splice(ai, 1);
         }
 
-        // ==================== 3. ANELLO ORBITALE + CHEVRON DI DIREZIONE ====================
+        // ==================== 3. ANELLO ORBITALE + TERRITORI SQUADRE ====================
+        const isTeamsArena = m.gameMode === "teams";
+        if (isTeamsArena) {
+          // Sfumatura spaziale leggerissima Sinistra Ciano / Destra Rossa + linea di metà campo tratteggiata discreta
+          const leftGrad = ctx.createRadialGradient(cx - rx * 0.92, cy, 10, cx - rx * 0.82, cy, Math.max(rx * 1.15, 220));
+          leftGrad.addColorStop(0, "rgba(34, 230, 255, 0.11)");
+          leftGrad.addColorStop(1, "rgba(34, 230, 255, 0)");
+          ctx.fillStyle = leftGrad;
+          ctx.fillRect(0, 0, Math.ceil(cx), h);
+
+          const rightGrad = ctx.createRadialGradient(cx + rx * 0.92, cy, 10, cx + rx * 0.82, cy, Math.max(rx * 1.15, 220));
+          rightGrad.addColorStop(0, "rgba(255, 51, 112, 0.11)");
+          rightGrad.addColorStop(1, "rgba(255, 51, 112, 0)");
+          ctx.fillStyle = rightGrad;
+          ctx.fillRect(Math.floor(cx), 0, w - Math.floor(cx), h);
+
+          // Sottile linea verticale pixel di divisione campo (lascia libero il nucleo e la domanda)
+          ctx.fillStyle = "rgba(186, 214, 255, 0.18)";
+          for (let ly = Math.round(cy + 66 * arenaScale); ly < Math.round(cy + ry + 24); ly += 12) {
+            ctx.fillRect(Math.round(cx) - 1, ly, 2, 5);
+          }
+        }
+
         const orbitColor = (m.phase === "MEGA_RACE" || modId === "mega_question")
           ? "#ffe45e"
           : (modId === "freeze"
@@ -6605,8 +6743,12 @@
           const inTopArch = topDist < 0.72;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
           const oy = Math.round((cy + Math.sin(a) * ry) / 3) * 3;
-          ctx.fillStyle = orbitColor;
-          ctx.globalAlpha = inTopArch ? 0.10 : ((d % 4 === 0) ? 0.82 : 0.34);
+          // In Squadre l'anello orbitale si colora Ciano a sinistra e Cremisi a destra (se non in Mega Domanda)
+          const dotColor = (isTeamsArena && m.phase !== "MEGA_RACE")
+            ? (Math.cos(a) < 0 ? "#22e6ff" : "#ff3370")
+            : orbitColor;
+          ctx.fillStyle = dotColor;
+          ctx.globalAlpha = inTopArch ? 0.08 : ((d % 4 === 0) ? 0.85 : 0.36);
           ctx.fillRect(ox, oy, d % 4 === 0 ? 4 : 3, d % 4 === 0 ? 4 : 3);
         }
         ctx.globalAlpha = 1;
@@ -6671,9 +6813,12 @@
         } else if (m.phase === "TURN") {
           // Raggio plasma crepitante a doppio filamento verso chi ha la bomba
           const beamSteps = 22;
+          const holderObj = m.players[m.holderIndex];
           const beamPrimary = isHiddenFuse
             ? "#94a3b8"
-            : (m.heat > 0.72 ? "#ff3370" : (m.heat > 0.38 ? "#ffc425" : "#22e6ff"));
+            : (isTeamsArena && holderObj
+              ? (m.heat > 0.74 ? "#ffe45e" : (holderObj.team === "red" ? "#ff3370" : "#22e6ff"))
+              : (m.heat > 0.72 ? "#ff3370" : (m.heat > 0.38 ? "#ffc425" : "#22e6ff")));
           const beamCore = isHiddenFuse ? "#e2e8f0" : "#ffffff";
           const dx = holderSeat.x - cx;
           const dy = holderSeat.y - cy;
@@ -6906,37 +7051,56 @@
             ? window.AstroExtras.resolvePodFrameVisual(p.frame, now)
             : null;
 
+          const isTeamMatch = m.gameMode === "teams";
+          const isRedTeam = p.team === "red";
+          const teamBorderCol = isTeamMatch ? (isRedTeam ? "#ff3370" : "#22e6ff") : null;
+          const teamBgCol = isTeamMatch
+            ? (isRedTeam
+              ? (isHolder ? "rgba(86, 16, 46, 0.96)" : "rgba(56, 12, 34, 0.92)")
+              : (isHolder ? "rgba(12, 54, 88, 0.96)" : "rgba(8, 34, 62, 0.92)"))
+            : null;
+
           const podBg = !p.alive
             ? "rgba(22, 12, 42, 0.72)"
             : (isMegaActive
               ? "rgba(58, 36, 10, 0.92)"
-              : (isHolder
-                ? (displayHeat > 0.7 ? "rgba(88, 12, 38, 0.94)" : "rgba(62, 16, 46, 0.92)")
-                : (frameVis && frameVis.bgTint ? frameVis.bgTint : (isMe ? "rgba(12, 38, 68, 0.92)" : "rgba(16, 23, 56, 0.90)"))));
+              : (teamBgCol
+                ? teamBgCol
+                : (isHolder
+                  ? (displayHeat > 0.7 ? "rgba(88, 12, 38, 0.94)" : "rgba(62, 16, 46, 0.92)")
+                  : (frameVis && frameVis.bgTint ? frameVis.bgTint : (isMe ? "rgba(12, 38, 68, 0.92)" : "rgba(16, 23, 56, 0.90)")))));
 
-          const teamBorderCol = m.gameMode === "teams" ? (p.team === "red" ? "#ff3370" : "#22e6ff") : null;
+          // In Squadre il bordo del Pod conserva SEMPRE il colore fazione (Ciano/Rosso) così un Ciano con la bomba non sembra Rosso!
           const podBorder = !p.alive
             ? "#4c2b7a"
             : (isMegaActive
               ? "#ffe45e"
-              : (isHolder
-                ? (displayHeat > 0.7 && Math.floor(now / 120) % 2 === 0 ? "#ffe45e" : "#ff3370")
-                : (p.shield
-                  ? "#12f29d"
-                  : (teamBorderCol
-                    ? teamBorderCol
+              : (isTeamMatch
+                ? (p.shield ? "#12f29d" : teamBorderCol)
+                : (isHolder
+                  ? (displayHeat > 0.7 && Math.floor(now / 120) % 2 === 0 ? "#ffe45e" : "#ff3370")
+                  : (p.shield
+                    ? "#12f29d"
                     : (isHuntedLeader
                       ? "#ffc425"
                       : (frameVis ? frameVis.border : (isMe ? "#22e6ff" : "#384ea8")))))));
 
           const podShine = !p.alive
             ? "rgba(168, 85, 247, 0.25)"
-            : (isMegaActive ? "rgba(255, 228, 94, 0.55)" : (isHolder ? "rgba(255, 122, 163, 0.55)" : (frameVis ? frameVis.accent : "rgba(140, 185, 255, 0.25)")));
+            : (isMegaActive
+              ? "rgba(255, 228, 94, 0.55)"
+              : (isTeamMatch
+                ? (isRedTeam ? "rgba(255, 130, 168, 0.55)" : "rgba(120, 238, 255, 0.55)")
+                : (isHolder ? "rgba(255, 122, 163, 0.55)" : (frameVis ? frameVis.accent : "rgba(140, 185, 255, 0.25)"))));
 
           // Fiamma propulsore pixel sotto ai pod dei piloti in vita
           if (p.alive) {
             const thrustFlicker = Math.floor(now / 90 + i) % 2;
-            ctx.fillStyle = isMegaActive ? "#ffe45e" : (isHolder ? "#ff3370" : (frameVis ? frameVis.thruster : "#22e6ff"));
+            ctx.fillStyle = isMegaActive
+              ? "#ffe45e"
+              : (isTeamMatch
+                ? (isRedTeam ? "#ff5e9c" : "#22e6ff")
+                : (isHolder ? "#ff3370" : (frameVis ? frameVis.thruster : "#22e6ff")));
             ctx.fillRect(seat.x - 8, seat.y + 28, 4, 3 + thrustFlicker * 2);
             ctx.fillRect(seat.x + 4, seat.y + 28, 4, 3 + (1 - thrustFlicker) * 2);
           }
@@ -6958,10 +7122,14 @@
             ctx.fillRect(fx0 + podW - 1, fy0 + podH - 5, 3, 7);
           }
 
-          // Mirino TARGET LOCK pulsante sul giocatore che ha la bomba (o su tutti in Mega Domanda!)
+          // Mirino TARGET LOCK pulsante sul giocatore che ha la bomba (oro brillante in Squadre per staccare da Ciano/Rosso!)
           if (isHolder || isMegaActive) {
             const expand = Math.floor(Math.sin(now * 0.014) * 3) + 5;
-            const lockCol = isMegaActive ? "#ffe45e" : (displayHeat > 0.7 ? "#ffe45e" : "#ff3370");
+            const lockCol = isMegaActive
+              ? "#ffe45e"
+              : (isTeamMatch
+                ? (displayHeat > 0.72 && Math.floor(now / 120) % 2 === 0 ? "#ffffff" : "#ffe45e")
+                : (displayHeat > 0.7 ? "#ffe45e" : "#ff3370"));
             drawPixelCornerBrackets(
               ctx,
               seat.x - Math.floor(podW / 2) - expand,
@@ -6999,9 +7167,9 @@
             crown: isHuntedLeader
           });
 
-          // Badge Fantasma fluttuante se eliminato, oppure scudo pixel / pericolo "!" se vivo
-          if (m.gameMode === "teams") {
-            window.AstroIcons.drawCanvasIcon(ctx, p.team === "red" ? "team_red" : "team_cyan", seat.x - 28, seat.y - 18, 18);
+          // Stemma fazione pulito nell'angolo superiore sinistro del Pod in modalità Squadre
+          if (isTeamMatch) {
+            window.AstroIcons.drawCanvasIcon(ctx, isRedTeam ? "team_red" : "team_cyan", seat.x - 28, seat.y - 18, 20);
           }
           if (!p.alive) {
             const gBob = Math.floor(Math.sin(now * 0.006 + i) * 3);
@@ -7036,12 +7204,12 @@
             }
           }
 
-          // Cuori pixel con contorno nitido (in Squadre mostra badge fazione CIANO / ROSSA, le vite condivise sono nell'HUD)
-          if (m.gameMode === "teams") {
-            ctx.font = "bold 9px Silkscreen, monospace";
-            ctx.textAlign = "center";
-            ctx.fillStyle = p.team === "red" ? "#fda4af" : "#67e8f9";
-            ctx.fillText(p.team === "red" ? "ROSSA" : "CIANO", seat.x, seat.y + 23);
+          // Cuori pixel con contorno nitido (in Squadre mostra una barra colore fazione pulita senza testo superfluo)
+          if (isTeamMatch) {
+            ctx.fillStyle = "#040612";
+            ctx.fillRect(seat.x - 22, seat.y + 18, 44, 5);
+            ctx.fillStyle = isRedTeam ? "#ff3370" : "#22e6ff";
+            ctx.fillRect(seat.x - 21, seat.y + 19, 42, 3);
           } else {
             const heartScale = 2;
             const totalW = p.maxHearts * 16 - 2;
@@ -7064,11 +7232,21 @@
           ctx.fillRect(tagX, tagY, textW, 18);
           ctx.fillStyle = !p.alive
             ? "#243056"
-            : (isMegaActive ? "#ffe45e" : (isHolder ? "#ff3370" : (isMe ? "#22e6ff" : "#324696")));
+            : (isMegaActive
+              ? "#ffe45e"
+              : (isTeamMatch
+                ? (isHolder ? "#ffe45e" : (isRedTeam ? "#ff3370" : "#22e6ff"))
+                : (isHolder ? "#ff3370" : (isMe ? "#22e6ff" : "#324696"))));
           ctx.fillRect(tagX, tagY, textW, 2);
           const nameColor = !p.alive
             ? "#7583a8"
-            : (isMegaActive ? "#ffe45e" : (isHolder ? "#ffc425" : (isMe ? "#22e6ff" : "#ffffff")));
+            : (isMegaActive
+              ? "#ffe45e"
+              : (isHolder
+                ? "#ffe45e"
+                : (isTeamMatch
+                  ? (isRedTeam ? "#fda4af" : "#7dd3fc")
+                  : (isMe ? "#22e6ff" : "#ffffff"))));
           window.AstroIcons.drawCanvasTextWithIcons(ctx, displayName, seat.x, tagY + 14, {
             iconSize: 13,
             fillStyle: nameColor

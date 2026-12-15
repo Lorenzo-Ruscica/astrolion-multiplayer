@@ -3481,3 +3481,150 @@ body.in-arena .global-toast {
     font-size: 9px;
   }
 }
+
+/* ==================== V36: RESTYLING PULITO MODALITÀ SQUADRE (CIANO VS ROSSA) ==================== */
+.arena-teams-hud {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  background: linear-gradient(90deg, rgba(8, 34, 58, 0.94) 0%, rgba(12, 16, 40, 0.96) 50%, rgba(56, 12, 34, 0.94) 100%);
+  border-top: 2px solid #35499a;
+  border-bottom: 2px solid #35499a;
+  border-left: 3px solid #22e6ff;
+  border-right: 3px solid #ff3370;
+  box-shadow: 0 0 0 2px #020308, 0 4px 0 #000;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.teams-hud-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.teams-hud-vs {
+  font-family: var(--font-pixel-title);
+  font-size: 10px;
+  color: #94a3b8;
+  padding: 2px 5px;
+  background: rgba(4, 6, 18, 0.85);
+  border: 1px solid #2e3f7e;
+}
+
+.teams-hearts-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.team-pip-heart {
+  width: 12px;
+  height: 11px;
+  display: inline-block;
+  position: relative;
+  background: currentColor;
+  clip-path: polygon(
+    18% 0%, 40% 0%, 50% 18%, 60% 0%, 82% 0%,
+    100% 18%, 100% 48%, 50% 100%, 0% 48%, 0% 18%
+  );
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.side-cyan .team-pip-heart.filled {
+  color: #22e6ff;
+  filter: drop-shadow(0 0 4px rgba(34, 230, 255, 0.55));
+}
+
+.side-red .team-pip-heart.filled {
+  color: #ff3370;
+  filter: drop-shadow(0 0 4px rgba(255, 51, 112, 0.55));
+}
+
+.team-pip-heart.empty {
+  color: #232d54;
+  opacity: 0.55;
+}
+
+.team-hearts-num {
+  font-family: var(--font-pixel-title);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+}
+
+.side-cyan .team-hearts-num { color: #22e6ff; }
+.side-red .team-hearts-num { color: #ff3370; }
+
+.teams-hud-side.hud-pulse {
+  animation: teamHudPulse 0.36s steps(2) 1;
+}
+
+@keyframes teamHudPulse {
+  0% { filter: brightness(1.9); transform: scale(1.06); }
+  100% { filter: brightness(1); transform: scale(1); }
+}
+
+.arena-shell.is-teams-mode .arena-floating-banner {
+  top: calc(max(12px, env(safe-area-inset-top, 0px)) + 54px);
+}
+
+/* Lobby: griglia divisa in 2 colonne pulite (Sinistra Ciano / Destra Rossa) */
+.lobby-slots-grid.is-teams-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.lobby-team-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  background: rgba(8, 13, 34, 0.62);
+  border: 2px solid #26356e;
+}
+
+.lobby-team-col.col-cyan {
+  border-color: rgba(34, 230, 255, 0.55);
+  background: linear-gradient(180deg, rgba(10, 38, 64, 0.42), rgba(8, 13, 34, 0.7));
+}
+
+.lobby-team-col.col-red {
+  border-color: rgba(255, 51, 112, 0.55);
+  background: linear-gradient(180deg, rgba(64, 14, 38, 0.42), rgba(8, 13, 34, 0.7));
+}
+
+.lobby-team-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  font-family: var(--font-pixel-ui);
+  font-size: 11px;
+}
+
+.col-cyan .lobby-team-col-head { color: #67e8f9; }
+.col-red .lobby-team-col-head { color: #fda4af; }
+
+@media (max-width: 720px) {
+  .arena-teams-hud {
+    position: static;
+    transform: none;
+    gap: 6px;
+    padding: 4px 8px;
+  }
+  .team-pip-heart {
+    width: 10px;
+    height: 9px;
+  }
+  .lobby-slots-grid.is-teams-split {
+    grid-template-columns: 1fr;
+  }
+}
