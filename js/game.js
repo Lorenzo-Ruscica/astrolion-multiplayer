@@ -4564,55 +4564,101 @@
     }
   }
 
+  let lastArenaCssVars = { cy: "", pBot: "", pZeroG: "", pW: "" };
+
   function getArenaGeometry() {
     const canvas = $("arena-canvas");
+    const shell = canvas ? canvas.closest(".arena-shell") : null;
     const w = canvas ? canvas.width : (window.innerWidth || 1280);
     const h = canvas ? canvas.height : (window.innerHeight || 760);
     const cx = Math.floor(w / 2);
+
     const isCompact = document.body.classList.contains("arena-compact");
     const dockEl = $("arena-bottom-dock");
     const dockH = dockEl && dockEl.offsetHeight > 0 ? Math.ceil(dockEl.offsetHeight + 12) : 118;
+    const hudTop = document.querySelector(".arena-hud-top");
+    const hudBottom = hudTop && hudTop.offsetHeight > 0
+      ? Math.ceil(hudTop.offsetTop + hudTop.offsetHeight + 6)
+      : 54;
 
-    if (!isCompact && w > 820 && (h - dockH) >= 500) {
-      const cy = Math.floor(h * 0.52);
-      if (canvas) canvas.style.setProperty("--arena-cy", cy + "px");
-      const availBottomH = Math.floor(h - cy - Math.max(148, dockH + 34));
-      const availTopH = Math.floor(cy - 92);
-      const ry = Math.min(270, Math.max(110, Math.min(availBottomH, availTopH)));
-      const sideFeedEl = $("arena-side-feed");
-      const sideVisible = !!(sideFeedEl && window.getComputedStyle(sideFeedEl).display !== "none");
-      const sideFeedMargin = sideVisible ? 256 : 64;
-      const availHalfW = Math.min(Math.floor(w * 0.36), Math.floor(w / 2 - sideFeedMargin));
-      const rx = Math.min(490, Math.max(185, availHalfW));
-      return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, scale: 1.0, compact: false };
-    }
+    const bottomSafe = Math.max(hudBottom + 140, h - dockH - 8);
+    const playH = Math.max(140, bottomSafe - hudBottom);
+    const isSpacious = !isCompact && w > 1120 && playH >= 520;
 
-    // Modalità compatta (Tablet / Tastiera Pixel / Tastiera Nativa aperta):
-    // calcola la banda libera esatta tra la domanda in alto e la dock/tastiera in basso!
+    const scale = isSpacious
+      ? 1.0
+      : Math.max(0.56, Math.min(1.0, Math.min(playH / 430, w / 700)));
+
+    const starGap = isSpacious ? 82 : Math.round(74 * scale);
     const promptEl = $("arena-center-top");
-    let topSafe = 86;
-    if (promptEl && promptEl.offsetHeight > 0) {
-      topSafe = Math.ceil(promptEl.offsetTop + promptEl.offsetHeight + 8);
-    } else {
-      const hudTop = document.querySelector(".arena-hud-top");
-      topSafe = hudTop ? Math.ceil(hudTop.offsetTop + hudTop.offsetHeight + 10) : 72;
-    }
-    const bottomSafe = Math.max(topSafe + 110, h - dockH - 6);
-    const playH = Math.max(110, bottomSafe - topSafe);
-    const cy = Math.floor(topSafe + playH * 0.50);
-    if (canvas) canvas.style.setProperty("--arena-cy", cy + "px");
+    const promptH = (promptEl && promptEl.offsetHeight > 0)
+      ? Math.min(140, Math.max(44, promptEl.offsetHeight))
+      : 64;
 
-    const scale = Math.max(0.56, Math.min(1.0, Math.min(playH / 330, w / 660)));
     const podHalfH = Math.round(52 * scale);
     const podHalfW = Math.round(54 * scale);
+
+    let cy;
+    if (isSpacious) {
+      cy = Math.floor(h * 0.52);
+    } else {
+      // Centra la Stella nel campo libero sopra la dock/tastiera lasciando lo spazio per la domanda subito sopra la Stella!
+      const minCy = hudBottom + promptH + starGap + 4;
+      const maxCy = Math.max(minCy, bottomSafe - Math.round(74 * scale));
+      const idealCy = Math.floor(hudBottom + playH * 0.57);
+      cy = Math.max(minCy, Math.min(maxCy, idealCy));
+    }
 
     const sideFeedEl = $("arena-side-feed");
     const sideVisible = !!(sideFeedEl && window.getComputedStyle(sideFeedEl).display !== "none");
     const sideMargin = sideVisible ? (216 + podHalfW) : (podHalfW + 14);
 
-    const ry = Math.max(32, Math.min(255, Math.floor(playH / 2 - podHalfH)));
-    const rx = Math.max(88, Math.min(460, Math.min(Math.floor(w * 0.40), Math.floor(w / 2 - sideMargin))));
-    return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, scale: scale, compact: true };
+    const ry = isSpacious
+      ? Math.min(270, Math.max(110, Math.min(Math.floor(h - cy - Math.max(148, dockH + 34)), Math.floor(cy - 92))))
+      : Math.max(34, Math.min(265, Math.min(Math.floor(bottomSafe - cy - podHalfH), Math.floor(cy - hudBottom - podHalfH))));
+
+    const rx = isSpacious
+      ? Math.min(490, Math.max(185, Math.min(Math.floor(w * 0.36), Math.floor(w / 2 - 256))))
+      : Math.max(105, Math.min(460, Math.min(Math.floor(w * 0.42), Math.floor(w / 2 - sideMargin))));
+
+    const gapHalf = rx < 220 ? 1.0 : 0.88;
+
+    // Ancora la scritta della domanda al CENTRO, subito sopra la Stella Centrale, dentro il corridoio libero dai pod!
+    const rawPromptBottom = h - (cy - starGap);
+    const maxPromptBottom = Math.max(dockH + 24, h - hudBottom - promptH);
+    const promptBottomPx = Math.max(dockH + 24, Math.min(maxPromptBottom, rawPromptBottom));
+    const promptZeroGTopPx = cy + starGap;
+
+    const totalPlayers = (room && room.match && room.match.players) ? room.match.players.length : 6;
+    const corridorW = Math.floor(rx * 2 * Math.sin(gapHalf) - podHalfW * 2 - 22);
+    const maxPromptW = totalPlayers <= 2
+      ? Math.min(480, w - 36)
+      : Math.min(460, Math.max(230, Math.min(w - 28, corridorW)));
+
+    const cyStr = cy + "px";
+    const pBotStr = promptBottomPx + "px";
+    const pZeroGStr = promptZeroGTopPx + "px";
+    const pWStr = maxPromptW + "px";
+    if (canvas && lastArenaCssVars.cy !== cyStr) {
+      canvas.style.setProperty("--arena-cy", cyStr);
+      lastArenaCssVars.cy = cyStr;
+    }
+    if (shell) {
+      if (lastArenaCssVars.pBot !== pBotStr) {
+        shell.style.setProperty("--prompt-bottom", pBotStr);
+        lastArenaCssVars.pBot = pBotStr;
+      }
+      if (lastArenaCssVars.pZeroG !== pZeroGStr) {
+        shell.style.setProperty("--prompt-zero-g-top", pZeroGStr);
+        lastArenaCssVars.pZeroG = pZeroGStr;
+      }
+      if (lastArenaCssVars.pW !== pWStr) {
+        shell.style.setProperty("--prompt-width", pWStr);
+        lastArenaCssVars.pW = pWStr;
+      }
+    }
+
+    return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, scale: scale, gapHalf: gapHalf, compact: !isSpacious };
   }
 
   function spawnSupernovaParticles(primaryTint) {
@@ -4691,31 +4737,19 @@
     });
   }
 
-  function getSeatCoords(index, total, cx, cy, rx, ry, compactMode) {
-    const isCompact = typeof compactMode === "boolean"
-      ? compactMode
-      : document.body.classList.contains("arena-compact");
+  function getSeatCoords(index, total, cx, cy, rx, ry) {
     if (total <= 1) {
       return { x: Math.round(cx + rx * 0.85), y: cy };
     }
     if (total === 2) {
-      // 1v1 faccia a faccia a sinistra e destra della stella centrale
+      // 1v1 faccia a faccia a sinistra e destra della stella centrale (spazio sopra libero per la domanda!)
       return {
         x: Math.round(cx + (index === 0 ? -1 : 1) * rx * 0.84),
         y: cy
       };
     }
-    if (isCompact) {
-      // In modalità tablet/tastiera la domanda è fissata in cima sopra l'orbita:
-      // distribuisce i pod sull'intera ellisse a 360° (con mezzo passo di offset dal picco) per zero sovrapposizioni!
-      const angle = -Math.PI / 2 + ((index + 0.5) / total) * Math.PI * 2;
-      return {
-        x: Math.round(cx + Math.cos(angle) * rx),
-        y: Math.round(cy + Math.sin(angle) * ry)
-      };
-    }
-    // Arco aperto in alto (lascia un corridoio di ~98° sopra la stella centrale libero per la domanda!)
-    const gapHalf = 0.86;
+    // Arco aperto in alto: lascia sempre un corridoio libero subito sopra la Stella Centrale per la scritta della domanda!
+    const gapHalf = rx < 220 ? 1.0 : 0.88;
     const span = Math.PI * 2 - gapHalf * 2;
     const angle = -Math.PI / 2 + gapHalf + (index / (total - 1)) * span;
     return {
@@ -4933,9 +4967,9 @@
         const orbitSpin = now * 0.00028 * dir * Math.min(2.4, Math.max(0.45, effectiveSpd));
         for (let d = 0; d < 64; d++) {
           const a = (d / 64) * Math.PI * 2 + orbitSpin;
-          // Attenua i puntini dell'orbita nel varco superiore solo quando la domanda galleggia nell'arco
+          // Attenua i puntini dell'orbita nel varco superiore occupato dalla domanda sopra la stella
           const topDist = Math.abs(Math.atan2(Math.sin(a + Math.PI / 2), Math.cos(a + Math.PI / 2)));
-          const inTopArch = !isCompactArena && topDist < 0.72;
+          const inTopArch = topDist < 0.72;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
           const oy = Math.round((cy + Math.sin(a) * ry) / 3) * 3;
           ctx.fillStyle = orbitColor;
@@ -4944,13 +4978,13 @@
         }
         ctx.globalAlpha = 1;
 
-        // Frecce pixelate lungo l'orbita (nascoste mentre attraversano il varco della domanda in alto)
+        // Frecce pixelate lungo l'orbita (nascoste mentre attraversano il varco della domanda sopra la stella)
         if (m.phase === "TURN" || m.phase === "MOD_INTRO") {
           ctx.fillStyle = orbitColor;
           for (let cIdx = 0; cIdx < 4; cIdx++) {
             const ca = (cIdx / 4) * Math.PI * 2 + orbitSpin * 2.4;
             const cTopDist = Math.abs(Math.atan2(Math.sin(ca + Math.PI / 2), Math.cos(ca + Math.PI / 2)));
-            if (!isCompactArena && cTopDist < 0.78) continue;
+            if (cTopDist < 0.78) continue;
             const px0 = cx + Math.cos(ca) * rx;
             const py0 = cy + Math.sin(ca) * ry;
             const tx = -Math.sin(ca) * dir;
@@ -5163,7 +5197,7 @@
 
         for (let i = 0; i < total; i++) {
           const p = m.players[i];
-          const seat = getSeatCoords(i, total, cx, cy, rx, ry, isCompactArena);
+          const seat = getSeatCoords(i, total, cx, cy, rx, ry);
           const isMegaActive = m.phase === "MEGA_RACE" && p.alive;
           const isHolder = i === m.holderIndex && m.phase === "TURN";
           const isMe = p.id === window.AstroNet.peerId;
