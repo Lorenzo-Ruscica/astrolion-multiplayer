@@ -382,6 +382,101 @@
   let ghostSelectedTargetId = null;
   let ghostUiTickInterval = null;
   let ghostGlitchTimer = null;
+  const CUP_AUTO_START_SEC = 7;
+  let cupAutoTimer = null;
+  let cupAutoRemainingSec = 0;
+  let cupAutoTotalSec = CUP_AUTO_START_SEC;
+  let cupAutoNextLabel = "";
+  let cupAutoPaused = false;
+
+  function getCupStageName(stageNum, totalStages) {
+    if (stageNum >= totalStages) return "FINALE";
+    if (totalStages === 3) {
+      return stageNum === 1 ? "ORBITA" : (stageNum === 2 ? "NEBULOSA" : "FINALE");
+    }
+    if (totalStages === 5) {
+      const names = ["ORBITA", "ASTEROIDI", "NEBULOSA", "QUASAR", "FINALE"];
+      return names[Math.max(0, Math.min(4, stageNum - 1))];
+    }
+    return "TAPPA " + stageNum;
+  }
+
+  function clearCupAutoTimer() {
+    if (cupAutoTimer) {
+      clearInterval(cupAutoTimer);
+      cupAutoTimer = null;
+    }
+    cupAutoRemainingSec = 0;
+    cupAutoPaused = false;
+    const bar = $("cup-autostart-bar");
+    if (bar) {
+      bar.classList.add("hidden");
+      bar.classList.remove("is-paused");
+    }
+  }
+
+  function updateCupAutoBarUI() {
+    const bar = $("cup-autostart-bar");
+    const lbl = $("cup-auto-label");
+    const fill = $("cup-auto-fill");
+    const pauseBtn = $("btn-cup-pause");
+    if (!bar) return;
+    bar.classList.toggle("is-paused", cupAutoPaused);
+    if (lbl) {
+      if (cupAutoPaused) {
+        lbl.textContent = "In pausa · Prossima tappa: " + cupAutoNextLabel;
+      } else {
+        lbl.textContent = "Prossima tappa (" + cupAutoNextLabel + ") tra " + Math.max(0, cupAutoRemainingSec) + "s...";
+      }
+    }
+    if (fill) {
+      const pct = cupAutoTotalSec > 0 ? Math.max(0, Math.min(100, (cupAutoRemainingSec / cupAutoTotalSec) * 100)) : 0;
+      fill.style.width = pct.toFixed(1) + "%";
+    }
+    if (pauseBtn) {
+      pauseBtn.textContent = cupAutoPaused ? "Riprendi" : "Pausa";
+    }
+  }
+
+  function hostLaunchNextCupStageNow() {
+    if (!room || !room.isHost || !room.cup || room.cup.finished) return;
+    clearCupAutoTimer();
+    room.cup.currentStage = Math.min(room.cup.totalStages, (room.cup.currentStage || 1) + 1);
+    hostStartMatch();
+  }
+
+  function startCupAutoCountdown(totalSec, nextStageName) {
+    clearCupAutoTimer();
+    cupAutoTotalSec = Math.max(3, totalSec || CUP_AUTO_START_SEC);
+    cupAutoRemainingSec = cupAutoTotalSec;
+    cupAutoNextLabel = nextStageName || "PROSSIMA";
+    cupAutoPaused = false;
+
+    const bar = $("cup-autostart-bar");
+    const goNowBtn = $("btn-cup-go-now");
+    const pauseBtn = $("btn-cup-pause");
+    if (bar) bar.classList.remove("hidden");
+    const isHost = !!(room && room.isHost);
+    if (goNowBtn) goNowBtn.classList.toggle("hidden", !isHost);
+    if (pauseBtn) pauseBtn.classList.toggle("hidden", !isHost);
+    updateCupAutoBarUI();
+
+    cupAutoTimer = setInterval(function () {
+      if (!room || room.state !== "RESULTS") {
+        clearCupAutoTimer();
+        return;
+      }
+      if (cupAutoPaused) return;
+      cupAutoRemainingSec--;
+      updateCupAutoBarUI();
+      if (cupAutoRemainingSec <= 0) {
+        clearCupAutoTimer();
+        if (room && room.isHost && room.cup && !room.cup.finished && room.state === "RESULTS") {
+          hostLaunchNextCupStageNow();
+        }
+      }
+    }, 1000);
+  }
   let modIntroTimer = null;
   let nextSeqTimer = null;
   let megaBotTimers = [];
@@ -703,6 +798,9 @@
   }
 
   function switchScreen(screenId) {
+    if (screenId !== "screen-results") {
+      clearCupAutoTimer();
+    }
     const screens = document.querySelectorAll(".screen");
     for (let i = 0; i < screens.length; i++) {
       screens[i].classList.toggle("active", screens[i].id === screenId);
@@ -1030,6 +1128,7 @@
     if (nextSeqTimer) { clearTimeout(nextSeqTimer); nextSeqTimer = null; }
     if (ghostUiTickInterval) { clearInterval(ghostUiTickInterval); ghostUiTickInterval = null; }
     if (ghostGlitchTimer) { clearTimeout(ghostGlitchTimer); ghostGlitchTimer = null; }
+    clearCupAutoTimer();
     const shellEl = document.querySelector(".arena-shell");
     if (shellEl) shellEl.classList.remove("ghost-glitched");
     hideModIntroOverlay();
@@ -1062,10 +1161,10 @@
     me.isHost = true;
 
     const defaults = {
-      visibility: (mode === "custom" || mode === "teams" || mode === "raid") ? "private" : "public",
+      visibility: (mode === "custom" || mode === "teams" || mode === "raid" || mode === "cup") ? "private" : "public",
       maxPlayers: mode === "ranked" ? 2 : ((mode === "quick" || mode === "accel") ? 6 : 8),
       gameMode: mode === "teams" ? "teams" : (mode === "raid" ? "raid" : "ffa"),
-      cupStages: 1,
+      cupStages: mode === "cup" ? 3 : 1,
       lives: 2,
       fuse: mode === "accel" ? "escalating" : "classic",
       minBuffer: 8, // Regola degli 8 secondi sempre attiva automaticamente
@@ -1468,6 +1567,10 @@
       showPowerHintFeedback(pkt.hintText);
     } else if (pkt.type === "GHOST_SABOTAGE_FX" && room.match) {
       applyGhostSabotageEvent(pkt);
+    } else if (pkt.type === "CUP_AUTO_SYNC") {
+      cupAutoPaused = !!pkt.paused;
+      if (typeof pkt.remainingSec === "number") cupAutoRemainingSec = pkt.remainingSec;
+      updateCupAutoBarUI();
     } else if (pkt.type === "MATCH_OVER") {
       applyMatchOverEvent(pkt);
     }
@@ -1506,6 +1609,7 @@
       ranked: "Classificata 1v1",
       teams: "🟦 🟥 Squadre (Rosso vs Ciano)",
       raid: "👹 Raid Supernova (Boss)",
+      cup: "🏅 Torneo Coppa",
       custom: gm === "teams"
         ? "🟦 🟥 Squadre (Rosso vs Ciano)"
         : (gm === "raid" ? "👹 Raid Supernova (Boss)" : (room.settings.visibility === "public" ? "Stanza Pubblica" : "Stanza Privata"))
@@ -2482,6 +2586,7 @@
       return;
     }
     if (matchmakingTimer) { clearInterval(matchmakingTimer); matchmakingTimer = null; }
+    clearCupAutoTimer();
 
     const gameMode = room.settings.gameMode || "ffa";
     ensureCupReadyForMatch();
@@ -4677,10 +4782,25 @@
       return b.points - a.points;
     });
 
-    // Aggiorna classifica cumulativa Coppa / Campionato a Tappe se attiva
+    // Aggiorna classifica cumulativa Coppa / Scalata Galattica se attiva (con delta posizioni & Finale x1.5!)
     let cupSnapshot = null;
     if (room.cup && room.cup.active) {
       const cup = room.cup;
+      const prevRankOrder = Object.keys(cup.scores).map(function (k) { return cup.scores[k]; }).sort(function (a, b) {
+        if (b.wins !== a.wins) return b.wins - a.wins;
+        if (gameMode === "raid" && b.bossDamage !== a.bossDamage) return b.bossDamage - a.bossDamage;
+        return b.points - a.points;
+      });
+      const prevRankById = Object.create(null);
+      const prevPtsById = Object.create(null);
+      prevRankOrder.forEach(function (entry, idx) {
+        prevRankById[entry.id] = idx + 1;
+        prevPtsById[entry.id] = gameMode === "raid" ? (entry.bossDamage || 0) : (entry.points || 0);
+      });
+
+      const isFinaleStage = cup.currentStage >= cup.totalStages;
+      const stageMult = isFinaleStage ? 1.5 : 1.0;
+
       m.players.forEach(function (p) {
         if (!cup.scores[p.id]) {
           cup.scores[p.id] = { id: p.id, name: p.name, avatar: p.avatar, team: p.team || "cyan", wins: 0, points: 0, bossDamage: 0 };
@@ -4689,18 +4809,21 @@
         entry.name = p.name;
         entry.avatar = p.avatar;
         entry.team = p.team || "cyan";
-        entry.points += (p.points || 0);
-        entry.bossDamage += (p.bossDamage || 0);
-        if (gameMode === "teams" && meta.winningTeam && p.team === meta.winningTeam) {
-          entry.wins += 1;
-          entry.points += 100;
-        } else if (gameMode === "raid" && meta.raidVictory) {
-          entry.wins += 1;
-          entry.points += 100;
-        } else if (gameMode === "ffa" && winner && winner.id === p.id) {
-          entry.wins += 1;
-          entry.points += 100;
-        }
+
+        let wonStage = false;
+        if (gameMode === "teams" && meta.winningTeam && p.team === meta.winningTeam) wonStage = true;
+        else if (gameMode === "raid" && meta.raidVictory) wonStage = true;
+        else if (gameMode === "ffa" && winner && winner.id === p.id) wonStage = true;
+
+        const rawPtsGain = (p.points || 0) + (wonStage ? 100 : 0);
+        const scaledPtsGain = Math.round(rawPtsGain * stageMult);
+        const dmgGain = p.bossDamage || 0;
+
+        entry.prevPoints = prevPtsById[p.id] || 0;
+        entry.lastGain = gameMode === "raid" ? dmgGain : scaledPtsGain;
+        entry.points += scaledPtsGain;
+        entry.bossDamage += dmgGain;
+        if (wonStage) entry.wins += 1;
       });
 
       if (gameMode === "teams" && meta.winningTeam) {
@@ -4715,6 +4838,7 @@
         : (gameMode === "raid" ? (meta.raidVictory ? "Raid Vinto!" : "Boss Vince") : (winner ? winner.name : "—"));
       cup.history.push({
         stage: cup.currentStage,
+        stageName: getCupStageName(cup.currentStage, cup.totalStages),
         winnerLabel: stageLabel
       });
 
@@ -4723,7 +4847,13 @@
         if (b.wins !== a.wins) return b.wins - a.wins;
         if (gameMode === "raid" && b.bossDamage !== a.bossDamage) return b.bossDamage - a.bossDamage;
         return b.points - a.points;
+      }).map(function (entry, newIdx) {
+        const oldR = prevRankById[entry.id];
+        return Object.assign({}, entry, {
+          rankDelta: (cup.currentStage > 1 && oldR) ? (oldR - (newIdx + 1)) : 0
+        });
       });
+
       const cupWinningTeam = gameMode === "teams"
         ? (cup.teamWins.cyan === cup.teamWins.red ? (meta.winningTeam || "cyan") : (cup.teamWins.cyan > cup.teamWins.red ? "cyan" : "red"))
         : null;
@@ -4732,6 +4862,10 @@
         active: true,
         currentStage: cup.currentStage,
         totalStages: cup.totalStages,
+        stageName: getCupStageName(cup.currentStage, cup.totalStages),
+        nextStageName: !cup.finished ? getCupStageName(cup.currentStage + 1, cup.totalStages) : null,
+        isFinaleStage: isFinaleStage,
+        autoStartSec: !cup.finished ? CUP_AUTO_START_SEC : 0,
         finished: cup.finished,
         gameMode: gameMode,
         teamWins: Object.assign({}, cup.teamWins),
@@ -5362,7 +5496,15 @@
       const showCup = (m.cupTotal || 1) > 1;
       cupPill.classList.toggle("hidden", !showCup);
       if (showCup && $("arena-cup-label")) {
-        $("arena-cup-label").textContent = (m.cupStage || 1) + "/" + m.cupTotal;
+        const curS = m.cupStage || 1;
+        const totS = m.cupTotal || 3;
+        const isFin = curS >= totS;
+        cupPill.classList.toggle("is-finale", isFin);
+        let dots = "";
+        for (let ds = 1; ds <= totS; ds++) dots += ds <= curS ? "●" : "○";
+        $("arena-cup-label").textContent = isFin
+          ? "FINALE! " + dots
+          : curS + "/" + totS + " · " + dots;
       }
     }
 
@@ -6088,74 +6230,247 @@
       '<span class="reward-chip">+' + earnedShards + ' ' + window.AstroIcons.imgHtml("shard", "px-icon-xs") + '</span>' +
       (gm === "ffa" ? '<span class="reward-chip">Elo ' + eloSign + ' (' + profile.elo + ')</span>' : '');
 
-    // Classifica Cumulativa Coppa / Campionato a Tappe
+    // SCALATA GALATTICA: Mappa Tappe + Auto-Avvio + Podio Finale + Barre Animate!
     const cupBox = $("cup-standings-box");
     const nextCupBtn = $("btn-next-cup-stage");
+    const spotlightBox = $("winner-spotlight-box");
+    clearCupAutoTimer();
     if (cupBox) {
       if (ev.cup && ev.cup.active) {
+        const c = ev.cup;
         cupBox.classList.remove("hidden");
+        if (spotlightBox) spotlightBox.classList.toggle("hidden", !!c.finished);
+
         const cupTitleEl = $("cup-standings-title");
         if (cupTitleEl) {
-          if (ev.cup.finished) {
-            const champName = ev.cup.gameMode === "teams"
-              ? (ev.cup.winningTeam === "red" ? "SQUADRA ROSSA" : "SQUADRA CIANO")
-              : (ev.cup.gameMode === "raid"
-                ? "RAID COMPLETATI: " + (ev.cup.raidWins || 0) + "/" + ev.cup.totalStages
-                : (ev.cup.champion ? ev.cup.champion.name : "Campione"));
-            cupTitleEl.textContent = "FINALE COPPA (" + ev.cup.totalStages + "/" + ev.cup.totalStages + ") · CAMPIONE: " + champName;
+          if (c.finished) {
+            const champName = c.gameMode === "teams"
+              ? (c.winningTeam === "red" ? "SQUADRA ROSSA" : "SQUADRA CIANO")
+              : (c.gameMode === "raid"
+                ? "RAID COMPLETATI: " + (c.raidWins || 0) + "/" + c.totalStages
+                : (c.champion ? c.champion.name : "Campione"));
+            cupTitleEl.textContent = "GRAN FINALE · CAMPIONE: " + champName;
           } else {
-            cupTitleEl.textContent = "Classifica Campionato · Tappa " + ev.cup.currentStage + "/" + ev.cup.totalStages;
+            cupTitleEl.textContent = "SCALATA GALATTICA · TAPPA " + c.currentStage + "/" + c.totalStages + " (" + (c.stageName || "") + ")";
           }
         }
-        const histEl = $("cup-history-pills");
-        if (histEl) {
-          histEl.innerHTML = (ev.cup.history || []).map(function (h) {
-            return '<span class="cup-stage-pill">Tappa ' + h.stage + ': <strong>' + escapeHtml(h.winnerLabel) + '</strong></span>';
-          }).join("");
+
+        const finBadge = $("cup-finale-badge");
+        if (finBadge) {
+          const nextIsFinale = !c.finished && (c.currentStage + 1 === c.totalStages);
+          const showFinBadge = nextIsFinale || !!c.isFinaleStage;
+          finBadge.classList.toggle("hidden", !showFinBadge);
+          if (showFinBadge) {
+            finBadge.textContent = nextIsFinale ? "PROSSIMA: FINALE x1.5 PT" : "FINALE · PUNTI x1.5";
+          }
         }
+
+        // 1. Mappa Orizzontale delle Tappe
+        const trackEl = $("cup-climb-track");
+        if (trackEl) {
+          trackEl.innerHTML = "";
+          const histByStage = Object.create(null);
+          (c.history || []).forEach(function (h) { histByStage[h.stage] = h; });
+          for (let s = 1; s <= c.totalStages; s++) {
+            if (s > 1) {
+              const conn = document.createElement("div");
+              conn.className = "cup-node-connector" + (s <= c.currentStage + (c.finished ? 0 : 1) ? " is-lit" : "");
+              trackEl.appendChild(conn);
+            }
+            const isDone = s <= c.currentStage;
+            const isNext = !c.finished && s === c.currentStage + 1;
+            const isFinNode = s === c.totalStages;
+            const node = document.createElement("div");
+            node.className = "cup-node" + (isDone ? " is-done" : (isNext ? " is-next" : "")) + (isFinNode ? " is-finale-node" : "");
+            const stName = getCupStageName(s, c.totalStages);
+            const iconId = isDone ? "check" : (isNext ? "rocket" : (isFinNode ? "cup_flag" : "star_badge"));
+            const subTxt = isDone
+              ? (histByStage[s] ? histByStage[s].winnerLabel : "Completata")
+              : (isNext ? "PROSSIMA" : (isFinNode ? "x1.5 PT" : "In arrivo"));
+            node.innerHTML =
+              '<span class="cup-node-step">TAPPA ' + s + '</span>' +
+              window.AstroIcons.imgHtml(iconId, "px-icon-sm", stName) +
+              '<strong class="cup-node-name">' + escapeHtml(stName) + '</strong>' +
+              '<span class="cup-node-winner">' + escapeHtml(subTxt) + '</span>';
+            trackEl.appendChild(node);
+          }
+        }
+
+        // 2. Podio 3 Gradini al Gran Finale!
+        const podiumEl = $("cup-podium-stage");
+        if (podiumEl) {
+          podiumEl.innerHTML = "";
+          if (c.finished) {
+            podiumEl.classList.remove("hidden");
+            if (c.gameMode === "teams") {
+              const winCyan = c.winningTeam !== "red";
+              const slot = document.createElement("div");
+              slot.className = "podium-slot rank-1";
+              slot.style.width = "210px";
+              slot.style.maxWidth = "90%";
+              slot.innerHTML =
+                '<div class="podium-avatar-wrap">' + window.AstroIcons.imgHtml(winCyan ? "team_cyan" : "team_red", "px-icon-mode") + '</div>' +
+                '<strong class="podium-name" style="color:' + (winCyan ? "#22e6ff" : "#ff3370") + '">' + (winCyan ? "SQUADRA CIANO" : "SQUADRA ROSSA") + '</strong>' +
+                '<div class="podium-block">' +
+                  window.AstroIcons.imgHtml("crown", "px-icon-md") +
+                  '<span class="podium-pts">' + ((c.teamWins && c.teamWins.cyan) || 0) + ' - ' + ((c.teamWins && c.teamWins.red) || 0) + '</span>' +
+                '</div>';
+              podiumEl.appendChild(slot);
+            } else {
+              const top3 = (c.ranking || []).slice(0, 3);
+              const order = top3.length >= 3 ? [1, 0, 2] : (top3.length === 2 ? [1, 0] : [0]);
+              order.forEach(function (idx) {
+                const pl = top3[idx];
+                if (!pl) return;
+                const rankNum = idx + 1;
+                const slot = document.createElement("div");
+                slot.className = "podium-slot rank-" + rankNum;
+                const avWrap = document.createElement("div");
+                avWrap.className = "podium-avatar-wrap";
+                const cv = document.createElement("canvas");
+                cv.width = rankNum === 1 ? 60 : 48;
+                cv.height = rankNum === 1 ? 60 : 48;
+                window.AstroSprites.renderAvatarToCanvas(cv, pl.avatar || "astro_krill", { crown: rankNum === 1 });
+                avWrap.appendChild(cv);
+                slot.appendChild(avWrap);
+                const nm = document.createElement("strong");
+                nm.className = "podium-name";
+                nm.textContent = pl.name;
+                slot.appendChild(nm);
+                const blk = document.createElement("div");
+                blk.className = "podium-block";
+                const medId = rankNum === 1 ? "medal_1" : (rankNum === 2 ? "medal_2" : "medal_3");
+                const scoreTxt = c.gameMode === "raid" ? ((pl.bossDamage || 0) + " dmg") : ((pl.points || 0) + " pt");
+                blk.innerHTML = window.AstroIcons.imgHtml(medId, "px-icon-md") + '<span class="podium-pts">' + scoreTxt + '</span>';
+                slot.appendChild(blk);
+                podiumEl.appendChild(slot);
+              });
+            }
+          } else {
+            podiumEl.classList.add("hidden");
+          }
+        }
+
+        // 3. Classifica Animata con Barre di Scalata & Frecce ▲/▼
         const listEl = $("cup-standings-list");
         if (listEl) {
           listEl.innerHTML = "";
-          if (ev.cup.gameMode === "teams") {
+          const pendingBarAnims = [];
+          if (c.gameMode === "teams") {
             const teamsRows = [
-              { id: "cyan", name: "Squadra Ciano", icon: "team_cyan", color: "#22e6ff", wins: (ev.cup.teamWins && ev.cup.teamWins.cyan) || 0 },
-              { id: "red", name: "Squadra Rossa", icon: "team_red", color: "#ff3370", wins: (ev.cup.teamWins && ev.cup.teamWins.red) || 0 }
+              { id: "cyan", name: "Squadra Ciano", icon: "team_cyan", color: "#22e6ff", wins: (c.teamWins && c.teamWins.cyan) || 0 },
+              { id: "red", name: "Squadra Rossa", icon: "team_red", color: "#ff3370", wins: (c.teamWins && c.teamWins.red) || 0 }
             ].sort(function (a, b) { return b.wins - a.wins; });
+            const maxW = Math.max(1, c.totalStages);
             teamsRows.forEach(function (tr, ti) {
               const rEl = document.createElement("div");
-              rEl.className = "cup-row" + (ti === 0 ? " is-leader" : "");
+              rEl.className = "cup-climb-row" + (ti === 0 ? " is-leader" : "") + (tr.id === "red" ? " is-team-red" : "");
+              const pct = Math.max(8, Math.round((tr.wins / maxW) * 100));
               rEl.innerHTML =
-                '<span>' + window.AstroIcons.imgHtml(ti === 0 ? "medal_1" : "medal_2", "px-icon-medal") + '</span>' +
-                '<span style="color:' + tr.color + '">' + window.AstroIcons.imgHtml(tr.icon, "px-icon-xs") + ' <strong>' + tr.name + '</strong></span>' +
-                '<span style="color:#ffe45e">' + tr.wins + ' vitt.</span>' +
-                '<span style="color:#94a3b8">' + ev.cup.currentStage + '/' + ev.cup.totalStages + '</span>';
+                '<div class="cup-climb-row-top">' +
+                  '<span class="cup-climb-who" style="color:' + tr.color + '">' +
+                    window.AstroIcons.imgHtml(ti === 0 ? "medal_1" : "medal_2", "px-icon-medal") +
+                    window.AstroIcons.imgHtml(tr.icon, "px-icon-sm") +
+                    '<strong>' + tr.name + '</strong>' +
+                  '</span>' +
+                  '<span class="cup-climb-nums">' +
+                    '<strong style="color:#ffe45e">' + tr.wins + ' / ' + c.totalStages + ' tappe</strong>' +
+                  '</span>' +
+                '</div>' +
+                '<div class="cup-bar-track"><div class="cup-bar-fill" style="width:0%"></div></div>';
               listEl.appendChild(rEl);
+              pendingBarAnims.push({ el: rEl.querySelector(".cup-bar-fill"), toPct: pct });
             });
           } else {
-            (ev.cup.ranking || []).forEach(function (cp, ci) {
+            const ranking = c.ranking || [];
+            const maxVal = Math.max(1, ranking.reduce(function (mx, cp) {
+              const v = c.gameMode === "raid" ? (cp.bossDamage || 0) : (cp.points || 0);
+              return v > mx ? v : mx;
+            }, 1));
+            ranking.forEach(function (cp, ci) {
               const rEl = document.createElement("div");
-              rEl.className = "cup-row" + (ci === 0 ? " is-leader" : "");
+              const isMe = cp.id === window.AstroNet.peerId;
+              rEl.className = "cup-climb-row" + (ci === 0 ? " is-leader" : "") + (isMe ? " is-me" : "");
               const med = ci === 0 ? window.AstroIcons.imgHtml("medal_1", "px-icon-medal")
                 : (ci === 1 ? window.AstroIcons.imgHtml("medal_2", "px-icon-medal")
                   : (ci === 2 ? window.AstroIcons.imgHtml("medal_3", "px-icon-medal") : "#" + (ci + 1)));
-              rEl.innerHTML =
-                '<span>' + med + '</span>' +
-                '<span><strong>' + escapeHtml(cp.name) + '</strong></span>' +
-                '<span style="color:#12f29d">' + cp.wins + ' vitt.</span>' +
-                '<span style="color:#ffe45e">' + (ev.cup.gameMode === "raid" ? (cp.bossDamage || 0) + " dmg" : (cp.points || 0) + " pt") + '</span>';
+              const curVal = c.gameMode === "raid" ? (cp.bossDamage || 0) : (cp.points || 0);
+              const prevVal = cp.prevPoints || 0;
+              const fromPct = Math.max(4, Math.min(100, Math.round((prevVal / maxVal) * 100)));
+              const toPct = Math.max(6, Math.min(100, Math.round((curVal / maxVal) * 100)));
+              const delta = cp.rankDelta || 0;
+              const deltaHtml = c.currentStage > 1
+                ? (delta > 0
+                  ? '<span class="cup-rank-delta up">▲ +' + delta + '</span>'
+                  : (delta < 0 ? '<span class="cup-rank-delta down">▼ ' + delta + '</span>' : '<span class="cup-rank-delta same">•</span>'))
+                : "";
+              const gainHtml = (cp.lastGain || 0) > 0
+                ? '<span class="cup-gain-pill">+' + cp.lastGain + (c.gameMode === "raid" ? " dmg" : " pt") + '</span>'
+                : "";
+              const topDiv = document.createElement("div");
+              topDiv.className = "cup-climb-row-top";
+              const whoSpan = document.createElement("span");
+              whoSpan.className = "cup-climb-who";
+              whoSpan.innerHTML = med;
+              const miniAv = document.createElement("canvas");
+              miniAv.width = 26;
+              miniAv.height = 26;
+              window.AstroSprites.renderAvatarToCanvas(miniAv, cp.avatar || "astro_krill");
+              whoSpan.appendChild(miniAv);
+              const nameStrong = document.createElement("strong");
+              nameStrong.textContent = cp.name;
+              whoSpan.appendChild(nameStrong);
+              if (deltaHtml) {
+                const dWrap = document.createElement("span");
+                dWrap.innerHTML = deltaHtml;
+                whoSpan.appendChild(dWrap.firstChild);
+              }
+              topDiv.appendChild(whoSpan);
+
+              const numsSpan = document.createElement("span");
+              numsSpan.className = "cup-climb-nums";
+              numsSpan.innerHTML =
+                gainHtml +
+                '<span style="color:#12f29d">' + cp.wins + 'v</span>' +
+                '<strong style="color:#ffe45e">' + curVal + (c.gameMode === "raid" ? " dmg" : " pt") + '</strong>';
+              topDiv.appendChild(numsSpan);
+              rEl.appendChild(topDiv);
+
+              const track = document.createElement("div");
+              track.className = "cup-bar-track";
+              const fill = document.createElement("div");
+              fill.className = "cup-bar-fill";
+              fill.style.width = fromPct + "%";
+              track.appendChild(fill);
+              rEl.appendChild(track);
               listEl.appendChild(rEl);
+              pendingBarAnims.push({ el: fill, toPct: toPct });
             });
           }
+          // Anima le barre della scalata sul frame successivo per un effetto sorpasso fluido!
+          requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+              pendingBarAnims.forEach(function (item) {
+                if (item.el) item.el.style.width = item.toPct + "%";
+              });
+            });
+          });
         }
-        if (nextCupBtn) {
-          const canAdvance = !!(room && room.isHost && !ev.cup.finished);
-          nextCupBtn.classList.toggle("hidden", !canAdvance);
-          if (canAdvance) {
-            nextCupBtn.textContent = "Prossima Tappa (" + (ev.cup.currentStage + 1) + "/" + ev.cup.totalStages + ") →";
+
+        // 4. Auto-Avvio immediato tra le tappe (o Nuova Coppa alla fine!)
+        if (!c.finished) {
+          startCupAutoCountdown(c.autoStartSec || CUP_AUTO_START_SEC, c.nextStageName || ("TAPPA " + (c.currentStage + 1)));
+          if (nextCupBtn) nextCupBtn.classList.add("hidden");
+        } else {
+          if (nextCupBtn) {
+            const canRestartCup = !!(room && room.isHost);
+            nextCupBtn.classList.toggle("hidden", !canRestartCup);
+            if (canRestartCup) nextCupBtn.textContent = "Nuova Coppa →";
           }
         }
       } else {
         cupBox.classList.add("hidden");
+        if (spotlightBox) spotlightBox.classList.remove("hidden");
         if (nextCupBtn) nextCupBtn.classList.add("hidden");
       }
     }
@@ -7696,6 +8011,14 @@
       });
     }
 
+    if ($("btn-mode-cup")) {
+      $("btn-mode-cup").addEventListener("click", function () {
+        window.AstroAudio.unlock();
+        window.AstroAudio.playClick();
+        createHostedRoom("cup", { gameMode: "ffa", cupStages: 3 });
+      });
+    }
+
     if ($("btn-mode-raid")) {
       $("btn-mode-raid").addEventListener("click", function () {
         window.AstroAudio.unlock();
@@ -8263,12 +8586,39 @@
       window.AstroAudio.playClick();
     });
 
-    if ($("btn-next-cup-stage")) {
-      $("btn-next-cup-stage").addEventListener("click", function () {
+    if ($("btn-cup-go-now")) {
+      $("btn-cup-go-now").addEventListener("click", function () {
         if (!room || !room.isHost || !room.cup || room.cup.finished) return;
         window.AstroAudio.playClick();
-        room.cup.currentStage = Math.min(room.cup.totalStages, (room.cup.currentStage || 1) + 1);
-        hostStartMatch();
+        hostLaunchNextCupStageNow();
+      });
+    }
+
+    if ($("btn-cup-pause")) {
+      $("btn-cup-pause").addEventListener("click", function () {
+        if (!room || !room.isHost) return;
+        window.AstroAudio.playClick();
+        cupAutoPaused = !cupAutoPaused;
+        updateCupAutoBarUI();
+        broadcastRoomPacket({
+          type: "CUP_AUTO_SYNC",
+          paused: cupAutoPaused,
+          remainingSec: cupAutoRemainingSec
+        });
+      });
+    }
+
+    if ($("btn-next-cup-stage")) {
+      $("btn-next-cup-stage").addEventListener("click", function () {
+        if (!room || !room.isHost) return;
+        window.AstroAudio.playClick();
+        clearCupAutoTimer();
+        if (room.cup && !room.cup.finished) {
+          hostLaunchNextCupStageNow();
+        } else {
+          room.cup = null;
+          hostStartMatch();
+        }
       });
     }
 
