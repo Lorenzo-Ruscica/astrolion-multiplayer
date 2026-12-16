@@ -1192,10 +1192,6 @@
 
     enterLobbyScreen();
     addChatLine("Sistema", "Stanza " + code + " pronta.");
-
-    if (mode === "quick" || mode === "accel" || mode === "ranked") {
-      startMatchmakingCountdown();
-    }
   }
 
   function startMatchmakingCountdown() {
@@ -1579,7 +1575,7 @@
   // ==================== LOBBY UI ====================
   function enterLobbyScreen() {
     $("lobby-chat-feed").innerHTML = "";
-    if (!room.isHost || room.mode === "custom") {
+    if ($("matchmaking-banner")) {
       $("matchmaking-banner").classList.add("hidden");
     }
     switchScreen("screen-lobby");
@@ -1713,7 +1709,7 @@
     }
 
     const isHost = room.isHost;
-    $("host-bot-controls").classList.toggle("hidden", !isHost || room.mode === "ranked");
+    $("host-bot-controls").classList.toggle("hidden", !isHost);
     $("btn-start-match").classList.toggle("hidden", !isHost);
     $("client-wait-msg").classList.toggle("hidden", isHost);
     $("btn-start-match").disabled = room.players.length < 2;
@@ -8039,7 +8035,6 @@
       window.AstroAudio.playClick();
       const names = room.players.map(function (p) { return p.name; });
       const newBot = window.AstroBots.createBotPlayer(names, room.settings.botSkill);
-      newBot.powerId = window.AstroExtras ? window.AstroExtras.pickRandomPowerId() : "shield_burst";
       newBot.team = pickBalancedTeam(room.players);
       room.players.push(newBot);
       syncLobbyToClients();
