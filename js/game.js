@@ -378,10 +378,6 @@
   let hostTickInterval = null;
   let cancelActiveBotFn = null;
   let activeHangarTab = "avatars";
-  let ghostCooldownUntil = 0;
-  let ghostSelectedTargetId = null;
-  let ghostUiTickInterval = null;
-  let ghostGlitchTimer = null;
   const CUP_AUTO_START_SEC = 7;
   let cupAutoTimer = null;
   let cupAutoRemainingSec = 0;
@@ -928,7 +924,6 @@
         me.trail = profile.trail || "classic";
         me.frame = profile.frame || "classic";
         me.title = profile.title || "";
-        me.powerId = profile.selectedPower || "shield_burst";
       }
       syncLobbyToClients();
     } else {
@@ -937,8 +932,7 @@
         avatar: profile.avatar,
         trail: profile.trail || "classic",
         frame: profile.frame || "classic",
-        title: profile.title || "",
-        powerId: profile.selectedPower || "shield_burst"
+        title: profile.title || ""
       });
     }
   }
@@ -1113,7 +1107,6 @@
       trail: profile.trail || "classic",
       frame: profile.frame || "classic",
       title: profile.title || "",
-      powerId: profile.selectedPower || "shield_burst",
       team: "cyan",
       elo: profile.elo,
       isBot: false,
@@ -1126,11 +1119,7 @@
     cancelMegaBots();
     if (modIntroTimer) { clearTimeout(modIntroTimer); modIntroTimer = null; }
     if (nextSeqTimer) { clearTimeout(nextSeqTimer); nextSeqTimer = null; }
-    if (ghostUiTickInterval) { clearInterval(ghostUiTickInterval); ghostUiTickInterval = null; }
-    if (ghostGlitchTimer) { clearTimeout(ghostGlitchTimer); ghostGlitchTimer = null; }
     clearCupAutoTimer();
-    const shellEl = document.querySelector(".arena-shell");
-    if (shellEl) shellEl.classList.remove("ghost-glitched");
     hideModIntroOverlay();
     if ($("input-answer")) $("input-answer").type = "text";
     if (hostTickInterval) { clearInterval(hostTickInterval); hostTickInterval = null; }
@@ -1254,7 +1243,6 @@
         ? (profile.elo >= 1220 ? "hard" : (profile.elo < 940 ? "easy" : "normal"))
         : room.settings.botSkill;
       const botObj = window.AstroBots.createBotPlayer(existingNames, skill);
-      botObj.powerId = window.AstroExtras ? window.AstroExtras.pickRandomPowerId() : "shield_burst";
       botObj.team = pickBalancedTeam(room.players);
       room.players.push(botObj);
     }
@@ -1398,7 +1386,6 @@
             trail: pkt.player.trail || "classic",
             frame: pkt.player.frame || "classic",
             title: pkt.player.title || "",
-            powerId: pkt.player.powerId || "shield_burst",
             team: pickBalancedTeam(room.players),
             elo: pkt.player.elo || 1000,
             isBot: false,
@@ -1443,12 +1430,6 @@
           pl.team = pkt.team === "red" ? "red" : "cyan";
           syncLobbyToClients();
         }
-      } else if (pkt.type === "SET_POWER" && room.state === "LOBBY" && pkt.powerId) {
-        const pl = room.players.find(function (p) { return p.id === senderId; });
-        if (pl && window.AstroExtras) {
-          pl.powerId = window.AstroExtras.getPowerById(pkt.powerId).id;
-          syncLobbyToClients();
-        }
       } else if (pkt.type === "PLAYER_COSMETICS_SYNC" && room.state === "LOBBY") {
         const pl = room.players.find(function (p) { return p.id === senderId; });
         if (pl) {
@@ -1456,13 +1437,12 @@
           if (typeof pkt.trail === "string") pl.trail = pkt.trail;
           if (typeof pkt.frame === "string") pl.frame = pkt.frame;
           if (typeof pkt.title === "string") pl.title = pkt.title;
-          if (typeof pkt.powerId === "string") pl.powerId = pkt.powerId;
           syncLobbyToClients();
         }
       } else if (pkt.type === "USE_POWER" && room.state === "PLAYING") {
         hostProcessPowerUse(senderId);
-      } else if (pkt.type === "GHOST_SABOTAGE" && room.state === "PLAYING") {
-        hostProcessGhostSabotage(senderId, pkt.actionId, pkt.targetId);
+      } else if (pkt.type === "GHOST_MOD_PICK" && room.state === "PLAYING") {
+        hostProcessGhostModPick(senderId, pkt.seqNum, pkt.modId);
       } else if (pkt.type === "SUBMIT_ANSWER" && room.state === "PLAYING") {
         if (room.match && room.match.phase === "MEGA_RACE") {
           hostProcessMegaAnswer(senderId, pkt.answer);
@@ -1527,6 +1507,9 @@
       room.match.activeModifier = pkt.activeModifier || null;
       room.match.direction = pkt.direction || 1;
       room.match.modSpeedMult = pkt.modSpeedMult || 1.0;
+      if (!pkt.modifiersEnabled) {
+        room.match.ghostOffer = null;
+      }
       if (pkt.resumeTurn && room.match.phase === "MOD_INTRO") {
         applyTurnResumeEvent({
           sequenceNum: room.match.sequenceNum,
@@ -1536,6 +1519,7 @@
       } else {
         updateModifierUI();
         updateHolderStripUI();
+        updateGhostPanelUI();
       }
     } else if (pkt.type === "FORCED_MODIFIER" && room.match) {
       applyForcedModifierEvent(pkt);
@@ -1560,13 +1544,16 @@
       applyNewSequenceEvent(pkt);
     } else if (pkt.type === "POWERS_SYNC" && room.match) {
       room.match.powersEnabled = !!pkt.powersEnabled;
-      updatePowerButtonUI();
+      if (pkt.roundPowers) {
+        applyRoundPowersMap(room.match, pkt.roundPowers);
+      }
+      updatePowerButtonUI(true);
     } else if (pkt.type === "POWER_USED" && room.match) {
       applyPowerUsedEvent(pkt);
     } else if (pkt.type === "POWER_HINT" && pkt.targetId === window.AstroNet.peerId) {
       showPowerHintFeedback(pkt.hintText);
-    } else if (pkt.type === "GHOST_SABOTAGE_FX" && room.match) {
-      applyGhostSabotageEvent(pkt);
+    } else if (pkt.type === "GHOST_OFFER_UPDATE" && room.match) {
+      applyGhostOfferUpdateEvent(pkt);
     } else if (pkt.type === "CUP_AUTO_SYNC") {
       cupAutoPaused = !!pkt.paused;
       if (typeof pkt.remainingSec === "number") cupAutoRemainingSec = pkt.remainingSec;
@@ -1658,17 +1645,13 @@
         info.className = "slot-info";
         const tag = p.isHost ? "Host" : (p.isBot ? "Bot" : "Giocatore");
         const tObj = window.AstroExtras ? window.AstroExtras.getTitleById(p.title) : null;
-        const pObj = (room.settings.powers !== false && window.AstroExtras)
-          ? window.AstroExtras.getPowerById(p.powerId)
-          : null;
         const teamBadgeHtml = showTeamPill
           ? '<span class="slot-team-pill" style="color:' + (p.team === "red" ? "#ff3370" : "#22e6ff") + '">' +
               window.AstroIcons.imgHtml(p.team === "red" ? "team_red" : "team_cyan", "px-icon-xs") +
               (p.team === "red" ? " ROSSA" : " CIANO") + '</span>'
           : "";
         const badgesHtml = teamBadgeHtml +
-          (tObj && tObj.label ? '<span class="slot-title-pill" style="color:' + tObj.color + '">' + escapeHtml(tObj.label) + '</span>' : '') +
-          (pObj ? '<span class="slot-power-pill" title="' + escapeHtml(pObj.fullName) + '">' + window.AstroIcons.imgHtml(pObj.icon, "px-icon-xs", pObj.name) + ' ' + escapeHtml(pObj.name) + '</span>' : '');
+          (tObj && tObj.label ? '<span class="slot-title-pill" style="color:' + tObj.color + '">' + escapeHtml(tObj.label) + '</span>' : '');
         info.innerHTML =
           '<span class="slot-name">' + escapeHtml(p.name) + '</span>' +
           '<span class="slot-sub">' + tag + ' · ' + (p.elo || 1000) + ' Elo</span>' +
@@ -1763,50 +1746,6 @@
       $("chk-powers").checked = room.settings.powers !== false;
       $("chk-powers").disabled = !isHost;
     }
-    renderLobbyPowerPicker();
-  }
-
-  function renderLobbyPowerPicker() {
-    const bar = $("lobby-power-bar");
-    const grid = $("lobby-power-grid");
-    const descEl = $("lobby-power-desc");
-    if (!bar || !grid || !window.AstroExtras) return;
-
-    const enabled = room && room.settings && room.settings.powers !== false;
-    bar.classList.toggle("hidden", !enabled);
-    if (!enabled) return;
-
-    const myPlayer = room ? room.players.find(function (p) { return p.id === window.AstroNet.peerId; }) : null;
-    const selectedId = (myPlayer && myPlayer.powerId) || profile.selectedPower || "shield_burst";
-    const selObj = window.AstroExtras.getPowerById(selectedId);
-    if (descEl) descEl.textContent = selObj ? selObj.desc : "";
-
-    grid.innerHTML = "";
-    window.AstroExtras.POWERS.forEach(function (pw) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "power-pick-btn" + (pw.id === selectedId ? " active" : "");
-      btn.title = pw.fullName + " — " + pw.desc;
-      btn.innerHTML = window.AstroIcons.imgHtml(pw.icon, "px-icon-sm", pw.name) + '<span>' + escapeHtml(pw.name) + '</span>';
-      btn.addEventListener("click", function () {
-        window.AstroAudio.playClick();
-        profile.selectedPower = pw.id;
-        saveProfile();
-        if (room && room.state === "LOBBY") {
-          if (room.isHost) {
-            const me = room.players.find(function (p) { return p.id === window.AstroNet.peerId; });
-            if (me) me.powerId = pw.id;
-            syncLobbyToClients();
-          } else {
-            const me = room.players.find(function (p) { return p.id === window.AstroNet.peerId; });
-            if (me) me.powerId = pw.id;
-            renderLobbyPowerPicker();
-            sendRoomPacket({ type: "SET_POWER", powerId: pw.id });
-          }
-        }
-      });
-      grid.appendChild(btn);
-    });
   }
 
   function updateSegmentedControl(containerId, activeVal, enabled) {
@@ -2637,9 +2576,8 @@
         trail: p.trail || "classic",
         frame: p.frame || "classic",
         title: p.title || "",
-        powerId: p.powerId || (window.AstroExtras ? window.AstroExtras.pickRandomPowerId() : "shield_burst"),
+        powerId: null,
         powerUsed: false,
-        _lastGhostAt: 0,
         team: p.team === "red" ? "red" : "cyan",
         bossDamage: 0,
         elo: p.elo || 1000,
@@ -2711,7 +2649,8 @@
       modifiersEnabled: modifiersOn,
       powersEnabled: powersOn,
       activeModifier: initMod,
-      ghostCurseNextRound: null,
+      ghostOffer: null,
+      _ghostOfferLastSeq: 0,
       _botPowerCheckedKey: "",
       _lastModId: initMod ? initMod.id : null,
       _lastMidModPass: 0,
@@ -2729,6 +2668,9 @@
       _fuseRemainingMs: fuseMs,
       heat: 0.08
     };
+
+    // Assegna subito 1 potere casuale a ogni giocatore per il Round 1 (se Poteri attivi)
+    hostRollRoundPowers(room.match);
 
     broadcastRoomPacket({ type: "MATCH_START", match: buildPublicMatchSnapshot() });
     enterArenaScreen();
@@ -3016,6 +2958,7 @@
       modifiersEnabled: !!m.modifiersEnabled,
       powersEnabled: m.powersEnabled !== false,
       activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
+      ghostOffer: m.ghostOffer ? JSON.parse(JSON.stringify(m.ghostOffer)) : null,
       isEscalating: !!m.isEscalating,
       heat: m.heat
     };
@@ -3108,40 +3051,129 @@
     }, 80);
   }
 
-  // ==================== POTERI ATTIVI & SABOTAGGIO FANTASMA (v34) ====================
-  function buildCursedModifierById(modId, players, catId) {
+  // ==================== POTERI CASUALI PER ROUND & SCELTA MODIFICATORE FANTASMA (v38) ====================
+  function hostRollRoundPowers(m) {
+    const map = Object.create(null);
+    if (!m || !Array.isArray(m.players)) return map;
+    if (!m.powersEnabled || !window.AstroExtras) {
+      m.players.forEach(function (p) {
+        p.powerId = null;
+        p.powerUsed = true;
+      });
+      return map;
+    }
+    m.players.forEach(function (p) {
+      if (!p.alive) {
+        p.powerId = null;
+        p.powerUsed = true;
+        return;
+      }
+      const nextId = window.AstroExtras.pickRandomPowerId(p.powerId);
+      p.powerId = nextId;
+      p.powerUsed = false; // 1 solo utilizzo valido in questo round; se non usato viene sostituito al prossimo!
+      map[p.id] = nextId;
+    });
+    return map;
+  }
+
+  function applyRoundPowersMap(m, roundPowers) {
+    if (!m || !Array.isArray(m.players)) return;
+    if (!m.powersEnabled || !roundPowers) {
+      m.players.forEach(function (p) {
+        if (!m.powersEnabled || !p.alive) {
+          p.powerId = null;
+          p.powerUsed = true;
+        }
+      });
+      return;
+    }
+    m.players.forEach(function (p) {
+      if (p.alive && roundPowers[p.id]) {
+        p.powerId = roundPowers[p.id];
+        p.powerUsed = false;
+      } else if (!p.alive) {
+        p.powerId = null;
+        p.powerUsed = true;
+      }
+    });
+  }
+
+  function buildGhostModifierById(modId) {
     const map = {
-      zero_g: {
-        id: "zero_g", icon: "🙃", title: "ARENA CAPOVOLTA",
-        desc: "Schermo a testa in giù a 180°!", color: "#df57f7", sound: "default", stageClass: "mod-zero-g", turnsLeft: 3
-      },
-      password_input: {
-        id: "password_input", icon: "🔒", title: "SCRITTURA NASCOSTA (••••)",
-        desc: "Mentre scrivi vedi solo pallini: fidati della tastiera!", color: "#df57f7", sound: "default", stageClass: "", turnsLeft: 3
-      },
-      reverse: {
-        id: "reverse", icon: "🔄", title: "GIRO AL CONTRARIO",
-        desc: "La bomba gira in senso antiorario!", color: "#df57f7", sound: "default", stageClass: "mod-reverse", turnsLeft: 0
-      },
-      turbo: {
-        id: "turbo", icon: "⚡", title: "BOMBA VELOCE 1.55x",
-        desc: "La miccia corre molto più veloce!", color: "#ff8c24", sound: "danger", stageClass: "mod-turbo", turnsLeft: 3
+      double_pts: {
+        id: "double_pts", icon: "💎", title: "PUNTI x2",
+        desc: "Tutte le risposte valgono punti e frammenti doppi!",
+        color: "#ffe45e", sound: "heal", stageClass: "mod-double", turnsLeft: 0
       },
       blackout: {
         id: "blackout", icon: "🙈", title: "PAROLE NASCOSTE",
-        desc: "Risposte già usate oscurate: vai a memoria!", color: "#5b7aff", sound: "default", stageClass: "", turnsLeft: 0
+        desc: "Risposte già usate oscurate: vai a memoria!",
+        color: "#5b7aff", sound: "default", stageClass: "", turnsLeft: 0
+      },
+      heal_hunt: {
+        id: "heal_hunt", icon: "💚", title: "RISPOSTA RARA = +1 ♥",
+        desc: "Prima risposta da 60+ pt cura +1 vita (o +50 pt)",
+        color: "#12f29d", sound: "heal", stageClass: "", turnsLeft: 0, healedDone: false
+      },
+      common_boomerang: {
+        id: "common_boomerang", icon: "⚠️", title: "PAROLA BANALE = TOCCA ANCORA A TE",
+        desc: "Se dai una risposta Comune (10 pt) devi risponderne un'altra!",
+        color: "#ffc425", sound: "danger", stageClass: "", turnsLeft: 0
+      },
+      hidden_fuse: {
+        id: "hidden_fuse", icon: "💣", title: "MICCIA NASCOSTA",
+        desc: "La bomba non cambia colore né accelera i beep: tensione pura!",
+        color: "#94a3b8", sound: "danger", stageClass: "mod-hidden-fuse", turnsLeft: 0
+      },
+      no_buffer: {
+        id: "no_buffer", icon: "⏳", title: "NIENTE SCUDO 8 SECONDI",
+        desc: "Passando la bomba il tempo residuo NON si rialza a 8 secondi!",
+        color: "#fb7185", sound: "danger", stageClass: "mod-no-buffer", turnsLeft: 0
+      },
+      rare_shield: {
+        id: "rare_shield", icon: "🛡️", title: "RISPOSTA RARA = SCUDO",
+        desc: "Con una risposta Molto Rara (85+) pari la tua prossima esplosione!",
+        color: "#22e6ff", sound: "heal", stageClass: "", turnsLeft: 0
+      },
+      steal_points: {
+        id: "steal_points", icon: "💰", title: "RISPOSTA RARA = RUBA 50 PT",
+        desc: "Ogni risposta Rara (60+) ruba 50 punti al primo in classifica!",
+        color: "#ffe45e", sound: "heal", stageClass: "mod-double", turnsLeft: 0
       },
       blink_prompt: {
         id: "blink_prompt", icon: "🔦", title: "DOMANDA A INTERMITTENZA",
-        desc: "La domanda sparisce e riappare ogni 2 secondi!", color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0
+        desc: "La domanda sparisce e riappare ogni 2 secondi!",
+        color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0
+      },
+      turbo: {
+        id: "turbo", icon: "⚡", title: "BOMBA VELOCE 1.55x",
+        desc: "La miccia corre molto più veloce!",
+        color: "#ff8c24", sound: "danger", stageClass: "mod-turbo", turnsLeft: 0
+      },
+      zero_g: {
+        id: "zero_g", icon: "🙃", title: "ARENA CAPOVOLTA",
+        desc: "Schermo a testa in giù a 180°!",
+        color: "#df57f7", sound: "default", stageClass: "mod-zero-g", turnsLeft: 0
+      },
+      password_input: {
+        id: "password_input", icon: "🔒", title: "SCRITTURA NASCOSTA (••••)",
+        desc: "Mentre scrivi vedi solo pallini: fidati della tastiera!",
+        color: "#df57f7", sound: "default", stageClass: "", turnsLeft: 0
+      },
+      reverse: {
+        id: "reverse", icon: "🔄", title: "GIRO AL CONTRARIO",
+        desc: "La bomba gira in senso antiorario!",
+        color: "#df57f7", sound: "default", stageClass: "mod-reverse", turnsLeft: 0
       },
       random_target: {
         id: "random_target", icon: "🎲", title: "TURNI A CASO",
-        desc: "La bomba salta su un giocatore casuale!", color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0
+        desc: "La bomba salta su un giocatore casuale!",
+        color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0
       },
       critical_bomb: {
         id: "critical_bomb", icon: "☠️", title: "BOMBA -2 VITE",
-        desc: "Se esplode toglie 2 ♥ invece di 1!", color: "#ff3370", sound: "danger", stageClass: "mod-critical", turnsLeft: 0
+        desc: "Se esplode toglie 2 ♥ invece di 1!",
+        color: "#ff3370", sound: "danger", stageClass: "mod-critical", turnsLeft: 0
       }
     };
     return map[modId] ? Object.assign({}, map[modId]) : null;
@@ -3177,7 +3209,7 @@
   function hostProcessPowerUse(playerId) {
     if (!room || !room.isHost || !room.match || !window.AstroExtras) return;
     const m = room.match;
-    if (!m.powersEnabled || m.phase !== "TURN") return;
+    if (!m.powersEnabled || m.phase !== "TURN" || m.isMegaRound) return;
 
     const pIdx = m.players.findIndex(function (p) { return p.id === playerId; });
     if (pIdx === -1) return;
@@ -3381,20 +3413,20 @@
     focusInputIfMyTurn();
   }
 
-  function updatePowerButtonUI() {
+  function updatePowerButtonUI(triggerFreshAnim) {
     const btn = $("btn-use-power");
     if (!btn || !window.AstroExtras) return;
-    if (!room || !room.match || !room.match.powersEnabled || room.match.phase === "ENDED") {
+    if (!room || !room.match || !room.match.powersEnabled || room.match.phase === "ENDED" || room.match.isMegaRound) {
       btn.classList.add("hidden");
       return;
     }
     const m = room.match;
     const me = m.players.find(function (p) { return p.id === window.AstroNet.peerId; });
-    if (!me || !me.alive) {
+    if (!me || !me.alive || !me.powerId) {
       btn.classList.add("hidden");
       return;
     }
-    const pw = window.AstroExtras.getPowerById(me.powerId || profile.selectedPower);
+    const pw = window.AstroExtras.getPowerById(me.powerId);
     if (!pw) {
       btn.classList.add("hidden");
       return;
@@ -3412,273 +3444,141 @@
       btn.classList.add("is-used");
       btn.disabled = true;
       btn.innerHTML = window.AstroIcons.imgHtml(pw.icon, "px-icon-xs", pw.name) + "<span>Usato</span>";
-      btn.title = pw.fullName + " (già usato in questa partita)";
+      btn.title = pw.fullName + " — già usato in questo round (nuovo potere al prossimo round!)";
     } else if (canActivate) {
       btn.classList.add("is-ready");
       btn.disabled = false;
       btn.innerHTML = window.AstroIcons.imgHtml(pw.icon, "px-icon-xs", pw.name) + "<span>" + escapeHtml(pw.name) + "</span>";
-      btn.title = pw.fullName + " — " + pw.desc;
+      btn.title = pw.fullName + " (1 uso in questo round) — " + pw.desc;
     } else {
       btn.classList.add("is-wait");
       btn.disabled = true;
       btn.innerHTML = window.AstroIcons.imgHtml(pw.icon, "px-icon-xs", pw.name) + "<span>" + escapeHtml(pw.name) + "</span>";
       btn.title = pw.id === "shield_burst" && me.shield
         ? "Hai già uno Scudo attivo!"
-        : (pw.turnOnly ? "Usabile nel tuo turno (" + pw.fullName + ")" : "Attendi il turno attivo");
+        : (pw.turnOnly ? "Usabile nel tuo turno (" + pw.fullName + " · 1 uso in questo round)" : "Attendi il turno attivo");
+    }
+
+    if (triggerFreshAnim) {
+      btn.classList.remove("is-fresh-roll");
+      void btn.offsetWidth;
+      btn.classList.add("is-fresh-roll");
     }
   }
 
-  function spawnMeteorStormFX(targetIdx) {
-    const geo = getArenaGeometry();
-    const w = geo.w || 1280;
-    const h = geo.h || 760;
-    for (let i = 0; i < 18; i++) {
-      arenaFx.meteors.push({
-        x: Math.random() * (w + 260) - 60,
-        y: -40 - Math.random() * 340,
-        vx: -(6.5 + Math.random() * 5.0),
-        vy: 6.2 + Math.random() * 4.8,
-        size: 6 + Math.floor(Math.random() * 5),
-        life: 65 + Math.floor(Math.random() * 45),
-        color: i % 2 === 0 ? "#ff9f1c" : "#ff3370"
-      });
+  function resolveGhostOfferWinner(offer) {
+    if (!offer) return null;
+    if (offer.lockedModId) {
+      return { modId: offer.lockedModId, voterName: offer.lockedByName || "Fantasmi" };
     }
-    if (typeof targetIdx === "number" && targetIdx >= 0) {
-      spawnSeatBurst(targetIdx, "#ff9f1c", 18);
-    }
+    const votes = offer.votes || {};
+    const counts = Object.create(null);
+    let maxVotes = 0;
+    Object.keys(votes).forEach(function (pid) {
+      const mid = votes[pid];
+      if (!mid) return;
+      counts[mid] = (counts[mid] || 0) + 1;
+      if (counts[mid] > maxVotes) maxVotes = counts[mid];
+    });
+    if (maxVotes <= 0) return null;
+    const leaders = Object.keys(counts).filter(function (mid) { return counts[mid] === maxVotes; });
+    const winId = leaders[Math.floor(secureRandFloat() * leaders.length)];
+    return { modId: winId, voterName: "Fantasmi" };
   }
 
-  function hostProcessGhostSabotage(ghostId, actionId, targetId) {
-    if (!room || !room.isHost || !room.match || !window.AstroExtras) return;
-    const m = room.match;
-    if (m.phase === "ENDED") return;
-
-    const gIdx = m.players.findIndex(function (p) { return p.id === ghostId; });
-    if (gIdx === -1) return;
-    const ghost = m.players[gIdx];
-    if (ghost.alive) return; // Solo i giocatori eliminati possono sabotare!
-
-    const now = Date.now();
-    if (now - (ghost._lastGhostAt || 0) < window.AstroExtras.GHOST_COOLDOWN_MS - 600) return;
-
-    const act = window.AstroExtras.getGhostActionById(actionId);
-    if (!act) return;
-
+  function hostRollGhostOfferForRound(m) {
+    if (!m || !m.modifiersEnabled || m.isMegaRound || !window.AstroExtras) {
+      if (m) m.ghostOffer = null;
+      return null;
+    }
     const alivePlayers = m.players.filter(function (p) { return p.alive; });
-    if (alivePlayers.length === 0) return;
-
-    let target = alivePlayers.find(function (p) { return p.id === targetId; });
-    if (!target) {
-      target = m.players[m.holderIndex] && m.players[m.holderIndex].alive ? m.players[m.holderIndex] : alivePlayers[0];
+    const humanGhosts = m.players.filter(function (p) { return !p.alive && !p.isBot; });
+    if (alivePlayers.length < 2 || humanGhosts.length === 0) {
+      m.ghostOffer = null;
+      return null;
     }
-    const targetIdx = m.players.findIndex(function (p) { return p.id === target.id; });
 
-    ghost._lastGhostAt = now;
+    // Possibilità CASUALE (non ogni round!): probabilità ridotta se il round precedente aveva già l'offerta
+    const wasPrevOffer = m._ghostOfferLastSeq === (m.sequenceNum - 1);
+    const chance = wasPrevOffer
+      ? (window.AstroExtras.GHOST_OFFER_CONSECUTIVE_CHANCE || 0.16)
+      : (window.AstroExtras.GHOST_OFFER_CHANCE || 0.45);
+    if (secureRandFloat() > chance) {
+      m.ghostOffer = null;
+      return null;
+    }
 
-    // In modalità Raid Boss Co-op, i Fantasmi AIUTANO la squadra contro il Boss!
-    let raidGhostBossDmg = 0;
-    let raidGhostShielded = false;
-    let raidGhostTimeAdded = false;
-    let raidBossDefeated = false;
-    let curseApplied = false;
+    const hasMultiHeart = alivePlayers.some(function (p) { return p.hearts >= 2; });
+    const options = window.AstroExtras.pickGhostModOptions(3, {
+      aliveCount: alivePlayers.length,
+      hasMultiHeart: hasMultiHeart,
+      excludeId: m.activeModifier ? m.activeModifier.id : m._lastModId
+    });
+    if (!options || options.length < 3) {
+      m.ghostOffer = null;
+      return null;
+    }
 
-    if (m.gameMode === "raid") {
-      if (act.id === "meteor_storm") {
-        raidGhostBossDmg = 30;
-        m.bossHp = Math.max(0, m.bossHp - raidGhostBossDmg);
-        ghost.bossDamage = (ghost.bossDamage || 0) + raidGhostBossDmg;
-        const ratio = m.bossMaxHp > 0 ? (m.bossHp / m.bossMaxHp) : 0;
-        m.bossPhase = ratio <= 0.30 ? 3 : (ratio <= 0.60 ? 2 : 1);
-        raidBossDefeated = m.bossHp <= 0;
-      } else if (act.id === "screen_glitch") {
-        m._fuseRemainingMs += 2500;
-        if (m._fuseRemainingMs > m._fuseTotalMs) m._fuseTotalMs = m._fuseRemainingMs;
-        raidGhostTimeAdded = true;
-      } else {
-        target.shield = true;
-        raidGhostShielded = true;
+    m._ghostOfferLastSeq = m.sequenceNum;
+    m.ghostOffer = {
+      seqNum: m.sequenceNum,
+      options: options,
+      votes: {},
+      lockedModId: null,
+      lockedByName: null
+    };
+    return m.ghostOffer;
+  }
+
+  function hostProcessGhostModPick(ghostId, seqNum, modId) {
+    if (!room || !room.isHost || !room.match) return;
+    const m = room.match;
+    if (m.phase === "ENDED" || !m.modifiersEnabled || !m.ghostOffer) return;
+    const offer = m.ghostOffer;
+    if (offer.seqNum !== seqNum || offer.lockedModId) return;
+
+    const ghost = m.players.find(function (p) { return p.id === ghostId; });
+    if (!ghost || ghost.alive) return; // Solo gli eliminati (Fantasmi) possono scegliere!
+
+    const validOpt = offer.options.find(function (o) { return o.id === modId; });
+    if (!validOpt) return;
+
+    if (!offer.votes) offer.votes = {};
+    offer.votes[ghost.id] = modId;
+
+    // Se tutti i fantasmi umani hanno espresso la scelta (es. 1 solo fantasma -> lock immediato!)
+    const humanGhosts = m.players.filter(function (p) { return !p.alive && !p.isBot; });
+    const allVoted = humanGhosts.length > 0 && humanGhosts.every(function (g) { return !!offer.votes[g.id]; });
+    if (allVoted) {
+      const winner = resolveGhostOfferWinner(offer);
+      if (winner) {
+        offer.lockedModId = winner.modId;
+        offer.lockedByName = humanGhosts.length === 1 ? ghost.name : "Fantasmi";
       }
-    } else if (act.id === "chaos_curse" && m.modifiersEnabled) {
-      const mods = window.AstroExtras.GHOST_CURSE_MOD_IDS;
-      const chosenModId = mods[Math.floor(Math.random() * mods.length)];
-      m.ghostCurseNextRound = {
-        ghostName: ghost.name,
-        modId: chosenModId
-      };
-      curseApplied = true;
     }
 
     const ev = {
-      type: "GHOST_SABOTAGE_FX",
-      ghostId: ghost.id,
-      ghostIndex: gIdx,
-      ghostName: ghost.name,
-      actionId: act.id,
-      targetId: target.id,
-      targetIndex: targetIdx,
-      targetName: target.name,
-      curseApplied: curseApplied,
-      raidMode: m.gameMode === "raid",
-      raidGhostBossDmg: raidGhostBossDmg,
-      raidGhostShielded: raidGhostShielded,
-      raidGhostTimeAdded: raidGhostTimeAdded,
-      bossHp: m.bossHp,
-      bossMaxHp: m.bossMaxHp,
-      bossPhase: m.bossPhase
+      type: "GHOST_OFFER_UPDATE",
+      ghostOffer: JSON.parse(JSON.stringify(offer))
     };
-    applyGhostSabotageEvent(ev);
+    applyGhostOfferUpdateEvent(ev);
     broadcastRoomPacket(ev);
-
-    if (raidBossDefeated) {
-      m.phase = "BOSS_DEFEATED";
-      if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
-      if (nextSeqTimer) clearTimeout(nextSeqTimer);
-      nextSeqTimer = setTimeout(function () {
-        nextSeqTimer = null;
-        if (!room || !room.isHost || room.state !== "PLAYING") return;
-        const mvp = m.players.slice().sort(function (a, b) { return (b.bossDamage || 0) - (a.bossDamage || 0); })[0] || ghost;
-        hostFinishMatch(mvp, false, { raidVictory: true });
-      }, 2100);
-    }
   }
 
-  function applyGhostSabotageEvent(ev) {
+  function applyGhostOfferUpdateEvent(ev) {
     if (!room || !room.match) return;
-    const m = room.match;
-    const gIdx = typeof ev.ghostIndex === "number"
-      ? ev.ghostIndex
-      : m.players.findIndex(function (p) { return p.id === ev.ghostId; });
-    const tIdx = typeof ev.targetIndex === "number"
-      ? ev.targetIndex
-      : m.players.findIndex(function (p) { return p.id === ev.targetId; });
-    const isMeTarget = ev.targetId === window.AstroNet.peerId;
-    const isMeGhost = ev.ghostId === window.AstroNet.peerId;
-
-    if (isMeGhost && window.AstroExtras) {
-      ghostCooldownUntil = Date.now() + window.AstroExtras.GHOST_COOLDOWN_MS;
-      updateGhostSabotageUI();
-    }
-
-    if (ev.raidMode) {
-      if (typeof ev.bossHp === "number") m.bossHp = ev.bossHp;
-      if (typeof ev.bossPhase === "number") m.bossPhase = ev.bossPhase;
-      const geo = getArenaGeometry();
-      if (ev.actionId === "meteor_storm") {
-        if (gIdx !== -1) {
-          arenaFx.ghostBeams.push({ fromIdx: gIdx, toIdx: -1, color: "#ff9f1c", life: 30, maxLife: 30 });
-        }
-        spawnMeteorStormFX(-1);
-        arenaFx.bossHitUntil = Date.now() + 340;
-        triggerBossBarHitFlash();
-        spawnShockwave(geo.cx, geo.cy, "#ff9f1c", 230, 8.0, 4);
-        arenaFx.floatingTexts.push({ x: geo.cx, y: geo.cy - 22, dy: 0, text: "☄️ -" + (ev.raidGhostBossDmg || 30) + " HP!", color: "#ffe45e", big: true, life: 58 });
-        showArenaFloatingBanner("👻 Fantasma " + escapeHtml(ev.ghostName) + " colpisce il Boss (-" + (ev.raidGhostBossDmg || 30) + " HP)!", "#ff9f1c", 2300);
-        window.AstroAudio.playModifier("danger");
-      } else if (ev.actionId === "screen_glitch") {
-        if (gIdx !== -1) {
-          arenaFx.ghostBeams.push({ fromIdx: gIdx, toIdx: -1, color: "#22e6ff", life: 30, maxLife: 30 });
-        }
-        spawnShockwave(geo.cx, geo.cy, "#22e6ff", 240, 7.2, 4);
-        showArenaFloatingBanner("👻 Fantasma " + escapeHtml(ev.ghostName) + " rallenta il Boss (+2.5s)!", "#22e6ff", 2200);
-        window.AstroAudio.playModifier("freeze");
-      } else {
-        if (tIdx !== -1 && m.players[tIdx]) {
-          m.players[tIdx].shield = true;
-          spawnSeatBurst(tIdx, "#12f29d", 18);
-          spawnFloatingCombatText(tIdx, "🛡️ SCUDO!", "#12f29d", true);
-        }
-        if (gIdx !== -1) {
-          arenaFx.ghostBeams.push({ fromIdx: gIdx, toIdx: tIdx, color: "#12f29d", life: 30, maxLife: 30 });
-        }
-        showArenaFloatingBanner("👻 Fantasma " + escapeHtml(ev.ghostName) + " dona uno SCUDO a " + escapeHtml(ev.targetName) + "!", "#12f29d", 2300);
-        window.AstroAudio.playModifier("heal");
-      }
-      refreshArenaHUD();
-      return;
-    }
-
-    const beamColor = ev.actionId === "meteor_storm"
-      ? "#ff9f1c"
-      : (ev.actionId === "screen_glitch" ? "#22e6ff" : "#df57f7");
-
-    if (gIdx !== -1) {
-      arenaFx.ghostBeams.push({
-        fromIdx: gIdx,
-        toIdx: ev.actionId === "chaos_curse" ? -1 : tIdx,
-        color: beamColor,
-        life: 32,
-        maxLife: 32
-      });
-    }
-
-    if (ev.actionId === "meteor_storm") {
-      spawnMeteorStormFX(tIdx);
-      if (tIdx !== -1) spawnFloatingCombatText(tIdx, "☄️ METEORITI!", "#ff9f1c", true);
-      showArenaFloatingBanner(
-        "👻 " + escapeHtml(ev.ghostName) + " lancia METEORITI su " + escapeHtml(ev.targetName) + "!",
-        "#ff9f1c",
-        2400
-      );
-      if (isMeTarget) {
-        triggerArenaFlash("#ff9f1c", 0.22);
-        triggerScreenShake();
-      }
-      window.AstroAudio.playModifier("danger");
-    } else if (ev.actionId === "screen_glitch") {
-      if (tIdx !== -1) {
-        spawnSeatBurst(tIdx, "#22e6ff", 16);
-        spawnFloatingCombatText(tIdx, "📡 GLITCH!", "#22e6ff", true);
-      }
-      showArenaFloatingBanner(
-        "👻 " + escapeHtml(ev.ghostName) + " manda un GLITCH a " + escapeHtml(ev.targetName) + "!",
-        "#22e6ff",
-        2400
-      );
-      if (isMeTarget) {
-        const shellEl = document.querySelector(".arena-shell");
-        if (shellEl) {
-          shellEl.classList.add("ghost-glitched");
-          if (ghostGlitchTimer) clearTimeout(ghostGlitchTimer);
-          ghostGlitchTimer = setTimeout(function () {
-            shellEl.classList.remove("ghost-glitched");
-            ghostGlitchTimer = null;
-          }, 3800);
-        }
-        triggerArenaFlash("#22e6ff", 0.20);
-      }
-      window.AstroAudio.playModifier("default");
-    } else {
-      const geo = getArenaGeometry();
-      spawnShockwave(geo.cx, geo.cy, "#df57f7", 300, 7.8, 4);
-      if (ev.curseApplied) {
-        showArenaFloatingBanner(
-          "🔮 Fantasma " + escapeHtml(ev.ghostName) + " maledice il prossimo round!",
-          "#df57f7",
-          2600
-        );
-      } else {
-        if (tIdx !== -1) {
-          spawnSeatBurst(tIdx, "#df57f7", 18);
-          spawnFloatingCombatText(tIdx, "👻 BOO!", "#df57f7", true);
-        }
-        showArenaFloatingBanner(
-          "👻 Fantasma " + escapeHtml(ev.ghostName) + " spaventa " + escapeHtml(ev.targetName) + "!",
-          "#df57f7",
-          2400
-        );
-        if (isMeTarget) triggerScreenShake();
-      }
-      window.AstroAudio.playModifier("danger");
-    }
+    room.match.ghostOffer = ev.ghostOffer || null;
+    updateGhostPanelUI();
   }
 
-  function updateGhostSabotageUI() {
+  function updateGhostPanelUI() {
     const bar = $("ghost-sabotage-bar");
     const form = $("answer-form");
-    const targetsRow = $("ghost-targets-row");
-    const actionsRow = $("ghost-actions-row");
-    const cdBadge = $("ghost-cooldown-badge");
-    if (!bar || !form || !window.AstroExtras) return;
+    const headingEl = $("ghost-bar-heading");
+    const pillEl = $("ghost-status-pill");
+    const waitEl = $("ghost-wait-msg");
+    const choicesEl = $("ghost-mod-choices");
+    if (!bar || !form) return;
 
     const m = room && room.match;
     const me = m ? m.players.find(function (p) { return p.id === window.AstroNet.peerId; }) : null;
@@ -3686,109 +3586,104 @@
 
     bar.classList.toggle("hidden", !isGhostMode);
     form.classList.toggle("hidden", isGhostMode);
+    if (!isGhostMode) return;
 
-    if (!isGhostMode) {
-      if (ghostUiTickInterval) {
-        clearInterval(ghostUiTickInterval);
-        ghostUiTickInterval = null;
+    const offer = m.ghostOffer;
+    if (!m.modifiersEnabled) {
+      if (headingEl) headingEl.textContent = "MODALITÀ FANTASMA";
+      if (pillEl) {
+        pillEl.textContent = "SPETTATORE";
+        pillEl.className = "ghost-cd-pill";
       }
+      if (waitEl) {
+        waitEl.textContent = "Sei eliminato · I modificatori sono disattivati in questa stanza.";
+        waitEl.classList.remove("hidden");
+      }
+      if (choicesEl) choicesEl.classList.add("hidden");
       return;
     }
 
-    if (!ghostUiTickInterval) {
-      ghostUiTickInterval = setInterval(function () {
-        if (!room || !room.match || room.match.phase === "ENDED") {
-          clearInterval(ghostUiTickInterval);
-          ghostUiTickInterval = null;
-          return;
-        }
-        updateGhostSabotageUI();
-      }, 300);
+    if (!offer || !Array.isArray(offer.options) || offer.options.length === 0) {
+      if (headingEl) headingEl.textContent = "MODALITÀ FANTASMA";
+      if (pillEl) {
+        pillEl.textContent = "IN ATTESA";
+        pillEl.className = "ghost-cd-pill";
+      }
+      if (waitEl) {
+        waitEl.textContent = "Nessuna scelta in questo round · A caso potrai scegliere il prossimo modificatore!";
+        waitEl.classList.remove("hidden");
+      }
+      if (choicesEl) choicesEl.classList.add("hidden");
+      return;
     }
 
-    const aliveList = m.players.filter(function (p) { return p.alive; });
-    if (aliveList.length > 0) {
-      const stillAlive = aliveList.some(function (p) { return p.id === ghostSelectedTargetId; });
-      if (!stillAlive) {
-        const holder = m.players[m.holderIndex];
-        ghostSelectedTargetId = (holder && holder.alive) ? holder.id : aliveList[0].id;
+    const myId = window.AstroNet.peerId;
+    const myVote = offer.votes ? offer.votes[myId] : null;
+    const locked = !!offer.lockedModId;
+
+    if (headingEl) {
+      headingEl.textContent = locked
+        ? "FANTASMA · MODIFICATORE PRONTO!"
+        : "FANTASMA · SCEGLI IL PROSSIMO MODIFICATORE";
+    }
+    if (pillEl) {
+      if (locked) {
+        pillEl.textContent = "SCELTO ✓";
+        pillEl.className = "ghost-cd-pill is-done";
+      } else if (myVote) {
+        pillEl.textContent = "VOTATO ✓";
+        pillEl.className = "ghost-cd-pill is-done";
+      } else {
+        pillEl.textContent = "SCEGLI 1 SU 3";
+        pillEl.className = "ghost-cd-pill is-active";
       }
     }
+    if (waitEl) waitEl.classList.add("hidden");
 
-    const remMs = Math.max(0, ghostCooldownUntil - Date.now());
-    const cooling = remMs > 0;
-    if (cdBadge) {
-      cdBadge.textContent = cooling ? Math.ceil(remMs / 1000) + "s" : "PRONTO!";
-      cdBadge.classList.toggle("cooling", cooling);
-    }
-
-    if (targetsRow) {
-      const tKey = aliveList.map(function (p) { return p.id + ":" + (p.id === ghostSelectedTargetId ? "1" : "0"); }).join("|");
-      if (targetsRow.dataset.renderKey !== tKey) {
-        targetsRow.dataset.renderKey = tKey;
-        targetsRow.innerHTML = '<span class="ghost-target-label">Bersaglio:</span>';
-        aliveList.forEach(function (pl) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "ghost-target-btn" + (pl.id === ghostSelectedTargetId ? " active" : "");
-          btn.textContent = pl.name;
-          btn.addEventListener("click", function () {
-            window.AstroAudio.playClick();
-            ghostSelectedTargetId = pl.id;
-            targetsRow.dataset.renderKey = "";
-            updateGhostSabotageUI();
-          });
-          targetsRow.appendChild(btn);
+    if (choicesEl) {
+      choicesEl.classList.remove("hidden");
+      const voteCounts = Object.create(null);
+      if (offer.votes) {
+        Object.keys(offer.votes).forEach(function (pid) {
+          const mid = offer.votes[pid];
+          if (mid) voteCounts[mid] = (voteCounts[mid] || 0) + 1;
         });
       }
-    }
-
-    if (actionsRow) {
-      const aKey = (cooling ? "1" : "0") + "|" + (m.modifiersEnabled ? "1" : "0") + "|" + (m.gameMode || "ffa");
-      if (actionsRow.dataset.renderKey !== aKey) {
-        actionsRow.dataset.renderKey = aKey;
-        actionsRow.innerHTML = "";
-        window.AstroExtras.GHOST_ACTIONS.forEach(function (act) {
+      const rKey = offer.seqNum + "|" + (offer.lockedModId || "") + "|" + (myVote || "") + "|" + JSON.stringify(voteCounts);
+      if (choicesEl.dataset.renderKey !== rKey) {
+        choicesEl.dataset.renderKey = rKey;
+        choicesEl.innerHTML = "";
+        offer.options.forEach(function (opt) {
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className = "ghost-act-btn";
-          btn.disabled = cooling || aliveList.length === 0;
-          let label = act.name;
-          let iconKey = act.icon;
-          let tip = act.desc;
-          if (m.gameMode === "raid") {
-            if (act.id === "meteor_storm") {
-              label = "Attacca -30 HP";
-              tip = "Colpisce il Boss Supernova per 30 danni!";
-            } else if (act.id === "screen_glitch") {
-              label = "Rallenta +2.5s";
-              tip = "Rallenta la bomba del Boss regalando +2.5 secondi alla squadra!";
-            } else {
-              label = "Scuda Alleato";
-              iconKey = "shield";
-              tip = "Dona uno Scudo Energetico al compagno selezionato!";
-            }
-          } else if (act.id === "chaos_curse" && !m.modifiersEnabled) {
-            label = "Spaventa";
-          }
-          btn.title = tip;
-          btn.innerHTML = window.AstroIcons.imgHtml(iconKey, "px-icon-sm", label) + '<span>' + escapeHtml(label) + '</span>';
+          const isWinner = locked && offer.lockedModId === opt.id;
+          const isMyPick = !locked && myVote === opt.id;
+          const isMuted = (locked && !isWinner) || (!locked && !!myVote && !isMyPick);
+          btn.className = "ghost-mod-card" + (isWinner ? " is-winner" : "") + (isMyPick ? " is-voted" : "") + (isMuted ? " is-muted" : "");
+          btn.disabled = locked;
+          const vCnt = voteCounts[opt.id] || 0;
+          const badgeTxt = isWinner
+            ? "PROSSIMO ROUND!"
+            : (vCnt > 0 ? (vCnt + (vCnt === 1 ? " voto" : " voti")) : "");
+          btn.innerHTML =
+            window.AstroIcons.imgHtml(opt.icon || "dice", "px-icon-sm", opt.title) +
+            '<strong class="ghost-mod-title" style="color:' + (opt.color || "#ffffff") + '">' + escapeHtml(opt.title) + '</strong>' +
+            '<span class="ghost-mod-desc">' + escapeHtml(opt.shortDesc || "") + '</span>' +
+            (badgeTxt ? '<span class="ghost-mod-vote-pill">' + escapeHtml(badgeTxt) + '</span>' : '');
           btn.addEventListener("click", function () {
-            if (Date.now() < ghostCooldownUntil) return;
+            if (locked) return;
             window.AstroAudio.playClick();
-            ghostCooldownUntil = Date.now() + window.AstroExtras.GHOST_COOLDOWN_MS;
-            if (room.isHost) {
-              hostProcessGhostSabotage(window.AstroNet.peerId, act.id, ghostSelectedTargetId);
+            if (room && room.isHost) {
+              hostProcessGhostModPick(myId, offer.seqNum, opt.id);
             } else {
               sendRoomPacket({
-                type: "GHOST_SABOTAGE",
-                actionId: act.id,
-                targetId: ghostSelectedTargetId
+                type: "GHOST_MOD_PICK",
+                seqNum: offer.seqNum,
+                modId: opt.id
               });
             }
-            updateGhostSabotageUI();
           });
-          actionsRow.appendChild(btn);
+          choicesEl.appendChild(btn);
         });
       }
     }
@@ -4275,6 +4170,7 @@
     m._fuseTotalMs = MEGA_DURATION_MS;
     m._fuseRemainingMs = MEGA_DURATION_MS;
     m.heat = 0.08;
+    m.ghostOffer = null;
 
     const megaSeqPayload = {
       type: "NEW_SEQUENCE",
@@ -4291,7 +4187,8 @@
       speedMult: 1.0,
       modSpeedMult: 1.0,
       direction: 1,
-      activeModifier: Object.assign({}, m.activeModifier)
+      activeModifier: Object.assign({}, m.activeModifier),
+      ghostOffer: null
     };
 
     applyNewSequenceEvent(megaSeqPayload);
@@ -4645,9 +4542,12 @@
     const nextSeqNum = m.sequenceNum + 1;
     const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
 
-    // Raro evento speciale: 🌟 MEGA DOMANDA a risposta unica (dal round 2+, max 1 a partita)
+    const hasGhostPick = !!resolveGhostOfferWinner(m.ghostOffer);
+
+    // Raro evento speciale: 🌟 MEGA DOMANDA a risposta unica (dal round 2+, max 1 a partita, mai se i fantasmi hanno scelto un modificatore)
     const shouldTriggerMega =
       m.modifiersEnabled &&
+      !hasGhostPick &&
       !m._megaQuestionDone &&
       nextSeqNum >= 2 &&
       aliveCount >= 2 &&
@@ -4667,11 +4567,14 @@
     const prevHadAnyMod = !!m._hadAnyModInSeq;
     const roundsDry = prevHadAnyMod ? 0 : (m._roundsWithoutMod || 0);
     let nextMod = null;
-    if (m.ghostCurseNextRound && m.modifiersEnabled) {
-      const curse = m.ghostCurseNextRound;
-      m.ghostCurseNextRound = null;
-      nextMod = buildCursedModifierById(curse.modId, m.players, cat.id);
-      if (nextMod) nextMod.cursedBy = curse.ghostName;
+    const prevGhostPick = resolveGhostOfferWinner(m.ghostOffer);
+    m.ghostOffer = null;
+    if (prevGhostPick && m.modifiersEnabled) {
+      nextMod = buildGhostModifierById(prevGhostPick.modId);
+      if (nextMod) {
+        nextMod.chosenByGhosts = true;
+        nextMod.ghostVoterName = prevGhostPick.voterName || "Fantasmi";
+      }
     }
     if (!nextMod) {
       nextMod = rollRoundModifier(m.players, cat.id, m._lastModId, m.modifiersEnabled, nextSeqNum, roundsDry, !!m._hadRoundMod);
@@ -4710,6 +4613,11 @@
     m._fuseRemainingMs = newFuse;
     m.heat = 0.08;
 
+    // 1. Assegna nuovi Poteri casuali per questo round (se non usati nel round prima, si perdono!)
+    const roundPowers = hostRollRoundPowers(m);
+    // 2. Eventualmente (casualmente, non ogni round!) proponi 3 modificatori ai Fantasmi
+    hostRollGhostOfferForRound(m);
+
     const seqPayload = {
       type: "NEW_SEQUENCE",
       sequenceNum: m.sequenceNum,
@@ -4722,7 +4630,9 @@
       speedMult: m.speedMult,
       modSpeedMult: m.modSpeedMult,
       direction: m.direction,
-      activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null
+      activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
+      roundPowers: roundPowers,
+      ghostOffer: m.ghostOffer ? JSON.parse(JSON.stringify(m.ghostOffer)) : null
     };
 
     applyNewSequenceEvent(seqPayload);
@@ -5273,11 +5183,6 @@
     arenaFx.passBolt = null;
     arenaFx.flashAlpha = 0;
     arenaFx.explodingUntil = 0;
-    ghostCooldownUntil = 0;
-    ghostSelectedTargetId = null;
-    if (ghostGlitchTimer) { clearTimeout(ghostGlitchTimer); ghostGlitchTimer = null; }
-    const shellEl = document.querySelector(".arena-shell");
-    if (shellEl) shellEl.classList.remove("ghost-glitched");
 
     $("used-answers-list").innerHTML = "";
     if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
@@ -5573,7 +5478,7 @@
     updateModifierUI();
     updateHolderStripUI();
     updatePowerButtonUI();
-    updateGhostSabotageUI();
+    updateGhostPanelUI();
     syncPixelKeyboardState();
     syncUsedWordsDrawerVisibility();
   }
@@ -6074,6 +5979,10 @@
     m.modSpeedMult = typeof ev.modSpeedMult === "number" ? ev.modSpeedMult : 1.0;
     m.direction = ev.direction || 1;
     m.activeModifier = ev.activeModifier || null;
+    m.ghostOffer = ev.ghostOffer || null;
+    if (ev.roundPowers) {
+      applyRoundPowersMap(m, ev.roundPowers);
+    }
     m.liveTypingText = "";
     m.usedCanonicalMap = Object.create(null);
     m.usedWordsList = [];
@@ -6091,11 +6000,17 @@
     }
 
     refreshArenaHUD();
+    if (ev.roundPowers && m.powersEnabled) {
+      updatePowerButtonUI(true);
+    }
     focusInputIfMyTurn();
 
     if (m.phase === "MOD_INTRO" && m.activeModifier) {
+      const modKicker = m.isMegaRound
+        ? "🌟 EVENTO RARISSIMO! 🌟"
+        : (m.activeModifier.chosenByGhosts ? "👻 SCELTO DAI FANTASMI!" : "MODIFICATORE DEL ROUND");
       showModIntroOverlay({
-        kicker: m.isMegaRound ? "🌟 EVENTO RARISSIMO! 🌟" : "MODIFICATORE DEL ROUND",
+        kicker: modKicker,
         icon: m.activeModifier.icon,
         title: m.activeModifier.title,
         desc: m.activeModifier.desc,
@@ -6187,291 +6102,369 @@
     saveProfile();
     refreshProfileUI();
 
+    const isCup = !!(ev.cup && ev.cup.active);
+    const c = isCup ? ev.cup : null;
+    const isCupFinale = !!(c && c.finished);
+
+    let heroKicker = "";
     let resTitle = "";
     let resSub = "";
-    if (gm === "teams" && ev.winningTeam) {
+    let heroAvatarId = "astro_krill";
+    let heroCrown = true;
+
+    const spotlightPlayer = (isCupFinale && c && c.champion)
+      ? c.champion
+      : (ev.winner || ev.standings[0] || null);
+    heroAvatarId = spotlightPlayer ? (spotlightPlayer.avatar || "astro_krill") : "astro_krill";
+
+    if (isCupFinale) {
+      heroKicker = "🏆 GRAN FINALE COPPA · " + c.totalStages + " TAPPE";
+      if (gm === "teams") {
+        const winRed = c.winningTeam === "red";
+        resTitle = (winRed ? "🟥 " : "🟦 ") + "CAMPIONE: " + (winRed ? "SQUADRA ROSSA" : "SQUADRA CIANO");
+        resSub = "Tappe vinte " + ((c.teamWins && c.teamWins.cyan) || 0) + " - " + ((c.teamWins && c.teamWins.red) || 0) + " · " + ev.totalPlayers + " giocatori";
+      } else if (gm === "raid") {
+        resTitle = "🏆 RAID COMPLETATI: " + (c.raidWins || 0) + "/" + c.totalStages;
+        resSub = (spotlightPlayer ? "MVP: " + spotlightPlayer.name + " · " : "") + ev.totalPlayers + " eroi";
+        heroCrown = (c.raidWins || 0) > 0;
+      } else {
+        const champName = c.champion ? c.champion.name : "Campione";
+        const iAmChamp = !!(c.champion && c.champion.id === window.AstroNet.peerId);
+        resTitle = iAmChamp ? "🏆 SEI IL CAMPIONE!" : "👑 " + champName;
+        resSub = (c.champion ? (c.champion.points || 0) + " pt totali · " + (c.champion.wins || 0) + " tappe vinte · " : "") + ev.totalPlayers + " giocatori";
+      }
+    } else if (gm === "teams" && ev.winningTeam) {
       const teamLabel = ev.winningTeam === "red" ? "SQUADRA ROSSA" : "SQUADRA CIANO";
       const teamIcon = ev.winningTeam === "red" ? "🟥" : "🟦";
+      heroKicker = isCup ? ("🏆 COPPA · TAPPA " + c.currentStage + "/" + c.totalStages + " (" + (c.stageName || "") + ")") : "PARTITA A SQUADRE";
       resTitle = teamIcon + " Vince " + teamLabel + "!";
       resSub = (iWon ? "Vittoria di squadra! · " : "Sconfitta · ") + ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round";
     } else if (gm === "raid") {
-      resTitle = ev.raidVictory ? "🏆 BOSS SUPERNOVA SCONFITTO!" : "👹 IL BOSS HA VINTO!";
+      heroKicker = isCup ? ("🏆 COPPA RAID · TAPPA " + c.currentStage + "/" + c.totalStages) : "RAID SUPERNOVA";
+      resTitle = ev.raidVictory ? "🏆 BOSS SCONFITTO!" : "👹 IL BOSS HA VINTO!";
       resSub = ev.raidVictory
-        ? "Raid completato in " + ev.sequencesPlayed + " round · " + ev.totalPlayers + " eroi!"
-        : "Boss rimasto con " + (ev.bossHpRemaining || 0) + "/" + (ev.bossMaxHp || 0) + " HP · " + ev.sequencesPlayed + " round";
+        ? "Completato in " + ev.sequencesPlayed + " round" + (spotlightPlayer ? " · MVP: " + spotlightPlayer.name : "")
+        : "Boss rimasto a " + (ev.bossHpRemaining || 0) + "/" + (ev.bossMaxHp || 0) + " HP · " + ev.sequencesPlayed + " round";
+      heroCrown = !!ev.raidVictory;
     } else {
+      heroKicker = isCup
+        ? ("🏆 COPPA · TAPPA " + c.currentStage + "/" + c.totalStages + " (" + (c.stageName || "") + ")")
+        : (ev.wonByMega ? "🌟 MEGA DOMANDA" : (iWon ? "VITTORIA" : "FINE PARTITA"));
       resTitle = iWon
-        ? (ev.wonByMega ? "🌟 Vittoria con MEGA DOMANDA!" : "🏆 Hai vinto!")
+        ? "🏆 Hai vinto!"
         : "👑 Vince " + (ev.winner ? ev.winner.name : "il campione");
-      resSub = (ev.wonByMega ? "🌟 Risolta la Mega Domanda! · " : "") +
-        ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round";
+      const winnerStats = spotlightPlayer
+        ? (spotlightPlayer.answersCount + " risp. · " + (spotlightPlayer.points || 0) + " pt · ")
+        : "";
+      resSub = winnerStats + ev.totalPlayers + " giocatori · " + ev.sequencesPlayed + " round";
     }
 
-    $("results-winner-title").innerHTML = window.AstroIcons.emojifyText(resTitle, "px-icon-lg");
+    const heroBox = $("results-hero");
+    if (heroBox) heroBox.classList.toggle("is-cup-finale", isCupFinale);
+    if ($("results-kicker")) {
+      $("results-kicker").innerHTML = window.AstroIcons.emojifyText(heroKicker, "px-icon-xs");
+    }
+    $("results-winner-title").innerHTML = window.AstroIcons.emojifyText(resTitle, "px-icon-md");
     $("results-subtitle").innerHTML = window.AstroIcons.emojifyText(resSub, "px-icon-xs");
 
-    const spotlightPlayer = ev.winner || ev.standings[0] || null;
     window.AstroSprites.renderAvatarToCanvas(
       $("winner-avatar-canvas"),
-      spotlightPlayer ? spotlightPlayer.avatar : "astro_krill",
-      { crown: gm !== "raid" || !!ev.raidVictory }
+      heroAvatarId,
+      { crown: heroCrown }
     );
-    $("winner-name-display").textContent = gm === "raid"
-      ? (spotlightPlayer ? "MVP Raid: " + spotlightPlayer.name : "Boss Supernova")
-      : (spotlightPlayer ? spotlightPlayer.name : "—");
-    $("winner-stats-line").textContent = spotlightPlayer
-      ? (gm === "raid"
-        ? (spotlightPlayer.bossDamage || 0) + " danni al Boss · " + spotlightPlayer.answersCount + " risposte"
-        : spotlightPlayer.answersCount + " risposte · " + (spotlightPlayer.points || 0) + " punti")
-      : "";
 
     const eloSign = eloDelta >= 0 ? "+" + eloDelta : String(eloDelta);
     $("results-rewards-row").innerHTML =
       '<span class="reward-chip">+' + earnedShards + ' ' + window.AstroIcons.imgHtml("shard", "px-icon-xs") + '</span>' +
       (gm === "ffa" ? '<span class="reward-chip">Elo ' + eloSign + ' (' + profile.elo + ')</span>' : '');
 
-    // SCALATA GALATTICA: Mappa Tappe + Auto-Avvio + Podio Finale + Barre Animate!
-    const cupBox = $("cup-standings-box");
+    // SCALATA GALATTICA + PODIO + CLASSIFICA UNIFICATA (v38 pulita, nessuna tabella duplicata!)
     const nextCupBtn = $("btn-next-cup-stage");
-    const spotlightBox = $("winner-spotlight-box");
+    const trackEl = $("cup-climb-track");
+    const podiumEl = $("cup-podium-stage");
+    const cupListEl = $("cup-standings-list");
+    const tableEl = $("results-standings");
+    const primaryCard = document.querySelector(".results-primary-card");
+    const primaryTitleEl = $("results-primary-title");
+    const finBadge = $("cup-finale-badge");
+
     clearCupAutoTimer();
-    if (cupBox) {
-      if (ev.cup && ev.cup.active) {
-        const c = ev.cup;
-        cupBox.classList.remove("hidden");
-        if (spotlightBox) spotlightBox.classList.toggle("hidden", !!c.finished);
+    if (primaryCard) primaryCard.classList.toggle("is-cup-active", isCup);
 
-        const cupTitleEl = $("cup-standings-title");
-        if (cupTitleEl) {
-          if (c.finished) {
-            const champName = c.gameMode === "teams"
-              ? (c.winningTeam === "red" ? "SQUADRA ROSSA" : "SQUADRA CIANO")
-              : (c.gameMode === "raid"
-                ? "RAID COMPLETATI: " + (c.raidWins || 0) + "/" + c.totalStages
-                : (c.champion ? c.champion.name : "Campione"));
-            cupTitleEl.textContent = "GRAN FINALE · CAMPIONE: " + champName;
-          } else {
-            cupTitleEl.textContent = "SCALATA GALATTICA · TAPPA " + c.currentStage + "/" + c.totalStages + " (" + (c.stageName || "") + ")";
-          }
+    if (isCup && c) {
+      if (primaryTitleEl) {
+        primaryTitleEl.textContent = isCupFinale ? "Podio & Classifica Coppa" : "Scalata Galattica";
+      }
+      if (finBadge) {
+        const nextIsFinale = !c.finished && (c.currentStage + 1 === c.totalStages);
+        const showFinBadge = nextIsFinale || !!c.isFinaleStage;
+        finBadge.classList.toggle("hidden", !showFinBadge);
+        if (showFinBadge) {
+          finBadge.textContent = nextIsFinale ? "PROSSIMA: FINALE x1.5" : "FINALE · x1.5 PT";
         }
+      }
 
-        const finBadge = $("cup-finale-badge");
-        if (finBadge) {
-          const nextIsFinale = !c.finished && (c.currentStage + 1 === c.totalStages);
-          const showFinBadge = nextIsFinale || !!c.isFinaleStage;
-          finBadge.classList.toggle("hidden", !showFinBadge);
-          if (showFinBadge) {
-            finBadge.textContent = nextIsFinale ? "PROSSIMA: FINALE x1.5 PT" : "FINALE · PUNTI x1.5";
+      // 1. Percorso Compatto Tappe in cima
+      if (trackEl) {
+        trackEl.classList.remove("hidden");
+        trackEl.innerHTML = "";
+        const histByStage = Object.create(null);
+        (c.history || []).forEach(function (h) { histByStage[h.stage] = h; });
+        for (let s = 1; s <= c.totalStages; s++) {
+          if (s > 1) {
+            const conn = document.createElement("div");
+            conn.className = "cup-node-connector" + (s <= c.currentStage + (c.finished ? 0 : 1) ? " is-lit" : "");
+            trackEl.appendChild(conn);
           }
+          const isDone = s <= c.currentStage;
+          const isNext = !c.finished && s === c.currentStage + 1;
+          const isFinNode = s === c.totalStages;
+          const node = document.createElement("div");
+          node.className = "cup-node" + (isDone ? " is-done" : (isNext ? " is-next" : "")) + (isFinNode ? " is-finale-node" : "");
+          const stName = getCupStageName(s, c.totalStages);
+          const iconId = isDone ? "check" : (isNext ? "rocket" : (isFinNode ? "cup_flag" : "star_badge"));
+          const subTxt = isDone
+            ? (histByStage[s] ? histByStage[s].winnerLabel : "OK")
+            : (isNext ? "PROSSIMA" : (isFinNode ? "x1.5 PT" : "Tappa " + s));
+          node.innerHTML =
+            window.AstroIcons.imgHtml(iconId, "px-icon-sm", stName) +
+            '<div class="cup-node-text">' +
+              '<strong class="cup-node-name">' + s + '. ' + escapeHtml(stName) + '</strong>' +
+              '<span class="cup-node-winner">' + escapeHtml(subTxt) + '</span>' +
+            '</div>';
+          trackEl.appendChild(node);
         }
+      }
 
-        // 1. Mappa Orizzontale delle Tappe
-        const trackEl = $("cup-climb-track");
-        if (trackEl) {
-          trackEl.innerHTML = "";
-          const histByStage = Object.create(null);
-          (c.history || []).forEach(function (h) { histByStage[h.stage] = h; });
-          for (let s = 1; s <= c.totalStages; s++) {
-            if (s > 1) {
-              const conn = document.createElement("div");
-              conn.className = "cup-node-connector" + (s <= c.currentStage + (c.finished ? 0 : 1) ? " is-lit" : "");
-              trackEl.appendChild(conn);
-            }
-            const isDone = s <= c.currentStage;
-            const isNext = !c.finished && s === c.currentStage + 1;
-            const isFinNode = s === c.totalStages;
-            const node = document.createElement("div");
-            node.className = "cup-node" + (isDone ? " is-done" : (isNext ? " is-next" : "")) + (isFinNode ? " is-finale-node" : "");
-            const stName = getCupStageName(s, c.totalStages);
-            const iconId = isDone ? "check" : (isNext ? "rocket" : (isFinNode ? "cup_flag" : "star_badge"));
-            const subTxt = isDone
-              ? (histByStage[s] ? histByStage[s].winnerLabel : "Completata")
-              : (isNext ? "PROSSIMA" : (isFinNode ? "x1.5 PT" : "In arrivo"));
-            node.innerHTML =
-              '<span class="cup-node-step">TAPPA ' + s + '</span>' +
-              window.AstroIcons.imgHtml(iconId, "px-icon-sm", stName) +
-              '<strong class="cup-node-name">' + escapeHtml(stName) + '</strong>' +
-              '<span class="cup-node-winner">' + escapeHtml(subTxt) + '</span>';
-            trackEl.appendChild(node);
-          }
-        }
-
-        // 2. Podio 3 Gradini al Gran Finale!
-        const podiumEl = $("cup-podium-stage");
-        if (podiumEl) {
-          podiumEl.innerHTML = "";
-          if (c.finished) {
-            podiumEl.classList.remove("hidden");
-            if (c.gameMode === "teams") {
-              const winCyan = c.winningTeam !== "red";
-              const slot = document.createElement("div");
-              slot.className = "podium-slot rank-1";
-              slot.style.width = "210px";
-              slot.style.maxWidth = "90%";
-              slot.innerHTML =
-                '<div class="podium-avatar-wrap">' + window.AstroIcons.imgHtml(winCyan ? "team_cyan" : "team_red", "px-icon-mode") + '</div>' +
-                '<strong class="podium-name" style="color:' + (winCyan ? "#22e6ff" : "#ff3370") + '">' + (winCyan ? "SQUADRA CIANO" : "SQUADRA ROSSA") + '</strong>' +
-                '<div class="podium-block">' +
-                  window.AstroIcons.imgHtml("crown", "px-icon-md") +
-                  '<span class="podium-pts">' + ((c.teamWins && c.teamWins.cyan) || 0) + ' - ' + ((c.teamWins && c.teamWins.red) || 0) + '</span>' +
-                '</div>';
-              podiumEl.appendChild(slot);
-            } else {
-              const top3 = (c.ranking || []).slice(0, 3);
-              const order = top3.length >= 3 ? [1, 0, 2] : (top3.length === 2 ? [1, 0] : [0]);
-              order.forEach(function (idx) {
-                const pl = top3[idx];
-                if (!pl) return;
-                const rankNum = idx + 1;
-                const slot = document.createElement("div");
-                slot.className = "podium-slot rank-" + rankNum;
-                const avWrap = document.createElement("div");
-                avWrap.className = "podium-avatar-wrap";
-                const cv = document.createElement("canvas");
-                cv.width = rankNum === 1 ? 60 : 48;
-                cv.height = rankNum === 1 ? 60 : 48;
-                window.AstroSprites.renderAvatarToCanvas(cv, pl.avatar || "astro_krill", { crown: rankNum === 1 });
-                avWrap.appendChild(cv);
-                slot.appendChild(avWrap);
-                const nm = document.createElement("strong");
-                nm.className = "podium-name";
-                nm.textContent = pl.name;
-                slot.appendChild(nm);
-                const blk = document.createElement("div");
-                blk.className = "podium-block";
-                const medId = rankNum === 1 ? "medal_1" : (rankNum === 2 ? "medal_2" : "medal_3");
-                const scoreTxt = c.gameMode === "raid" ? ((pl.bossDamage || 0) + " dmg") : ((pl.points || 0) + " pt");
-                blk.innerHTML = window.AstroIcons.imgHtml(medId, "px-icon-md") + '<span class="podium-pts">' + scoreTxt + '</span>';
-                slot.appendChild(blk);
-                podiumEl.appendChild(slot);
-              });
-            }
-          } else {
-            podiumEl.classList.add("hidden");
-          }
-        }
-
-        // 3. Classifica Animata con Barre di Scalata & Frecce ▲/▼
-        const listEl = $("cup-standings-list");
-        if (listEl) {
-          listEl.innerHTML = "";
-          const pendingBarAnims = [];
+      // 2. Podio Compatto 3 Gradini (solo al Gran Finale)
+      if (podiumEl) {
+        podiumEl.innerHTML = "";
+        if (c.finished) {
+          podiumEl.classList.remove("hidden");
           if (c.gameMode === "teams") {
-            const teamsRows = [
-              { id: "cyan", name: "Squadra Ciano", icon: "team_cyan", color: "#22e6ff", wins: (c.teamWins && c.teamWins.cyan) || 0 },
-              { id: "red", name: "Squadra Rossa", icon: "team_red", color: "#ff3370", wins: (c.teamWins && c.teamWins.red) || 0 }
-            ].sort(function (a, b) { return b.wins - a.wins; });
-            const maxW = Math.max(1, c.totalStages);
-            teamsRows.forEach(function (tr, ti) {
-              const rEl = document.createElement("div");
-              rEl.className = "cup-climb-row" + (ti === 0 ? " is-leader" : "") + (tr.id === "red" ? " is-team-red" : "");
-              const pct = Math.max(8, Math.round((tr.wins / maxW) * 100));
-              rEl.innerHTML =
-                '<div class="cup-climb-row-top">' +
-                  '<span class="cup-climb-who" style="color:' + tr.color + '">' +
-                    window.AstroIcons.imgHtml(ti === 0 ? "medal_1" : "medal_2", "px-icon-medal") +
-                    window.AstroIcons.imgHtml(tr.icon, "px-icon-sm") +
-                    '<strong>' + tr.name + '</strong>' +
-                  '</span>' +
-                  '<span class="cup-climb-nums">' +
-                    '<strong style="color:#ffe45e">' + tr.wins + ' / ' + c.totalStages + ' tappe</strong>' +
-                  '</span>' +
-                '</div>' +
-                '<div class="cup-bar-track"><div class="cup-bar-fill" style="width:0%"></div></div>';
-              listEl.appendChild(rEl);
-              pendingBarAnims.push({ el: rEl.querySelector(".cup-bar-fill"), toPct: pct });
-            });
+            const winCyan = c.winningTeam !== "red";
+            const slot = document.createElement("div");
+            slot.className = "podium-slot rank-1";
+            slot.style.flex = "0 1 190px";
+            slot.innerHTML =
+              '<div class="podium-avatar-wrap">' + window.AstroIcons.imgHtml(winCyan ? "team_cyan" : "team_red", "px-icon-mode") + '</div>' +
+              '<strong class="podium-name" style="color:' + (winCyan ? "#22e6ff" : "#ff3370") + '">' + (winCyan ? "SQUADRA CIANO" : "SQUADRA ROSSA") + '</strong>' +
+              '<div class="podium-block">' +
+                window.AstroIcons.imgHtml("crown", "px-icon-sm") +
+                '<span class="podium-pts">' + ((c.teamWins && c.teamWins.cyan) || 0) + ' - ' + ((c.teamWins && c.teamWins.red) || 0) + '</span>' +
+              '</div>';
+            podiumEl.appendChild(slot);
           } else {
-            const ranking = c.ranking || [];
-            const maxVal = Math.max(1, ranking.reduce(function (mx, cp) {
-              const v = c.gameMode === "raid" ? (cp.bossDamage || 0) : (cp.points || 0);
-              return v > mx ? v : mx;
-            }, 1));
-            ranking.forEach(function (cp, ci) {
-              const rEl = document.createElement("div");
-              const isMe = cp.id === window.AstroNet.peerId;
-              rEl.className = "cup-climb-row" + (ci === 0 ? " is-leader" : "") + (isMe ? " is-me" : "");
-              const med = ci === 0 ? window.AstroIcons.imgHtml("medal_1", "px-icon-medal")
-                : (ci === 1 ? window.AstroIcons.imgHtml("medal_2", "px-icon-medal")
-                  : (ci === 2 ? window.AstroIcons.imgHtml("medal_3", "px-icon-medal") : "#" + (ci + 1)));
-              const curVal = c.gameMode === "raid" ? (cp.bossDamage || 0) : (cp.points || 0);
-              const prevVal = cp.prevPoints || 0;
-              const fromPct = Math.max(4, Math.min(100, Math.round((prevVal / maxVal) * 100)));
-              const toPct = Math.max(6, Math.min(100, Math.round((curVal / maxVal) * 100)));
-              const delta = cp.rankDelta || 0;
-              const deltaHtml = c.currentStage > 1
-                ? (delta > 0
-                  ? '<span class="cup-rank-delta up">▲ +' + delta + '</span>'
-                  : (delta < 0 ? '<span class="cup-rank-delta down">▼ ' + delta + '</span>' : '<span class="cup-rank-delta same">•</span>'))
-                : "";
-              const gainHtml = (cp.lastGain || 0) > 0
-                ? '<span class="cup-gain-pill">+' + cp.lastGain + (c.gameMode === "raid" ? " dmg" : " pt") + '</span>'
-                : "";
-              const topDiv = document.createElement("div");
-              topDiv.className = "cup-climb-row-top";
-              const whoSpan = document.createElement("span");
-              whoSpan.className = "cup-climb-who";
-              whoSpan.innerHTML = med;
-              const miniAv = document.createElement("canvas");
-              miniAv.width = 26;
-              miniAv.height = 26;
-              window.AstroSprites.renderAvatarToCanvas(miniAv, cp.avatar || "astro_krill");
-              whoSpan.appendChild(miniAv);
-              const nameStrong = document.createElement("strong");
-              nameStrong.textContent = cp.name;
-              whoSpan.appendChild(nameStrong);
-              if (deltaHtml) {
-                const dWrap = document.createElement("span");
-                dWrap.innerHTML = deltaHtml;
-                whoSpan.appendChild(dWrap.firstChild);
-              }
-              topDiv.appendChild(whoSpan);
-
-              const numsSpan = document.createElement("span");
-              numsSpan.className = "cup-climb-nums";
-              numsSpan.innerHTML =
-                gainHtml +
-                '<span style="color:#12f29d">' + cp.wins + 'v</span>' +
-                '<strong style="color:#ffe45e">' + curVal + (c.gameMode === "raid" ? " dmg" : " pt") + '</strong>';
-              topDiv.appendChild(numsSpan);
-              rEl.appendChild(topDiv);
-
-              const track = document.createElement("div");
-              track.className = "cup-bar-track";
-              const fill = document.createElement("div");
-              fill.className = "cup-bar-fill";
-              fill.style.width = fromPct + "%";
-              track.appendChild(fill);
-              rEl.appendChild(track);
-              listEl.appendChild(rEl);
-              pendingBarAnims.push({ el: fill, toPct: toPct });
+            const top3 = (c.ranking || []).slice(0, 3);
+            const order = top3.length >= 3 ? [1, 0, 2] : (top3.length === 2 ? [1, 0] : [0]);
+            order.forEach(function (idx) {
+              const pl = top3[idx];
+              if (!pl) return;
+              const rankNum = idx + 1;
+              const slot = document.createElement("div");
+              slot.className = "podium-slot rank-" + rankNum;
+              const avWrap = document.createElement("div");
+              avWrap.className = "podium-avatar-wrap";
+              const cv = document.createElement("canvas");
+              cv.width = rankNum === 1 ? 52 : 42;
+              cv.height = rankNum === 1 ? 52 : 42;
+              window.AstroSprites.renderAvatarToCanvas(cv, pl.avatar || "astro_krill", { crown: rankNum === 1 });
+              avWrap.appendChild(cv);
+              slot.appendChild(avWrap);
+              const nm = document.createElement("strong");
+              nm.className = "podium-name";
+              nm.textContent = pl.name;
+              slot.appendChild(nm);
+              const blk = document.createElement("div");
+              blk.className = "podium-block";
+              const medId = rankNum === 1 ? "medal_1" : (rankNum === 2 ? "medal_2" : "medal_3");
+              const scoreTxt = c.gameMode === "raid" ? ((pl.bossDamage || 0) + " dmg") : ((pl.points || 0) + " pt");
+              blk.innerHTML = window.AstroIcons.imgHtml(medId, "px-icon-sm") + '<span class="podium-pts">' + scoreTxt + '</span>';
+              slot.appendChild(blk);
+              podiumEl.appendChild(slot);
             });
           }
-          // Anima le barre della scalata sul frame successivo per un effetto sorpasso fluido!
-          requestAnimationFrame(function () {
-            requestAnimationFrame(function () {
-              pendingBarAnims.forEach(function (item) {
-                if (item.el) item.el.style.width = item.toPct + "%";
-              });
-            });
+        } else {
+          podiumEl.classList.add("hidden");
+        }
+      }
+
+      // 3. Classifica Coppa Animata (sostituisce la tabella singola così non c'è duplicazione!)
+      if (tableEl) tableEl.classList.add("hidden");
+      if (cupListEl) {
+        cupListEl.classList.remove("hidden");
+        cupListEl.innerHTML = "";
+        const pendingBarAnims = [];
+        if (c.gameMode === "teams") {
+          const teamsRows = [
+            { id: "cyan", name: "Squadra Ciano", icon: "team_cyan", color: "#22e6ff", wins: (c.teamWins && c.teamWins.cyan) || 0 },
+            { id: "red", name: "Squadra Rossa", icon: "team_red", color: "#ff3370", wins: (c.teamWins && c.teamWins.red) || 0 }
+          ].sort(function (a, b) { return b.wins - a.wins; });
+          const maxW = Math.max(1, c.totalStages);
+          teamsRows.forEach(function (tr, ti) {
+            const rEl = document.createElement("div");
+            rEl.className = "cup-climb-row" + (ti === 0 ? " is-leader" : "") + (tr.id === "red" ? " is-team-red" : "");
+            const pct = Math.max(8, Math.round((tr.wins / maxW) * 100));
+            rEl.innerHTML =
+              '<div class="cup-climb-row-top">' +
+                '<span class="cup-climb-who" style="color:' + tr.color + '">' +
+                  window.AstroIcons.imgHtml(ti === 0 ? "medal_1" : "medal_2", "px-icon-medal") +
+                  window.AstroIcons.imgHtml(tr.icon, "px-icon-sm") +
+                  '<strong>' + tr.name + '</strong>' +
+                '</span>' +
+                '<span class="cup-climb-nums">' +
+                  '<strong style="color:#ffe45e">' + tr.wins + ' / ' + c.totalStages + ' tappe</strong>' +
+                '</span>' +
+              '</div>' +
+              '<div class="cup-bar-track"><div class="cup-bar-fill" style="width:0%"></div></div>';
+            cupListEl.appendChild(rEl);
+            pendingBarAnims.push({ el: rEl.querySelector(".cup-bar-fill"), toPct: pct });
+          });
+        } else {
+          const ranking = c.ranking || [];
+          const maxVal = Math.max(1, ranking.reduce(function (mx, cp) {
+            const v = c.gameMode === "raid" ? (cp.bossDamage || 0) : (cp.points || 0);
+            return v > mx ? v : mx;
+          }, 1));
+          ranking.forEach(function (cp, ci) {
+            const rEl = document.createElement("div");
+            const isMe = cp.id === window.AstroNet.peerId;
+            rEl.className = "cup-climb-row" + (ci === 0 ? " is-leader" : "") + (isMe ? " is-me" : "");
+            const med = ci === 0 ? window.AstroIcons.imgHtml("medal_1", "px-icon-medal")
+              : (ci === 1 ? window.AstroIcons.imgHtml("medal_2", "px-icon-medal")
+                : (ci === 2 ? window.AstroIcons.imgHtml("medal_3", "px-icon-medal") : "#" + (ci + 1)));
+            const curVal = c.gameMode === "raid" ? (cp.bossDamage || 0) : (cp.points || 0);
+            const prevVal = cp.prevPoints || 0;
+            const fromPct = Math.max(4, Math.min(100, Math.round((prevVal / maxVal) * 100)));
+            const toPct = Math.max(6, Math.min(100, Math.round((curVal / maxVal) * 100)));
+            const delta = cp.rankDelta || 0;
+            const deltaHtml = c.currentStage > 1
+              ? (delta > 0
+                ? '<span class="cup-rank-delta up">▲ +' + delta + '</span>'
+                : (delta < 0 ? '<span class="cup-rank-delta down">▼ ' + delta + '</span>' : '<span class="cup-rank-delta same">•</span>'))
+              : "";
+            const gainHtml = (cp.lastGain || 0) > 0
+              ? '<span class="cup-gain-pill">+' + cp.lastGain + (c.gameMode === "raid" ? " dmg" : " pt") + '</span>'
+              : "";
+            const topDiv = document.createElement("div");
+            topDiv.className = "cup-climb-row-top";
+            const whoSpan = document.createElement("span");
+            whoSpan.className = "cup-climb-who";
+            whoSpan.innerHTML = med;
+            const miniAv = document.createElement("canvas");
+            miniAv.width = 24;
+            miniAv.height = 24;
+            window.AstroSprites.renderAvatarToCanvas(miniAv, cp.avatar || "astro_krill");
+            whoSpan.appendChild(miniAv);
+            const nameStrong = document.createElement("strong");
+            nameStrong.textContent = cp.name;
+            whoSpan.appendChild(nameStrong);
+            if (deltaHtml) {
+              const dWrap = document.createElement("span");
+              dWrap.innerHTML = deltaHtml;
+              whoSpan.appendChild(dWrap.firstChild);
+            }
+            topDiv.appendChild(whoSpan);
+
+            const numsSpan = document.createElement("span");
+            numsSpan.className = "cup-climb-nums";
+            numsSpan.innerHTML =
+              gainHtml +
+              '<span style="color:#12f29d">' + cp.wins + 'v</span>' +
+              '<strong style="color:#ffe45e">' + curVal + (c.gameMode === "raid" ? " dmg" : " pt") + '</strong>';
+            topDiv.appendChild(numsSpan);
+            rEl.appendChild(topDiv);
+
+            const track = document.createElement("div");
+            track.className = "cup-bar-track";
+            const fill = document.createElement("div");
+            fill.className = "cup-bar-fill";
+            fill.style.width = fromPct + "%";
+            track.appendChild(fill);
+            rEl.appendChild(track);
+            cupListEl.appendChild(rEl);
+            pendingBarAnims.push({ el: fill, toPct: toPct });
           });
         }
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            pendingBarAnims.forEach(function (item) {
+              if (item.el) item.el.style.width = item.toPct + "%";
+            });
+          });
+        });
+      }
 
-        // 4. Auto-Avvio immediato tra le tappe (o Nuova Coppa alla fine!)
-        if (!c.finished) {
-          startCupAutoCountdown(c.autoStartSec || CUP_AUTO_START_SEC, c.nextStageName || ("TAPPA " + (c.currentStage + 1)));
-          if (nextCupBtn) nextCupBtn.classList.add("hidden");
-        } else {
-          if (nextCupBtn) {
-            const canRestartCup = !!(room && room.isHost);
-            nextCupBtn.classList.toggle("hidden", !canRestartCup);
-            if (canRestartCup) nextCupBtn.textContent = "Nuova Coppa →";
-          }
-        }
-      } else {
-        cupBox.classList.add("hidden");
-        if (spotlightBox) spotlightBox.classList.remove("hidden");
+      // 4. Auto-Avvio tra tappe o Nuova Coppa al Finale
+      if (!c.finished) {
+        startCupAutoCountdown(c.autoStartSec || CUP_AUTO_START_SEC, c.nextStageName || ("TAPPA " + (c.currentStage + 1)));
         if (nextCupBtn) nextCupBtn.classList.add("hidden");
+      } else {
+        if (nextCupBtn) {
+          const canRestartCup = !!(room && room.isHost);
+          nextCupBtn.classList.toggle("hidden", !canRestartCup);
+          if (canRestartCup) nextCupBtn.textContent = "Nuova Coppa →";
+        }
+      }
+    } else {
+      // Partita singola (non Coppa): nasconde elementi Coppa e mostra classifica pulita
+      if (trackEl) trackEl.classList.add("hidden");
+      if (podiumEl) podiumEl.classList.add("hidden");
+      if (cupListEl) cupListEl.classList.add("hidden");
+      if (finBadge) finBadge.classList.add("hidden");
+      if (nextCupBtn) nextCupBtn.classList.add("hidden");
+      if (primaryTitleEl) primaryTitleEl.textContent = "Classifica Giocatori";
+      if (tableEl) {
+        tableEl.classList.remove("hidden");
+        tableEl.innerHTML = "";
+        ev.standings.forEach(function (p, i) {
+          const row = document.createElement("div");
+          const isMe = p.id === window.AstroNet.peerId;
+          row.className = "standing-row" + (i === 0 ? " is-first" : "") + (isMe ? " is-mine" : "");
+          const medal = i === 0
+            ? window.AstroIcons.imgHtml("medal_1", "px-icon-medal", "#1")
+            : (i === 1
+              ? window.AstroIcons.imgHtml("medal_2", "px-icon-medal", "#2")
+              : (i === 2 ? window.AstroIcons.imgHtml("medal_3", "px-icon-medal", "#3") : "#" + (i + 1)));
+          const teamTagHtml = gm === "teams"
+            ? window.AstroIcons.imgHtml(p.team === "red" ? "team_red" : "team_cyan", "px-icon-xs")
+            : "";
+          const rightStat = gm === "raid"
+            ? '<span style="color:#ff9f1c">' + (p.bossDamage || 0) + ' dmg</span>'
+            : '<span style="color:#ffe45e">' + (p.points || 0) + ' pt</span>';
+          const posSpan = document.createElement("span");
+          posSpan.className = "standing-pos";
+          posSpan.innerHTML = medal;
+          row.appendChild(posSpan);
+
+          const whoSpan = document.createElement("span");
+          whoSpan.className = "standing-who";
+          const miniAv = document.createElement("canvas");
+          miniAv.width = 24;
+          miniAv.height = 24;
+          window.AstroSprites.renderAvatarToCanvas(miniAv, p.avatar || "astro_krill");
+          whoSpan.appendChild(miniAv);
+          if (teamTagHtml) {
+            const tWrap = document.createElement("span");
+            tWrap.innerHTML = teamTagHtml;
+            whoSpan.appendChild(tWrap.firstChild);
+          }
+          const nmEl = document.createElement("strong");
+          nmEl.textContent = p.name + (p.isBot ? " (Bot)" : "");
+          whoSpan.appendChild(nmEl);
+          row.appendChild(whoSpan);
+
+          const ansSpan = document.createElement("span");
+          ansSpan.style.color = "#22e6ff";
+          ansSpan.textContent = p.answersCount + " risp.";
+          row.appendChild(ansSpan);
+
+          const ptWrap = document.createElement("span");
+          ptWrap.innerHTML = rightStat;
+          row.appendChild(ptWrap.firstChild);
+
+          tableEl.appendChild(row);
+        });
       }
     }
 
@@ -6483,7 +6476,7 @@
     if (rareListEl) {
       rareListEl.innerHTML = "";
       if (rareList.length === 0) {
-        rareListEl.innerHTML = '<div class="rarest-empty">Nessuna risposta registrata in questa partita.</div>';
+        rareListEl.innerHTML = '<div class="rarest-empty">Nessuna risposta registrata.</div>';
       } else {
         rareList.forEach(function (item, idx) {
           const row = document.createElement("div");
@@ -6509,30 +6502,6 @@
       }
     }
 
-    const table = $("results-standings");
-    table.innerHTML = "";
-    ev.standings.forEach(function (p, i) {
-      const row = document.createElement("div");
-      row.className = "standing-row";
-      const medal = i === 0
-        ? window.AstroIcons.imgHtml("medal_1", "px-icon-medal", "#1")
-        : (i === 1
-          ? window.AstroIcons.imgHtml("medal_2", "px-icon-medal", "#2")
-          : (i === 2 ? window.AstroIcons.imgHtml("medal_3", "px-icon-medal", "#3") : "#" + (i + 1)));
-      const teamTagHtml = gm === "teams"
-        ? window.AstroIcons.imgHtml(p.team === "red" ? "team_red" : "team_cyan", "px-icon-xs") + " "
-        : "";
-      const rightStat = gm === "raid"
-        ? '<span style="color:#ff9f1c">' + (p.bossDamage || 0) + ' dmg</span>'
-        : '<span style="color:#ffe45e">' + (p.points || 0) + ' pt</span>';
-      row.innerHTML =
-        '<span class="standing-pos">' + medal + '</span>' +
-        '<span>' + teamTagHtml + '<strong>' + escapeHtml(p.name) + '</strong>' + (p.isBot ? " (Bot)" : "") + '</span>' +
-        '<span style="color:#22e6ff">' + p.answersCount + ' risp.</span>' +
-        rightStat;
-      table.appendChild(row);
-    });
-
     const rankPos = myStandingIdx !== -1 ? myStandingIdx + 1 : 1;
     const heartsIcons = meInMatch && meInMatch.hearts > 0 ? "❤️".repeat(meInMatch.hearts) : "💥";
     const topRareLine = rareList.length > 0
@@ -6546,10 +6515,6 @@
       topRareLine + "\n" +
       "Elo: " + profile.elo + " (" + eloSign + ")";
 
-    if (ghostUiTickInterval) { clearInterval(ghostUiTickInterval); ghostUiTickInterval = null; }
-    if (ghostGlitchTimer) { clearTimeout(ghostGlitchTimer); ghostGlitchTimer = null; }
-    const shellElOver = document.querySelector(".arena-shell");
-    if (shellElOver) shellElOver.classList.remove("ghost-glitched");
     $("share-toast").classList.add("hidden");
     switchScreen("screen-results");
   }
@@ -8745,8 +8710,12 @@
                 scheduleBotIfNeeded();
               }
             }
+            if (!enabled) {
+              room.match.ghostOffer = null;
+            }
             updateModifierUI();
             updateHolderStripUI();
+            updateGhostPanelUI();
             broadcastRoomPacket({
               type: "MODIFIER_SYNC",
               modifiersEnabled: enabled,
@@ -8772,12 +8741,15 @@
             syncLobbyToClients();
           } else if (room.state === "PLAYING" && room.match) {
             room.match.powersEnabled = enabled;
-            updatePowerButtonUI();
+            const roundPowers = enabled ? hostRollRoundPowers(room.match) : null;
+            if (!enabled) hostRollRoundPowers(room.match);
+            updatePowerButtonUI(enabled);
             broadcastRoomPacket({
               type: "POWERS_SYNC",
-              powersEnabled: enabled
+              powersEnabled: enabled,
+              roundPowers: roundPowers
             });
-            showToast(enabled ? "Poteri attivati" : "Poteri disattivati");
+            showToast(enabled ? "Poteri casuali attivati" : "Poteri disattivati");
           }
         }
       });

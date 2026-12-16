@@ -194,44 +194,134 @@
     }
   ];
 
-  // ==================== 6. AZIONI SABOTAGGIO FANTASMA ====================
-  const GHOST_COOLDOWN_MS = 18000;
-  const GHOST_ACTIONS = [
-    {
-      id: "meteor_storm",
-      name: "Meteoriti",
-      icon: "meteor",
-      emoji: "☄️",
-      color: "#ff9f1c",
-      desc: "Scatena una pioggia di meteoriti sull'arena e fa tremare il bersaglio!"
-    },
-    {
-      id: "screen_glitch",
-      name: "Glitch",
-      icon: "glitch_eye",
-      emoji: "📡",
-      color: "#22e6ff",
-      desc: "Disturba lo schermo del bersaglio con interferenze olografiche per 4s!"
-    },
-    {
-      id: "chaos_curse",
-      name: "Maledici",
-      icon: "curse_orb",
-      emoji: "🔮",
-      color: "#df57f7",
-      desc: "Infesta il prossimo round garantendo un modificatore caotico!"
-    }
-  ];
+  // ==================== 6. CATALOGO SCELTA MODIFICATORE FANTASMA ====================
+  const GHOST_OFFER_CHANCE = 0.45;
+  const GHOST_OFFER_CONSECUTIVE_CHANCE = 0.16;
 
-  const GHOST_CURSE_MOD_IDS = [
-    "zero_g",
-    "password_input",
-    "reverse",
-    "turbo",
-    "blackout",
-    "blink_prompt",
-    "random_target",
-    "critical_bomb"
+  const GHOST_MOD_CATALOG = [
+    {
+      id: "double_pts",
+      icon: "gem",
+      emoji: "💎",
+      title: "PUNTI x2",
+      shortDesc: "Punti e frammenti doppi!",
+      color: "#ffe45e"
+    },
+    {
+      id: "blackout",
+      icon: "blindfold",
+      emoji: "🙈",
+      title: "PAROLE NASCOSTE",
+      shortDesc: "Risposte già usate oscurate!",
+      color: "#5b7aff"
+    },
+    {
+      id: "heal_hunt",
+      icon: "green_heart",
+      emoji: "💚",
+      title: "RARA = +1 VITA",
+      shortDesc: "Prima risposta 60+ pt cura +1 ♥",
+      color: "#12f29d"
+    },
+    {
+      id: "common_boomerang",
+      icon: "warning",
+      emoji: "⚠️",
+      title: "BANALE = TOCCA A TE",
+      shortDesc: "Risposta Comune: rispondi ancora!",
+      color: "#ffc425"
+    },
+    {
+      id: "hidden_fuse",
+      icon: "bomb",
+      emoji: "💣",
+      title: "MICCIA NASCOSTA",
+      shortDesc: "Nessun colore né beep accelerati",
+      color: "#94a3b8"
+    },
+    {
+      id: "no_buffer",
+      icon: "hourglass",
+      emoji: "⏳",
+      title: "NO SCUDO 8s",
+      shortDesc: "Il tempo residuo non risale mai",
+      color: "#fb7185"
+    },
+    {
+      id: "rare_shield",
+      icon: "shield",
+      emoji: "🛡️",
+      title: "RARA = SCUDO",
+      shortDesc: "Risposta 85+ pt para l'esplosione",
+      color: "#22e6ff"
+    },
+    {
+      id: "steal_points",
+      icon: "money_bag",
+      emoji: "💰",
+      title: "RARA = RUBA 50 PT",
+      shortDesc: "Risposta 60+ pt ruba 50 pt al 1°",
+      color: "#ffe45e"
+    },
+    {
+      id: "blink_prompt",
+      icon: "flashlight",
+      emoji: "🔦",
+      title: "DOMANDA A LAMPI",
+      shortDesc: "La domanda sparisce ogni 2s",
+      color: "#22e6ff"
+    },
+    {
+      id: "turbo",
+      icon: "bolt",
+      emoji: "⚡",
+      title: "BOMBA 1.55x",
+      shortDesc: "La miccia corre molto più veloce!",
+      color: "#ff8c24"
+    },
+    {
+      id: "zero_g",
+      icon: "upside_down",
+      emoji: "🙃",
+      title: "ARENA CAPOVOLTA",
+      shortDesc: "Schermo a testa in giù a 180°!",
+      color: "#df57f7"
+    },
+    {
+      id: "password_input",
+      icon: "lock",
+      emoji: "🔒",
+      title: "SCRITTURA ••••",
+      shortDesc: "Mentre scrivi vedi solo pallini!",
+      color: "#df57f7"
+    },
+    {
+      id: "reverse",
+      icon: "reverse",
+      emoji: "🔄",
+      title: "GIRO AL CONTRARIO",
+      shortDesc: "La bomba gira in senso antiorario",
+      color: "#df57f7",
+      minAlive: 3
+    },
+    {
+      id: "random_target",
+      icon: "dice",
+      emoji: "🎲",
+      title: "TURNI A CASO",
+      shortDesc: "La bomba salta su un pilota a caso",
+      color: "#22e6ff",
+      minAlive: 3
+    },
+    {
+      id: "critical_bomb",
+      icon: "skull_bones",
+      emoji: "☠️",
+      title: "BOMBA -2 VITE",
+      shortDesc: "Se esplode toglie 2 ♥ invece di 1!",
+      color: "#ff3370",
+      needMultiHeart: true
+    }
   ];
 
   function findById(list, id) {
@@ -250,10 +340,48 @@
     return TITLES[0];
   }
   function getPowerById(id) { return findById(POWERS, id); }
-  function getGhostActionById(id) { return findById(GHOST_ACTIONS, id); }
+  function getGhostModById(id) {
+    for (let i = 0; i < GHOST_MOD_CATALOG.length; i++) {
+      if (GHOST_MOD_CATALOG[i].id === id) return GHOST_MOD_CATALOG[i];
+    }
+    return null;
+  }
 
-  function pickRandomPowerId() {
-    return POWERS[Math.floor(Math.random() * POWERS.length)].id;
+  function pickRandomPowerId(excludeId) {
+    const pool = (excludeId && POWERS.length > 1)
+      ? POWERS.filter(function (pw) { return pw.id !== excludeId; })
+      : POWERS;
+    return pool[Math.floor(Math.random() * pool.length)].id;
+  }
+
+  function pickGhostModOptions(count, opts) {
+    const o = opts || {};
+    const aliveCount = typeof o.aliveCount === "number" ? o.aliveCount : 3;
+    const hasMultiHeart = !!o.hasMultiHeart;
+    const excludeId = o.excludeId || null;
+    const eligible = GHOST_MOD_CATALOG.filter(function (item) {
+      if (item.minAlive && aliveCount < item.minAlive) return false;
+      if (item.needMultiHeart && !hasMultiHeart) return false;
+      if (excludeId && item.id === excludeId) return false;
+      return true;
+    });
+    const copy = eligible.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy.slice(0, Math.min(count || 3, copy.length)).map(function (item) {
+      return {
+        id: item.id,
+        icon: item.icon,
+        emoji: item.emoji,
+        title: item.title,
+        shortDesc: item.shortDesc,
+        color: item.color
+      };
+    });
   }
 
   function sampleTrailColor(trailId, stepIdx, fallbackColor) {
@@ -291,15 +419,16 @@
     TITLES: TITLES,
     EXTRA_EMOTES: EXTRA_EMOTES,
     POWERS: POWERS,
-    GHOST_ACTIONS: GHOST_ACTIONS,
-    GHOST_COOLDOWN_MS: GHOST_COOLDOWN_MS,
-    GHOST_CURSE_MOD_IDS: GHOST_CURSE_MOD_IDS,
+    GHOST_OFFER_CHANCE: GHOST_OFFER_CHANCE,
+    GHOST_OFFER_CONSECUTIVE_CHANCE: GHOST_OFFER_CONSECUTIVE_CHANCE,
+    GHOST_MOD_CATALOG: GHOST_MOD_CATALOG,
     getTrailById: getTrailById,
     getFrameById: getFrameById,
     getTitleById: getTitleById,
     getPowerById: getPowerById,
-    getGhostActionById: getGhostActionById,
+    getGhostModById: getGhostModById,
     pickRandomPowerId: pickRandomPowerId,
+    pickGhostModOptions: pickGhostModOptions,
     sampleTrailColor: sampleTrailColor,
     resolvePodFrameVisual: resolvePodFrameVisual
   };
