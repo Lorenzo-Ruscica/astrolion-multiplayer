@@ -277,44 +277,155 @@
     const rows = grid.length;
     const cols = 12;
     const px = Math.max(1, Math.floor(size / cols));
-    const startX = Math.floor(cx - (cols * px) / 2);
-    const startY = Math.floor(cy - (rows * px) / 2);
+    const totalW = cols * px;
+    const totalH = rows * px;
+    const hasAnim = typeof opts.animTimeMs === "number";
+    const t = hasAnim ? opts.animTimeMs : 0;
+    const seedVal = (opts.seed || 0) * 137.5;
+    const panicLevel = Math.max(0, Math.min(1, opts.panicLevel || 0));
+    const ghostMode = !!opts.ghostMode;
+    const scaleX = typeof opts.scaleX === "number" ? opts.scaleX : 1;
+    const scaleY = typeof opts.scaleY === "number" ? opts.scaleY : 1;
+    const tiltRad = opts.tiltRad || 0;
+    const flashWhite = opts.flashWhite === true || (typeof opts.flashWhite === "number" && opts.flashWhite > 0.5);
+    const tintColor = opts.tintColor || null;
+    const tintAlpha = typeof opts.tintAlpha === "number" ? Math.max(0, Math.min(1, opts.tintAlpha)) : 0;
+    const baseAlpha = ghostMode
+      ? (hasAnim ? (0.44 + Math.sin(t * 0.004 + (opts.seed || 0)) * 0.10) : 0.46)
+      : (opts.grayscale ? 0.36 : 1);
+
+    const anchorBottom = !!opts.anchorBottom;
+    const pivotY = anchorBottom ? Math.floor(cy + totalH / 2) : cy;
+    const startX = Math.floor(-totalW / 2);
+    const startY = anchorBottom ? -totalH : Math.floor(-totalH / 2);
+
+    // Eye-blink naturale (solo in runtime animato, mai nei canvas statici)
+    const isBlinking = hasAnim && !ghostMode && !opts.grayscale && panicLevel < 0.45 &&
+      (((t + seedVal * 19) % 3900) > 3760);
+
+    // Micro-ciclo arti/tentacoli/antenne
+    const stepFreq = opts.isTyping ? 0.018 : (panicLevel > 0.3 ? 0.024 : 0.0045);
+    const stepPhase = hasAnim ? Math.sin(t * stepFreq + seedVal) : 0;
+    const earShiftX = (hasAnim && !ghostMode && !opts.grayscale)
+      ? Math.round(Math.sin(t * 0.005 + seedVal) * 0.7)
+      : 0;
+    const jumpLift = Math.max(1, Math.floor(px * 0.6));
 
     ctx.save();
-    if (opts.grayscale) {
-      ctx.globalAlpha = 0.36;
-    }
+    ctx.translate(Math.round(cx), Math.round(pivotY));
+    if (tiltRad) ctx.rotate(tiltRad);
+    if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
+    ctx.globalAlpha = baseAlpha;
 
     // Aura pixel sagomata quando il pilota è attivo o in Mega Domanda
     if (opts.highlightColor) {
       ctx.fillStyle = opts.highlightColor;
       ctx.globalAlpha = opts.auraAlpha || 0.24;
-      ctx.fillRect(startX - px * 2, startY - px, cols * px + px * 4, rows * px + px * 2);
-      ctx.fillRect(startX - px, startY - px * 2, cols * px + px * 2, rows * px + px * 4);
-      ctx.globalAlpha = opts.grayscale ? 0.36 : 1;
+      ctx.fillRect(startX - px * 2, startY - px, totalW + px * 4, totalH + px * 2);
+      ctx.fillRect(startX - px, startY - px * 2, totalW + px * 2, totalH + px * 4);
+      ctx.globalAlpha = baseAlpha;
     }
 
     for (let r = 0; r < rows; r++) {
       const line = grid[r];
+      const isEyeRow = r >= 2 && r <= 5;
+      const isFootRow = r >= 10;
+      const rowWaveX = (ghostMode && hasAnim && r >= 7)
+        ? Math.round(Math.sin(t * 0.006 + r * 0.8 + (opts.seed || 0)) * (r >= 9 ? 2 : 1))
+        : 0;
+      const rowAlpha = (ghostMode && r >= 10) ? baseAlpha * (r === 11 ? 0.55 : 0.78) : baseAlpha;
+      const rowShiftX = rowWaveX + (r === 0 ? earShiftX : 0);
+
       for (let c = 0; c < cols; c++) {
         const ch = line[c];
         if (!ch || ch === ".") continue;
+
         let col = av.colors[ch] || "#ffffff";
-        if (opts.grayscale) col = "#6c7a9c";
-        else if (opts.flashWhite) col = "#ffffff";
-        ctx.fillStyle = "#04050e";
-        ctx.fillRect(startX + c * px + 1, startY + r * px + 1, px, px);
+        let pxOffX = rowShiftX;
+        let pxOffY = 0;
+
+        if (ghostMode) {
+          col = ch === "4" ? "#67e8f9" : (ch === "3" ? "#c084fc" : (ch === "2" ? "#6366f1" : "#94a3b8"));
+        } else if (opts.grayscale) {
+          col = "#6c7a9c";
+        } else if (isEyeRow && ch === "4") {
+          // Verifica larghezza del run orizzontale per evitare di animare bocche larghe (es. drago_halley)
+          const leftSame = c > 0 && line[c - 1] === "4";
+          const rightSame = c < cols - 1 && line[c + 1] === "4";
+          const left2 = c > 1 && line[c - 2] === "4";
+          const right2 = c < cols - 2 && line[c + 2] === "4";
+          const isWideRun = (leftSame && rightSame) || (leftSame && left2) || (rightSame && right2);
+          if (!isWideRun) {
+            if (isBlinking) {
+              col = av.colors["3"] || av.colors["1"] || "#111625";
+            } else if (panicLevel >= 0.45 && hasAnim) {
+              pxOffX += Math.round(Math.sin(t * 0.085 + r + c) * 0.9);
+            }
+          }
+        }
+
+        if (hasAnim && !ghostMode && !opts.grayscale && isFootRow) {
+          if (opts.isJumping) {
+            pxOffY -= jumpLift;
+          } else if (c < 6 && stepPhase > 0.35) {
+            pxOffY -= 1;
+          } else if (c >= 6 && stepPhase < -0.35) {
+            pxOffY -= 1;
+          }
+        }
+
+        if (flashWhite) col = "#ffffff";
+
+        const drawX = startX + c * px + pxOffX;
+        const drawY = startY + r * px + pxOffY;
+
+        ctx.globalAlpha = rowAlpha;
+        if (!ghostMode || ch === "4") {
+          ctx.fillStyle = ghostMode ? "#1e1b4b" : "#04050e";
+          ctx.fillRect(drawX + 1, drawY + 1, px, px);
+        }
         ctx.fillStyle = col;
-        ctx.fillRect(startX + c * px, startY + r * px, px, px);
+        ctx.fillRect(drawX, drawY, px, px);
+
+        if (!flashWhite && tintColor && tintAlpha > 0.05) {
+          ctx.globalAlpha = Math.min(1, tintAlpha * (ghostMode ? 0.6 : 1));
+          ctx.fillStyle = tintColor;
+          ctx.fillRect(drawX, drawY, px, px);
+        }
       }
     }
 
+    ctx.globalAlpha = baseAlpha;
     // Corona pixel se vincitore / leader
     if (opts.crown) {
-      drawPixelCrown(ctx, cx, startY - px * 3, Math.max(2, px));
+      drawPixelCrown(ctx, 0, startY - px * 3, Math.max(2, px));
     }
 
     ctx.restore();
+
+    // Gocce di sudore pixel a parabola quando la miccia scotta (fuori dalla scala squash!)
+    if (hasAnim && !ghostMode && !opts.grayscale && panicLevel > 0.25) {
+      const topY = Math.floor(cy - totalH / 2);
+      const halfW = Math.floor(totalW / 2);
+      for (let d = 0; d < 2; d++) {
+        const phase = (t * 0.0038 + d * 0.5) % 1;
+        const side = d === 0 ? 1 : -1;
+        const sx = Math.round(cx + side * (halfW + 3 + phase * 8));
+        const sy = Math.round(topY + 4 - Math.sin(phase * Math.PI) * 9 + phase * 10);
+        const dropAlpha = Math.sin(phase * Math.PI) * Math.min(1, (panicLevel - 0.15) * 1.4);
+        if (dropAlpha > 0.08) {
+          ctx.save();
+          ctx.globalAlpha = dropAlpha;
+          ctx.fillStyle = "#04050e";
+          ctx.fillRect(sx - 1, sy, 5, 5);
+          ctx.fillStyle = "#67e8f9";
+          ctx.fillRect(sx, sy, 3, 4);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(sx, sy, 2, 2);
+          ctx.restore();
+        }
+      }
+    }
   }
 
   function renderAvatarToCanvas(canvas, avatarId, opts) {
@@ -360,17 +471,24 @@
     "...1..."
   ];
 
-  function drawPixelShieldBadge(ctx, cx, cy, scale) {
+  function drawPixelShieldBadge(ctx, cx, cy, scale, timeMs) {
     const sc = Math.max(2, Math.floor(scale || 2));
     const x0 = Math.floor(cx - (7 * sc) / 2);
     const y0 = Math.floor(cy - (7 * sc) / 2);
+    const diag = (typeof timeMs === "number" && (timeMs % 2200) < 550)
+      ? Math.floor(((timeMs % 2200) / 550) * 14) - 2
+      : -99;
     for (let r = 0; r < SHIELD_GRID.length; r++) {
       for (let c = 0; c < 7; c++) {
         const ch = SHIELD_GRID[r][c];
         if (ch === ".") continue;
         ctx.fillStyle = "#04050e";
         ctx.fillRect(x0 + c * sc + 1, y0 + r * sc + 1, sc, sc);
-        ctx.fillStyle = ch === "1" ? "#12f29d" : (ch === "2" ? "#0b6e69" : "#a7f3d0");
+        if (r + c === diag) {
+          ctx.fillStyle = "#ffffff";
+        } else {
+          ctx.fillStyle = ch === "1" ? "#12f29d" : (ch === "2" ? "#0b6e69" : "#a7f3d0");
+        }
         ctx.fillRect(x0 + c * sc, y0 + r * sc, sc, sc);
       }
     }
@@ -411,7 +529,37 @@
     "...1..."
   ];
 
-  function drawPixelHeart(ctx, x, y, scale, filled, criticalTint) {
+  function drawPixelHeart(ctx, x, y, scale, filled, optsOrCrit) {
+    const opts = (typeof optsOrCrit === "object" && optsOrCrit !== null)
+      ? optsOrCrit
+      : { critical: !!optsOrCrit };
+    const pulseScale = typeof opts.pulseScale === "number" ? opts.pulseScale : 1;
+    const healGlow = typeof opts.healGlow === "number" ? Math.max(0, Math.min(1, opts.healGlow)) : 0;
+    const flashWhite = !!opts.flashWhite;
+    const criticalTint = !!opts.critical;
+    const pivotX = x + 3.5 * scale;
+    const pivotY = y + 3 * scale;
+    const needTransform = pulseScale !== 1;
+
+    ctx.save();
+    if (needTransform) {
+      ctx.translate(pivotX, pivotY);
+      ctx.scale(pulseScale, pulseScale);
+      ctx.translate(-pivotX, -pivotY);
+    }
+
+    if (healGlow > 0.04) {
+      ctx.fillStyle = "#12f29d";
+      ctx.globalAlpha = healGlow * 0.52;
+      for (let r = 0; r < HEART_GRID.length; r++) {
+        for (let c = 0; c < 7; c++) {
+          if (HEART_GRID[r][c] === ".") continue;
+          ctx.fillRect(Math.floor(x + (c - 0.5) * scale), Math.floor(y + (r - 0.5) * scale), scale * 2, scale * 2);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
     for (let r = 0; r < HEART_GRID.length; r++) {
       for (let c = 0; c < 7; c++) {
         const ch = HEART_GRID[r][c];
@@ -420,8 +568,12 @@
         const pxY = Math.floor(y + r * scale);
         ctx.fillStyle = "#04050e";
         ctx.fillRect(pxX + 1, pxY + 1, scale, scale);
-        if (!filled) {
+        if (flashWhite) {
+          ctx.fillStyle = "#ffffff";
+        } else if (!filled) {
           ctx.fillStyle = "#232b4d";
+        } else if (healGlow > 0.35) {
+          ctx.fillStyle = ch === "2" ? "#ecfdf5" : "#34d399";
         } else if (criticalTint) {
           ctx.fillStyle = ch === "2" ? "#fff3b0" : "#ff9f1c";
         } else {
@@ -430,6 +582,40 @@
         ctx.fillRect(pxX, pxY, scale, scale);
       }
     }
+    ctx.restore();
+  }
+
+  function drawBrokenHeartHalf(ctx, cx, cy, scale, side, rotRad, alpha, flashWhite) {
+    const sc = scale || 2;
+    const isLeft = side < 0;
+    const offsetCol = isLeft ? 1.8 : 4.8;
+    ctx.save();
+    ctx.globalAlpha = typeof alpha === "number" ? Math.max(0, Math.min(1, alpha)) : 1;
+    ctx.translate(Math.round(cx), Math.round(cy));
+    if (rotRad) ctx.rotate(rotRad);
+    for (let r = 0; r < HEART_GRID.length; r++) {
+      const splitCol = r % 2 === 0 ? 3 : 2;
+      for (let c = 0; c < 7; c++) {
+        const ch = HEART_GRID[r][c];
+        if (ch === ".") continue;
+        if (isLeft && c > splitCol) continue;
+        if (!isLeft && c <= splitCol) continue;
+        const isFractureEdge = isLeft ? (c === splitCol) : (c === splitCol + 1);
+        const pxX = Math.floor((c - offsetCol) * sc);
+        const pxY = Math.floor((r - 3) * sc);
+        ctx.fillStyle = "#04050e";
+        ctx.fillRect(pxX + 1, pxY + 1, sc, sc);
+        if (flashWhite) {
+          ctx.fillStyle = "#ffffff";
+        } else if (isFractureEdge) {
+          ctx.fillStyle = r % 2 === 0 ? "#fff1f2" : "#9f1239";
+        } else {
+          ctx.fillStyle = ch === "2" ? "#ffd6e4" : "#ff2a6d";
+        }
+        ctx.fillRect(pxX, pxY, sc, sc);
+      }
+    }
+    ctx.restore();
   }
 
   // Palette dinamica del Nucleo Supernova in base al modificatore o alla Mega Domanda
@@ -940,6 +1126,7 @@
     drawPixelShieldBadge: drawPixelShieldBadge,
     drawPixelSkull: drawPixelSkull,
     drawPixelHeart: drawPixelHeart,
+    drawBrokenHeartHalf: drawBrokenHeartHalf,
     drawSupernovaCore: drawSupernovaCore,
     setStarfieldMood: setStarfieldMood,
     initStarfield: initStarfield
