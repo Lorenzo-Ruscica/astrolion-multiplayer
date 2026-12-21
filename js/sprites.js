@@ -837,6 +837,10 @@
     }
 
     function loop(now) {
+      if (document.body && document.body.classList.contains("render-3d")) {
+        requestAnimationFrame(loop);
+        return;
+      }
       const mood = starfieldState.mood;
       curSpeed += (starfieldState.speedBoost - curSpeed) * 0.06;
       const safeW = Math.max(1, w);
@@ -929,6 +933,7 @@
   window.AstroSprites = {
     AVATARS: AVATARS,
     getAvatarById: getAvatarById,
+    resolveCoreTheme: resolveCoreTheme,
     drawAvatar: drawAvatar,
     renderAvatarToCanvas: renderAvatarToCanvas,
     drawPixelCrown: drawPixelCrown,

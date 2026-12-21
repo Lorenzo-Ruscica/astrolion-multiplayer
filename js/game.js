@@ -319,7 +319,7 @@
       totalPoints: 0,
       quasarHits: 0,
       rarestEver: null,
-      settings: { sfx: true, music: true, crt: false, shake: true, modifiers: true, powers: true, keyboardMode: "auto" }
+      settings: { sfx: true, music: true, crt: false, shake: true, modifiers: true, powers: true, keyboardMode: "auto", renderMode: "3d", cameraMode: "dynamic" }
     };
     try {
       const raw = localStorage.getItem(PROFILE_KEY) || localStorage.getItem("astrolion_profile_it_v1");
@@ -574,19 +574,93 @@
     }
   }
 
+  let lastRenderedUsedSig = "";
+
+  function is3DRenderActive() {
+    return profile.settings.renderMode !== "2d" &&
+      !!(window.AstroVoxel3D && window.AstroVoxel3D.isAvailable());
+  }
+
+  function syncRenderModeState() {
+    const active3d = is3DRenderActive();
+    const modeVal = active3d ? "3d" : "2d";
+    document.body.classList.toggle("render-3d", active3d);
+    document.body.classList.toggle("render-2d", !active3d);
+
+    if (window.AstroVoxel3D) {
+      window.AstroVoxel3D.setPaused(!active3d);
+      window.AstroVoxel3D.bindRoomAndProfile(room, profile);
+    }
+
+    updateSegmentedControl("home-rendermode", modeVal, true);
+    updateSegmentedControl("set-rendermode", modeVal, true);
+    updateSegmentedControl("opt-render-mode", modeVal, true);
+
+    if ($("brand-mode-badge")) {
+      $("brand-mode-badge").textContent = active3d ? "3D VOXEL" : "2D PIXEL";
+    }
+    if ($("arena-render-mode-label")) {
+      $("arena-render-mode-label").textContent = active3d ? "3D" : "2D";
+    }
+    if ($("home-viewport-hint")) {
+      $("home-viewport-hint").textContent = active3d
+        ? "✦ DIORAMA 3D INTERATTIVO · TRASCINA PER RUOTARE"
+        : "✦ ARENA 2D PIXEL CLASSICA";
+    }
+
+    if (!active3d) {
+      resizeArenaCanvas();
+    }
+    updateHolderStripUI();
+  }
+
+  function setRenderModePreference(val, announceToast) {
+    const next = val === "2d" ? "2d" : "3d";
+    if (next === "3d" && !(window.AstroVoxel3D && window.AstroVoxel3D.isAvailable())) {
+      showToast("WebGL 3D non disponibile su questo dispositivo");
+      return;
+    }
+    profile.settings.renderMode = next;
+    saveProfile();
+    syncRenderModeState();
+    if (announceToast) {
+      showToast(next === "3d" ? "Grafica 3D Voxel attiva" : "Grafica 2D Pixel attiva");
+    }
+  }
+
   function syncUsedWordsDrawerVisibility() {
     const toggleBtn = $("btn-used-words-toggle");
     const drawer = $("used-words-drawer");
-    const sideFeed = $("arena-side-feed");
+    const emptyHint = $("used-empty-hint");
+    const inlineStrip = $("inline-used-strip");
     const m = room && room.match;
     const count = m && Array.isArray(m.usedWordsList) ? m.usedWordsList.length : 0;
     const pillCnt = $("arena-used-pill-count");
     const drawerCnt = $("used-drawer-count");
+    const subCnt = $("used-sub-count");
     if (pillCnt) pillCnt.textContent = String(count);
     if (drawerCnt) drawerCnt.textContent = String(count);
+    if (subCnt) {
+      subCnt.textContent = String(count);
+      subCnt.classList.remove("hidden");
+    }
+    if (emptyHint) {
+      emptyHint.classList.toggle("hidden", count > 0);
+    }
+    if (inlineStrip) {
+      inlineStrip.classList.toggle("has-words", count > 0);
+      inlineStrip.classList.toggle("hidden", count === 0);
+    }
 
-    const sideHidden = !sideFeed || window.getComputedStyle(sideFeed).display === "none";
-    const showPill = document.body.classList.contains("in-arena") && sideHidden && count > 0;
+    const sig = m && Array.isArray(m.usedWordsList)
+      ? (m.sequenceNum + "|" + m.categoryId + "|" + count + "|" + (m.usedWordsList[0] || ""))
+      : "empty";
+    if (sig !== lastRenderedUsedSig) {
+      lastRenderedUsedSig = sig;
+      syncUsedWordsDrawerChips();
+    }
+
+    const showPill = document.body.classList.contains("in-arena") && count > 0;
     if (toggleBtn) {
       toggleBtn.classList.toggle("hidden", !showPill);
       toggleBtn.setAttribute("aria-expanded", showPill && usedDrawerOpen ? "true" : "false");
@@ -598,16 +672,35 @@
   }
 
   function syncUsedWordsDrawerChips() {
+    const listWrap = $("used-answers-list");
     const drawerChips = $("used-drawer-chips");
-    if (!drawerChips) return;
-    drawerChips.innerHTML = "";
+    const inlineChips = $("inline-used-chips");
+    if (listWrap) listWrap.innerHTML = "";
+    if (drawerChips) drawerChips.innerHTML = "";
+    if (inlineChips) inlineChips.innerHTML = "";
+
     const m = room && room.match;
     if (!m || !Array.isArray(m.usedWordsList)) return;
     for (let i = 0; i < m.usedWordsList.length; i++) {
-      const chip = document.createElement("span");
-      chip.className = "used-chip";
-      chip.textContent = m.usedWordsList[i];
-      drawerChips.appendChild(chip);
+      const w = m.usedWordsList[i];
+      if (listWrap) {
+        const c1 = document.createElement("span");
+        c1.className = "used-chip";
+        c1.textContent = w;
+        listWrap.appendChild(c1);
+      }
+      if (drawerChips) {
+        const c2 = document.createElement("span");
+        c2.className = "used-chip";
+        c2.textContent = w;
+        drawerChips.appendChild(c2);
+      }
+      if (inlineChips) {
+        const c3 = document.createElement("span");
+        c3.className = "used-chip";
+        c3.textContent = w;
+        inlineChips.appendChild(c3);
+      }
     }
   }
 
@@ -803,6 +896,16 @@
     }
     const isArena = screenId === "screen-arena";
     document.body.classList.toggle("in-arena", isArena);
+    if (window.AstroVoxel3D) {
+      window.AstroVoxel3D.bindRoomAndProfile(room, profile);
+      const modeMap = {
+        "screen-home": "HOME",
+        "screen-lobby": "LOBBY",
+        "screen-arena": "ARENA",
+        "screen-results": "RESULTS"
+      };
+      window.AstroVoxel3D.setSceneMode(modeMap[screenId] || "HOME");
+    }
     if (isArena) {
       usedDrawerOpen = false;
       syncPixelKeyboardState();
@@ -986,6 +1089,15 @@
     window.AstroAudio.setMusic(profile.settings.music);
     updateSegmentedControl("home-qdiff", String(profile.preferredDiff || "all"), true);
     updateSegmentedControl("opt-keyboard-mode", String(profile.settings.keyboardMode || "auto"), true);
+    const camMode = profile.settings.cameraMode === "fixed" ? "fixed" : "dynamic";
+    updateSegmentedControl("opt-camera-mode", camMode, true);
+    if ($("arena-cam-mode-label")) {
+      $("arena-cam-mode-label").textContent = camMode === "fixed" ? "Cam Fissa" : "Cam Dinamica";
+    }
+    if (window.AstroVoxel3D) {
+      window.AstroVoxel3D.setCameraStyle(camMode);
+    }
+    syncRenderModeState();
     syncPixelKeyboardState();
   }
 
@@ -1909,16 +2021,6 @@
 
     const pool = [
       {
-        id: "double_pts",
-        icon: "💎",
-        title: "PUNTI x2",
-        desc: "Tutte le risposte valgono punti e frammenti doppi!",
-        color: "#ffe45e",
-        sound: "heal",
-        stageClass: "mod-double",
-        turnsLeft: 0
-      },
-      {
         id: "blackout",
         icon: "🙈",
         title: "PAROLE NASCOSTE",
@@ -1976,26 +2078,6 @@
         desc: "Con una risposta Molto Rara (85+) pari la tua prossima esplosione!",
         color: "#22e6ff",
         sound: "heal",
-        stageClass: "",
-        turnsLeft: 0
-      },
-      {
-        id: "steal_points",
-        icon: "💰",
-        title: "RISPOSTA RARA = RUBA 50 PT",
-        desc: "Ogni risposta Rara (60+) ruba 50 punti al primo in classifica!",
-        color: "#ffe45e",
-        sound: "heal",
-        stageClass: "mod-double",
-        turnsLeft: 0
-      },
-      {
-        id: "blink_prompt",
-        icon: "🔦",
-        title: "DOMANDA A INTERMITTENZA",
-        desc: "La domanda in alto sparisce e riappare ogni 2 secondi!",
-        color: "#22e6ff",
-        sound: "default",
         stageClass: "",
         turnsLeft: 0
       }
@@ -2134,7 +2216,7 @@
 
     const pool = [
       "turbo", "freeze", "zero_g", "blackout", "boomerang",
-      "swap_prompt", "double_answer", "password_input", "hidden_fuse", "blink_prompt"
+      "swap_prompt", "double_answer", "password_input", "hidden_fuse"
     ];
     if (aliveCount >= 3) {
       pool.push("reverse", "hyper_skip", "random_target", "shuffle_seats", "hunt_leader");
@@ -2390,24 +2472,6 @@
         text: "MICCIA NASCOSTA! Nessun segnale per 3 turni!",
         color: "#94a3b8",
         sound: "danger"
-      };
-    } else if (chosen === "blink_prompt") {
-      m.activeModifier = {
-        id: "blink_prompt",
-        icon: "🔦",
-        title: "DOMANDA A INTERMITTENZA",
-        desc: "La domanda sparisce e riappare ogni 2 secondi!",
-        color: "#22e6ff",
-        sound: "default",
-        stageClass: "",
-        turnsLeft: 3
-      };
-      out.midEvent = {
-        id: "blink_prompt",
-        icon: "🔦",
-        text: "DOMANDA A INTERMITTENZA! Per i prossimi 3 turni!",
-        color: "#22e6ff",
-        sound: "default"
       };
     }
 
@@ -3096,11 +3160,6 @@
 
   function buildGhostModifierById(modId) {
     const map = {
-      double_pts: {
-        id: "double_pts", icon: "💎", title: "PUNTI x2",
-        desc: "Tutte le risposte valgono punti e frammenti doppi!",
-        color: "#ffe45e", sound: "heal", stageClass: "mod-double", turnsLeft: 0
-      },
       blackout: {
         id: "blackout", icon: "🙈", title: "PAROLE NASCOSTE",
         desc: "Risposte già usate oscurate: vai a memoria!",
@@ -3130,16 +3189,6 @@
         id: "rare_shield", icon: "🛡️", title: "RISPOSTA RARA = SCUDO",
         desc: "Con una risposta Molto Rara (85+) pari la tua prossima esplosione!",
         color: "#22e6ff", sound: "heal", stageClass: "", turnsLeft: 0
-      },
-      steal_points: {
-        id: "steal_points", icon: "💰", title: "RISPOSTA RARA = RUBA 50 PT",
-        desc: "Ogni risposta Rara (60+) ruba 50 punti al primo in classifica!",
-        color: "#ffe45e", sound: "heal", stageClass: "mod-double", turnsLeft: 0
-      },
-      blink_prompt: {
-        id: "blink_prompt", icon: "🔦", title: "DOMANDA A INTERMITTENZA",
-        desc: "La domanda sparisce e riappare ogni 2 secondi!",
-        color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0
       },
       turbo: {
         id: "turbo", icon: "⚡", title: "BOMBA VELOCE 1.55x",
@@ -3381,7 +3430,7 @@
       m.holderId = ev.nextHolderId;
       m.liveTypingText = "";
       if (pIdx !== -1) {
-        arenaFx.passBolt = {
+        const boltOpts = {
           fromIdx: pIdx,
           toIdx: ev.nextHolderIndex,
           progress: 0,
@@ -3389,6 +3438,8 @@
           trailId: ev.trailId || (player && player.trail) || "classic",
           tier: 60
         };
+        arenaFx.passBolt = boltOpts;
+        if (is3DRenderActive()) window.AstroVoxel3D.triggerPassBolt(boltOpts);
       }
       if (ev.nextHolderId === window.AstroNet.peerId) {
         window.AstroAudio.playTurnAlert();
@@ -3743,9 +3794,8 @@
     m.usedCanonicalMap[result.canonicalKey] = player.name;
     m.usedWordsList.unshift(result.canonical);
 
-    const isDoublePts = !!(m.activeModifier && m.activeModifier.id === "double_pts");
-    let earnedPoints = isDoublePts ? result.points * 2 : result.points;
-    const earnedShards = isDoublePts ? result.shards * 2 : result.shards;
+    let earnedPoints = result.points;
+    const earnedShards = result.shards;
 
     let healedInfo = null;
     if (m.activeModifier && m.activeModifier.id === "heal_hunt" && !m.activeModifier.healedDone && result.tier >= 60) {
@@ -3763,39 +3813,6 @@
     if (m.activeModifier && m.activeModifier.id === "rare_shield" && result.tier >= 85 && !player.shield) {
       player.shield = true;
       shieldGainedName = player.name;
-    }
-
-    let stealInfo = null;
-    if (m.activeModifier && m.activeModifier.id === "steal_points" && result.tier >= 60) {
-      let bestVictim = null;
-      for (let i = 0; i < m.players.length; i++) {
-        const cand = m.players[i];
-        if (cand.id === player.id) continue;
-        if ((cand.points || 0) > 0 && (!bestVictim || cand.points > bestVictim.points)) {
-          bestVictim = cand;
-        }
-      }
-      if (bestVictim) {
-        const stolen = Math.min(50, bestVictim.points);
-        bestVictim.points -= stolen;
-        earnedPoints += stolen;
-        stealInfo = {
-          thiefName: player.name,
-          victimId: bestVictim.id,
-          victimName: bestVictim.name,
-          victimNewPoints: bestVictim.points,
-          amount: stolen
-        };
-      } else {
-        earnedPoints += 25;
-        stealInfo = {
-          thiefName: player.name,
-          victimId: null,
-          victimName: null,
-          victimNewPoints: 0,
-          amount: 25
-        };
-      }
     }
 
     player.answersCount++;
@@ -3875,7 +3892,7 @@
     let bossDefeated = false;
     if (m.gameMode === "raid" && m.bossHp > 0) {
       const dmgTable = { 10: 18, 15: 28, 30: 48, 60: 85, 85: 130, 100: 195 };
-      bossDmg = (dmgTable[result.tier] || 20) * (isDoublePts ? 2 : 1);
+      bossDmg = dmgTable[result.tier] || 20;
       m.bossHp = Math.max(0, m.bossHp - bossDmg);
       player.bossDamage = (player.bossDamage || 0) + bossDmg;
       const hpRatio = m.bossMaxHp > 0 ? (m.bossHp / m.bossMaxHp) : 0;
@@ -3952,7 +3969,6 @@
       tierLabel: result.tierLabel,
       points: earnedPoints,
       shards: earnedShards,
-      doublePts: isDoublePts,
       cssClass: result.cssClass,
       autocorrected: result.autocorrected,
       fromIndex: prevIndex,
@@ -3972,7 +3988,6 @@
       healedInfo: healedInfo,
       shieldGainedName: shieldGainedName,
       playerShield: !!player.shield,
-      stealInfo: stealInfo,
       teamHearts: m.teamHearts ? Object.assign({}, m.teamHearts) : null,
       teamSynergyInfo: teamSynergyInfo,
       bossDmg: bossDmg,
@@ -4255,15 +4270,12 @@
   }
 
   const ALL_MODIFIERS_META = [
-    { id: "double_pts",        kind: "round",   icon: "💎", title: "PUNTI x2",                          desc: "Tutte le risposte valgono punti e frammenti doppi!" },
     { id: "blackout",          kind: "round",   icon: "🙈", title: "PAROLE NASCOSTE",                   desc: "Risposte già usate oscurate: vai a memoria!" },
     { id: "heal_hunt",         kind: "round",   icon: "💚", title: "RISPOSTA RARA = +1 ♥",              desc: "Prima risposta da 60+ pt cura +1 vita (o +50 pt)" },
     { id: "common_boomerang",  kind: "round",   icon: "⚠️", title: "PAROLA BANALE = TOCCA ANCORA A TE", desc: "Se dai una risposta Comune (10 pt) devi risponderne un'altra!" },
     { id: "hidden_fuse",       kind: "round",   icon: "💣", title: "MICCIA NASCOSTA",                   desc: "La bomba non cambia colore né accelera i beep: tensione pura!" },
     { id: "no_buffer",         kind: "round",   icon: "⏳", title: "NIENTE SCUDO 8 SECONDI",            desc: "Passando la bomba il tempo residuo NON si rialza a 8 secondi!" },
     { id: "rare_shield",       kind: "round",   icon: "🛡️", title: "RISPOSTA RARA = SCUDO",             desc: "Con una risposta Molto Rara (85+) pari la tua prossima esplosione!" },
-    { id: "steal_points",      kind: "round",   icon: "💰", title: "RISPOSTA RARA = RUBA 50 PT",        desc: "Ogni risposta Rara (60+) ruba 50 punti al primo in classifica!" },
-    { id: "blink_prompt",      kind: "round",   icon: "🔦", title: "DOMANDA A INTERMITTENZA",           desc: "La domanda in alto sparisce e riappare ogni 2 secondi!" },
     { id: "forbid_letter",     kind: "round",   icon: "🚫", title: "VIETATA UNA LETTERA",               desc: "Niente risposte che iniziano con la lettera vietata (opz: lettera)" },
     { id: "min_len_7",         kind: "round",   icon: "📏", title: "MINIMO 7 LETTERE",                  desc: "Valgono solo risposte lunghe almeno 7 lettere!" },
     { id: "max_len_6",         kind: "round",   icon: "🤏", title: "MASSIMO 6 LETTERE",                 desc: "Valgono solo risposte corte da massimo 6 lettere!" },
@@ -4353,7 +4365,7 @@
           return x.id.indexOf(qStr) !== -1 || x.title.toLowerCase().indexOf(qStr) !== -1;
         }) || null;
       if (!chosenMeta) {
-        console.warn("[ASTROLION] Modificatore non trovato per «" + query + "». Usa forceMod('list') per vedere i 27 ID.");
+        console.warn("[ASTROLION] Modificatore non trovato per «" + query + "». Usa forceMod('list') per vedere i 24 ID.");
         return false;
       }
     } else {
@@ -4394,9 +4406,7 @@
     let swappedCategory = null;
     let shuffledPlayerIds = null;
 
-    if (chosen === "double_pts") {
-      m.activeModifier = { id: "double_pts", icon: "💎", title: "PUNTI x2", desc: "Tutte le risposte valgono punti e frammenti doppi!", color: "#ffe45e", sound: "heal", stageClass: "mod-double", turnsLeft: 0 };
-    } else if (chosen === "blackout") {
+    if (chosen === "blackout") {
       m.activeModifier = { id: "blackout", icon: "🙈", title: "PAROLE NASCOSTE", desc: "Risposte già usate oscurate: vai a memoria!", color: "#5b7aff", sound: "default", stageClass: "", turnsLeft: 0 };
     } else if (chosen === "heal_hunt") {
       m.activeModifier = { id: "heal_hunt", icon: "💚", title: "RISPOSTA RARA = +1 ♥", desc: "Prima risposta da 60+ pt cura +1 vita (o +50 pt)", color: "#12f29d", sound: "heal", stageClass: "", turnsLeft: 0, healedDone: false };
@@ -4408,10 +4418,6 @@
       m.activeModifier = { id: "no_buffer", icon: "⏳", title: "NIENTE SCUDO 8 SECONDI", desc: "Passando la bomba il tempo residuo NON si rialza a 8 secondi!", color: "#fb7185", sound: "danger", stageClass: "mod-no-buffer", turnsLeft: 0 };
     } else if (chosen === "rare_shield") {
       m.activeModifier = { id: "rare_shield", icon: "🛡️", title: "RISPOSTA RARA = SCUDO", desc: "Con una risposta Molto Rara (85+) pari la tua prossima esplosione!", color: "#22e6ff", sound: "heal", stageClass: "", turnsLeft: 0 };
-    } else if (chosen === "steal_points") {
-      m.activeModifier = { id: "steal_points", icon: "💰", title: "RISPOSTA RARA = RUBA 50 PT", desc: "Ogni risposta Rara (60+) ruba 50 punti al primo in classifica!", color: "#ffe45e", sound: "heal", stageClass: "mod-double", turnsLeft: 0 };
-    } else if (chosen === "blink_prompt") {
-      m.activeModifier = { id: "blink_prompt", icon: "🔦", title: "DOMANDA A INTERMITTENZA", desc: "La domanda in alto sparisce e riappare ogni 2 secondi!", color: "#22e6ff", sound: "default", stageClass: "", turnsLeft: 0 };
     } else if (chosen === "forbid_letter") {
       const ch = customLetter || pickForbiddenLetterForCategory(m.categoryId) || "s";
       const up = ch.toUpperCase();
@@ -5056,8 +5062,10 @@
       triggerBossBarHitFlash();
       if (winnerIdx !== -1) {
         arenaFx.bossBeams.push({ fromIdx: winnerIdx, color: "#ffe45e", life: 28, maxLife: 28 });
+        if (is3DRenderActive()) window.AstroVoxel3D.triggerBeam(winnerIdx, -1, "#ffe45e", 28);
       }
       arenaFx.floatingTexts.push({ x: geo.cx, y: geo.cy - 24, dy: 0, text: "🌟 -" + ev.raidBossDmg + " HP!", color: "#ffe45e", big: true, life: 64 });
+      if (is3DRenderActive()) window.AstroVoxel3D.spawnFloatingTextAtSeat(-1, "🌟 -" + ev.raidBossDmg + " HP!", "#ffe45e", true);
       showArenaFloatingBanner(
         "🌟 " + escapeHtml(ev.winnerName) + " · «" + escapeHtml(ev.answer) + "» (-" + ev.raidBossDmg + " HP al Boss!)",
         "#ffe45e",
@@ -5138,8 +5146,11 @@
       recordSeenCategoryId(ev.swappedCategory.categoryId);
       m.usedCanonicalMap = Object.create(null);
       m.usedWordsList = [];
+      lastRenderedUsedSig = "";
       $("used-answers-list").innerHTML = "";
       if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
+      if ($("inline-used-chips")) $("inline-used-chips").innerHTML = "";
+      $("arena-answer-feed").innerHTML = "";
       $("input-answer").value = "";
       syncClearAnswerButton();
       $("answer-feedback").textContent = "";
@@ -5179,6 +5190,11 @@
     arenaFx.passBolt = null;
     arenaFx.flashAlpha = 0;
     arenaFx.explodingUntil = 0;
+    lastRenderedUsedSig = "";
+    if (window.AstroVoxel3D) {
+      window.AstroVoxel3D.clearEffects();
+      window.AstroVoxel3D.bindRoomAndProfile(room, profile);
+    }
 
     $("used-answers-list").innerHTML = "";
     if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
@@ -5215,6 +5231,7 @@
     const stage = $("orbital-stage-wrap");
     const usedWrap = $("used-answers-list");
     const usedDrawerChips = $("used-drawer-chips");
+    const inlineChips = $("inline-used-chips");
     const feedWrap = $("arena-answer-feed");
     const promptBox = $("arena-prompt-box");
     const consoleEl = $("arena-console");
@@ -5224,16 +5241,16 @@
     const shell = stage.parentElement;
     if (shell) shell.classList.remove("is-zero-g");
     const modClasses = [
-      "mod-zero-g", "mod-turbo", "mod-freeze", "mod-critical", "mod-double", "mod-reverse",
+      "mod-zero-g", "mod-turbo", "mod-freeze", "mod-critical", "mod-reverse",
       "mod-hidden-fuse", "mod-no-buffer", "mod-leader", "mod-mega",
       "mod-danger-rule", "mod-tech-rule", "mod-heal-aura", "mod-combo-stage"
     ];
     modClasses.forEach(function (c) { stage.classList.remove(c); });
     usedWrap.classList.remove("mod-blackout");
     if (usedDrawerChips) usedDrawerChips.classList.remove("mod-blackout");
+    if (inlineChips) inlineChips.classList.remove("mod-blackout");
     if (feedWrap) feedWrap.classList.remove("mod-blackout");
     if (promptBox) {
-      promptBox.classList.remove("mod-blink-prompt");
       promptBox.classList.remove("mod-mega-prompt");
     }
     if (consoleEl) consoleEl.classList.remove("mod-password");
@@ -5285,7 +5302,6 @@
         max_len_6: "mod-tech-rule",
         must_contain_char: "mod-reverse",
         random_target: "mod-tech-rule",
-        blink_prompt: "mod-tech-rule",
         heal_hunt: "mod-heal-aura",
         rare_shield: "mod-heal-aura",
         blackout: "mod-hidden-fuse",
@@ -5299,10 +5315,8 @@
       if (mod.id === "blackout") {
         usedWrap.classList.add("mod-blackout");
         if (usedDrawerChips) usedDrawerChips.classList.add("mod-blackout");
+        if (inlineChips) inlineChips.classList.add("mod-blackout");
         if (feedWrap) feedWrap.classList.add("mod-blackout");
-      }
-      if (mod.id === "blink_prompt" && promptBox) {
-        promptBox.classList.add("mod-blink-prompt");
       }
       if (mod.id === "mega_question" && promptBox) {
         promptBox.classList.add("mod-mega-prompt");
@@ -5482,6 +5496,10 @@
   function updateHolderStripUI() {
     const strip = $("holder-live-strip");
     if (!room || !room.match || !strip) return;
+    if (is3DRenderActive()) {
+      strip.classList.add("hidden");
+      return;
+    }
     const m = room.match;
     const holder = m.players.find(function (p) { return p.id === m.holderId; });
     const isMyTurn = m.phase === "TURN" && m.holderId === window.AstroNet.peerId;
@@ -5585,8 +5603,11 @@
       recordSeenCategoryId(ev.swappedCategory.categoryId);
       m.usedCanonicalMap = Object.create(null);
       m.usedWordsList = [];
+      lastRenderedUsedSig = "";
       $("used-answers-list").innerHTML = "";
       if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
+      if ($("inline-used-chips")) $("inline-used-chips").innerHTML = "";
+      $("arena-answer-feed").innerHTML = "";
       $("input-answer").value = "";
       syncClearAnswerButton();
       $("answer-feedback").textContent = "";
@@ -5616,40 +5637,26 @@
     if (p && typeof ev.playerShield === "boolean") {
       p.shield = ev.playerShield;
     }
-    if (ev.stealInfo && ev.stealInfo.victimId) {
-      const v = m.players.find(function (pl) { return pl.id === ev.stealInfo.victimId; });
-      if (v) v.points = ev.stealInfo.victimNewPoints;
-    }
 
     if (!ev.swappedCategory) {
-      const chip = document.createElement("span");
-      chip.className = "used-chip";
-      chip.textContent = ev.canonical;
-      $("used-answers-list").prepend(chip);
-      const drawerChips = $("used-drawer-chips");
-      if (drawerChips) {
-        const dChip = document.createElement("span");
-        dChip.className = "used-chip";
-        dChip.textContent = ev.canonical;
-        drawerChips.prepend(dChip);
-      }
+      syncUsedWordsDrawerChips();
+      lastRenderedUsedSig = m.sequenceNum + "|" + m.categoryId + "|" + m.usedWordsList.length + "|" + (m.usedWordsList[0] || "");
     }
 
     const entryEl = document.createElement("div");
     const highTierClass = ev.tier >= 100 ? " feed-quasar" : (ev.tier >= 85 ? " feed-deep" : (ev.tier >= 60 ? " feed-rare" : ""));
     entryEl.className = "feed-entry" + highTierClass;
-    const ptsPrefix = ev.doublePts ? (window.AstroIcons.imgHtml("gem", "px-icon-xs") + "+") : "+";
     entryEl.innerHTML =
       '<div class="feed-entry-top">' +
         '<span class="feed-word">' + escapeHtml(ev.canonical) + '</span>' +
-        '<span class="tier-pill ' + ev.cssClass + '">' + ptsPrefix + ev.points + '</span>' +
+        '<span class="tier-pill ' + ev.cssClass + '">+' + ev.points + '</span>' +
       '</div>';
     $("arena-answer-feed").prepend(entryEl);
     trimFloatingAnswerFeed();
 
     const tierCol = resolveTierColor(ev.tier);
     const thrower = m.players[ev.fromIndex];
-    arenaFx.passBolt = {
+    const passBoltData = {
       fromIdx: ev.fromIndex,
       toIdx: ev.nextHolderIndex,
       progress: 0,
@@ -5657,6 +5664,8 @@
       trailId: (thrower && thrower.trail) || "classic",
       tier: ev.tier || 10
     };
+    arenaFx.passBolt = passBoltData;
+    if (is3DRenderActive()) window.AstroVoxel3D.triggerPassBolt(passBoltData);
 
     const popupTag = ev.tier >= 100
       ? "✦ +" + ev.points + " QUASAR!"
@@ -5664,8 +5673,8 @@
         ? "★ +" + ev.points
         : (ev.tier >= 60
           ? "◆ +" + ev.points
-          : (ev.doublePts ? "💎 +" + ev.points : "+" + ev.points)));
-    spawnFloatingCombatText(ev.fromIndex, popupTag, ev.doublePts ? "#ffe45e" : tierCol, ev.tier >= 60);
+          : "+" + ev.points));
+    spawnFloatingCombatText(ev.fromIndex, popupTag, tierCol, ev.tier >= 60);
     spawnSeatBurst(ev.fromIndex, tierCol, ev.tier >= 85 ? 20 : (ev.tier >= 60 ? 14 : 8));
 
     const geo = getArenaGeometry();
@@ -5683,10 +5692,6 @@
     }
     if (ev.shieldGainedName) {
       spawnFloatingCombatText(ev.fromIndex, "🛡️ SCUDO!", "#12f29d", true);
-    }
-    if (ev.stealInfo && ev.stealInfo.victimId) {
-      const vicIdx = m.players.findIndex(function (pl) { return pl.id === ev.stealInfo.victimId; });
-      if (vicIdx !== -1) spawnFloatingCombatText(vicIdx, "💸 -" + ev.stealInfo.amount + " PT", "#ff3370", false);
     }
 
     if (ev.teamHearts) {
@@ -5725,6 +5730,15 @@
       arenaFx.bossHitUntil = Date.now() + 340;
       triggerBossBarHitFlash();
       arenaFx.bossBeams.push({ fromIdx: ev.fromIndex, color: tierCol, life: 22, maxLife: 22 });
+      if (is3DRenderActive()) {
+        window.AstroVoxel3D.triggerBeam(ev.fromIndex, -1, tierCol, 22);
+        window.AstroVoxel3D.spawnFloatingTextAtSeat(
+          -1,
+          (ev.tier >= 60 ? "💥 -" : "-") + ev.bossDmg + " HP",
+          ev.tier >= 85 ? "#ffe45e" : "#ff7aa3",
+          ev.tier >= 60
+        );
+      }
       spawnShockwave(geo.cx, geo.cy, ev.bossDefeated ? "#ffe45e" : tierCol, ev.bossDefeated ? 440 : 180, ev.bossDefeated ? 11 : 7.5, 4);
       arenaFx.floatingTexts.push({
         x: geo.cx + Math.round((Math.random() - 0.5) * 34),
@@ -5759,12 +5773,6 @@
     } else if (ev.shieldGainedName) {
       window.AstroAudio.playModifier("heal");
       showArenaFloatingBanner("🛡️ " + escapeHtml(ev.shieldGainedName) + " ottiene uno SCUDO!", "#22e6ff", 2400);
-    } else if (ev.stealInfo) {
-      window.AstroAudio.playModifier("heal");
-      const stealMsg = ev.stealInfo.victimName
-        ? "💰 " + escapeHtml(ev.stealInfo.thiefName) + " ruba " + ev.stealInfo.amount + " pt a " + escapeHtml(ev.stealInfo.victimName) + "!"
-        : "💰 " + escapeHtml(ev.stealInfo.thiefName) + " trova un tesoro: +" + ev.stealInfo.amount + " pt!";
-      showArenaFloatingBanner(stealMsg, "#ffe45e", 2400);
     } else if (ev.commonBounceNotice) {
       window.AstroAudio.playModifier("danger");
       showArenaFloatingBanner(escapeHtml(ev.commonBounceNotice), "#ffc425", 2200);
@@ -5801,7 +5809,7 @@
         ev.midEvent.color || "#df57f7",
         2500
       );
-    } else if (!ev.healedInfo && !ev.shieldGainedName && !ev.stealInfo && !ev.commonBounceNotice && !ev.comboHoldNotice && ev.tier === 100) {
+    } else if (!ev.healedInfo && !ev.shieldGainedName && !ev.commonBounceNotice && !ev.comboHoldNotice && ev.tier === 100) {
       showArenaFloatingBanner(
         "✦ UNO SU UN QUASAR! «" + escapeHtml(ev.canonical) + "» (" + escapeHtml(ev.playerName) + ")",
         "#df57f7",
@@ -5885,6 +5893,9 @@
         big: true,
         life: 56
       });
+      if (is3DRenderActive()) {
+        window.AstroVoxel3D.spawnFloatingTextAtSeat(-1, "💚 +" + ev.bossHeal + " HP BOSS", "#12f29d", true);
+      }
     }
 
     const victimIdx = typeof ev.victimIndex === "number"
@@ -5984,8 +5995,11 @@
     m.usedWordsList = [];
     m.heat = 0.08;
 
+    lastRenderedUsedSig = "";
     $("used-answers-list").innerHTML = "";
     if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
+    if ($("inline-used-chips")) $("inline-used-chips").innerHTML = "";
+    $("arena-answer-feed").innerHTML = "";
     usedDrawerOpen = false;
     $("input-answer").value = "";
     syncClearAnswerButton();
@@ -6168,6 +6182,11 @@
       heroAvatarId,
       { crown: heroCrown }
     );
+    if (window.AstroVoxel3D) {
+      window.AstroVoxel3D.setSceneMode("RESULTS", {
+        winner: spotlightPlayer || { avatar: heroAvatarId, frame: "gold" }
+      });
+    }
 
     const eloSign = eloDelta >= 0 ? "+" + eloDelta : String(eloDelta);
     $("results-rewards-row").innerHTML =
@@ -6527,6 +6546,26 @@
   }
 
   function spawnShockwave(x, y, color, maxRadius, speed, blockPx) {
+    if (is3DRenderActive()) {
+      const geo = getArenaGeometry();
+      if (Math.abs(x - geo.cx) < 12 && Math.abs(y - geo.cy) < 12) {
+        window.AstroVoxel3D.spawnShockwaveCenter(color, (maxRadius || 280) / 48);
+      } else if (room && room.match && Array.isArray(room.match.players)) {
+        const total = room.match.players.length;
+        let bestIdx = -1;
+        let bestDist = 1e9;
+        for (let i = 0; i < total; i++) {
+          const st = getSeatCoords(i, total, geo.cx, geo.cy, geo.rx, geo.ry);
+          const d = Math.hypot(st.x - x, st.y - y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        window.AstroVoxel3D.spawnShockwaveAtSeat(bestIdx, color, 3.2);
+      }
+      return;
+    }
     if (arenaFx.shockwaves.length > 10) arenaFx.shockwaves.shift();
     arenaFx.shockwaves.push({
       x: Math.round(x),
@@ -6540,6 +6579,10 @@
   }
 
   function triggerArenaFlash(color, alpha) {
+    if (is3DRenderActive()) {
+      window.AstroVoxel3D.triggerFlash(color, alpha);
+      return;
+    }
     arenaFx.flashColor = color || "#ffffff";
     arenaFx.flashAlpha = Math.max(arenaFx.flashAlpha || 0, alpha || 0.22);
   }
@@ -6561,104 +6604,62 @@
     }
   }
 
-  let lastArenaCssVars = { cy: "", pBot: "", pZeroG: "", pW: "" };
+  let lastArenaCssVars = { cx: "", cy: "" };
 
   function getArenaGeometry() {
     const canvas = $("arena-canvas");
-    const shell = canvas ? canvas.closest(".arena-shell") : null;
-    const w = canvas ? canvas.width : (window.innerWidth || 1280);
-    const h = canvas ? canvas.height : (window.innerHeight || 760);
-    const cx = Math.floor(w / 2);
+    const w = (canvas && canvas.width > 0) ? canvas.width : (window.innerWidth || 1280);
+    const h = (canvas && canvas.height > 0) ? canvas.height : (window.innerHeight || 760);
 
-    const isCompact = document.body.classList.contains("arena-compact");
+    const topZone = $("arena-top-bar-zone");
+    const topSafe = (topZone && topZone.offsetHeight > 0)
+      ? Math.ceil(topZone.offsetTop + topZone.offsetHeight + 16)
+      : 118;
+
     const dockEl = $("arena-bottom-dock");
-    const dockH = dockEl && dockEl.offsetHeight > 0 ? Math.ceil(dockEl.offsetHeight + 12) : 118;
-    const hudTop = document.querySelector(".arena-hud-top");
-    const hudBottom = hudTop && hudTop.offsetHeight > 0
-      ? Math.ceil(hudTop.offsetTop + hudTop.offsetHeight + 6)
-      : 54;
-
-    const bottomSafe = Math.max(hudBottom + 140, h - dockH - 8);
-    const playH = Math.max(140, bottomSafe - hudBottom);
-    const isSpacious = !isCompact && w > 1120 && playH >= 520;
-
-    const scale = isSpacious
-      ? 1.0
-      : Math.max(0.56, Math.min(1.0, Math.min(playH / 430, w / 700)));
-
-    const starGap = isSpacious ? 82 : Math.round(74 * scale);
-    const promptEl = $("arena-center-top");
-    const promptH = (promptEl && promptEl.offsetHeight > 0)
-      ? Math.min(140, Math.max(44, promptEl.offsetHeight))
-      : 64;
-
-    const podHalfH = Math.round(52 * scale);
-    const podHalfW = Math.round(54 * scale);
-
-    let cy;
-    if (isSpacious) {
-      cy = Math.floor(h * 0.52);
-    } else {
-      // Centra la Stella nel campo libero sopra la dock/tastiera lasciando lo spazio per la domanda subito sopra la Stella!
-      const minCy = hudBottom + promptH + starGap + 4;
-      const maxCy = Math.max(minCy, bottomSafe - Math.round(74 * scale));
-      const idealCy = Math.floor(hudBottom + playH * 0.57);
-      cy = Math.max(minCy, Math.min(maxCy, idealCy));
-    }
+    const dockH = (dockEl && dockEl.offsetHeight > 0) ? Math.ceil(dockEl.offsetHeight + 14) : 118;
+    const bottomSafe = Math.max(topSafe + 140, h - dockH - 12);
 
     const sideFeedEl = $("arena-side-feed");
-    const sideVisible = !!(sideFeedEl && window.getComputedStyle(sideFeedEl).display !== "none");
-    const sideMargin = sideVisible ? (216 + podHalfW) : (podHalfW + 14);
+    const sideVisible = !!(sideFeedEl && window.getComputedStyle(sideFeedEl).display !== "none" && sideFeedEl.offsetWidth > 0);
+    const rightSafe = sideVisible ? Math.max(260, w - sideFeedEl.offsetWidth - 24) : (w - 16);
+    const leftSafe = 16;
 
-    const ry = isSpacious
-      ? Math.min(270, Math.max(110, Math.min(Math.floor(h - cy - Math.max(148, dockH + 34)), Math.floor(cy - 92))))
-      : Math.max(34, Math.min(265, Math.min(Math.floor(bottomSafe - cy - podHalfH), Math.floor(cy - hudBottom - podHalfH))));
+    const freeW = Math.max(240, rightSafe - leftSafe);
+    const freeH = Math.max(140, bottomSafe - topSafe);
 
-    const rx = isSpacious
-      ? Math.min(490, Math.max(185, Math.min(Math.floor(w * 0.36), Math.floor(w / 2 - 256))))
-      : Math.max(105, Math.min(460, Math.min(Math.floor(w * 0.42), Math.floor(w / 2 - sideMargin))));
+    const cx = Math.floor(leftSafe + freeW * 0.5);
+    const cy = Math.floor(topSafe + freeH * 0.52);
 
-    const gapHalf = rx < 220 ? 1.0 : 0.88;
+    const scale = Math.max(0.55, Math.min(1.0, Math.min(freeH / 410, freeW / 760)));
+    const podHalfW = Math.round(52 * scale);
+    const podHalfH = Math.round(58 * scale);
 
-    // Ancora la scritta della domanda al CENTRO, subito sopra la Stella Centrale, dentro il corridoio libero dai pod!
-    const rawPromptBottom = h - (cy - starGap);
-    const maxPromptBottom = Math.max(dockH + 24, h - hudBottom - promptH);
-    const promptBottomPx = Math.max(dockH + 24, Math.min(maxPromptBottom, rawPromptBottom));
-    const promptZeroGTopPx = cy + starGap;
+    const rx = Math.max(92, Math.min(430, Math.floor(freeW * 0.5 - podHalfW - 12)));
+    const ry = Math.max(46, Math.min(235, Math.floor(freeH * 0.5 - podHalfH - 8)));
+    const gapHalf = rx < 220 ? 0.92 : 0.78;
 
-    const totalPlayers = (room && room.match && room.match.players) ? room.match.players.length : 6;
-    const corridorW = Math.floor(rx * 2 * Math.sin(gapHalf) - podHalfW * 2 - 22);
-    const maxPromptW = totalPlayers <= 2
-      ? Math.min(480, w - 36)
-      : Math.min(460, Math.max(230, Math.min(w - 28, corridorW)));
-
+    const cxStr = cx + "px";
     const cyStr = cy + "px";
-    const pBotStr = promptBottomPx + "px";
-    const pZeroGStr = promptZeroGTopPx + "px";
-    const pWStr = maxPromptW + "px";
-    if (canvas && lastArenaCssVars.cy !== cyStr) {
-      canvas.style.setProperty("--arena-cy", cyStr);
-      lastArenaCssVars.cy = cyStr;
-    }
-    if (shell) {
-      if (lastArenaCssVars.pBot !== pBotStr) {
-        shell.style.setProperty("--prompt-bottom", pBotStr);
-        lastArenaCssVars.pBot = pBotStr;
+    if (canvas) {
+      if (lastArenaCssVars.cx !== cxStr) {
+        canvas.style.setProperty("--arena-cx", cxStr);
+        lastArenaCssVars.cx = cxStr;
       }
-      if (lastArenaCssVars.pZeroG !== pZeroGStr) {
-        shell.style.setProperty("--prompt-zero-g-top", pZeroGStr);
-        lastArenaCssVars.pZeroG = pZeroGStr;
-      }
-      if (lastArenaCssVars.pW !== pWStr) {
-        shell.style.setProperty("--prompt-width", pWStr);
-        lastArenaCssVars.pW = pWStr;
+      if (lastArenaCssVars.cy !== cyStr) {
+        canvas.style.setProperty("--arena-cy", cyStr);
+        lastArenaCssVars.cy = cyStr;
       }
     }
 
-    return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, scale: scale, gapHalf: gapHalf, compact: !isSpacious };
+    return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, scale: scale, gapHalf: gapHalf, compact: scale < 0.92 };
   }
 
   function spawnSupernovaParticles(primaryTint) {
+    if (is3DRenderActive()) {
+      window.AstroVoxel3D.spawnSupernovaExplosion(primaryTint);
+      return;
+    }
     const geo = getArenaGeometry();
     const cols = primaryTint
       ? [primaryTint, "#ffffff", "#ffe45e", "#df57f7", "#22e6ff"]
@@ -6680,6 +6681,10 @@
 
   function spawnSeatBurst(playerIdx, color, count) {
     if (!room || !room.match) return;
+    if (is3DRenderActive()) {
+      window.AstroVoxel3D.spawnSeatBurst(playerIdx, color, count);
+      return;
+    }
     const total = room.match.players.length;
     if (playerIdx < 0 || playerIdx >= total) return;
     const geo = getArenaGeometry();
@@ -6702,6 +6707,10 @@
 
   function spawnFloatingCombatText(playerIdx, text, color, big) {
     if (!room || !room.match) return;
+    if (is3DRenderActive()) {
+      window.AstroVoxel3D.spawnFloatingTextAtSeat(playerIdx, text, color, big);
+      return;
+    }
     const total = room.match.players.length;
     if (playerIdx < 0 || playerIdx >= total) return;
     const geo = getArenaGeometry();
@@ -6726,6 +6735,10 @@
 
   function triggerFloatingEmote(playerId, emote) {
     window.AstroAudio.playEmote();
+    if (is3DRenderActive()) {
+      window.AstroVoxel3D.triggerEmote(playerId, emote);
+      return;
+    }
     arenaFx.floatingEmotes.push({
       playerId: playerId,
       emote: emote,
@@ -6790,7 +6803,7 @@
     if (modId === "turbo") return "turbo";
     if (modId === "critical_bomb" || modId === "no_buffer") return "critical";
     if (modId === "hidden_fuse" || modId === "blackout") return "stealth";
-    if (modId === "double_pts" || modId === "steal_points" || modId === "heal_hunt") return "gold";
+    if (modId === "heal_hunt") return "gold";
     return "normal";
   }
 
@@ -6847,6 +6860,33 @@
     resizeArenaCanvas();
 
     function render(now) {
+      if (is3DRenderActive()) {
+        window.AstroVoxel3D.bindRoomAndProfile(room, profile);
+        if (room && room.state === "PLAYING" && room.match) {
+          const m3 = room.match;
+          const mod3 = m3.activeModifier ? m3.activeModifier.id : "";
+          const isHidden3 = mod3 === "hidden_fuse";
+          const effSpd3 = (m3.speedMult || 1.0) * (m3.modSpeedMult || 1.0);
+          if (m3.phase === "TURN" || m3.phase === "MEGA_RACE") {
+            if (isHidden3) {
+              if (now - lastBeepAt >= 760) {
+                lastBeepAt = now;
+                window.AstroAudio.playTick(0.14);
+              }
+            } else {
+              const spdFactor3 = Math.sqrt(Math.max(0.4, effSpd3));
+              const intervalMs3 = Math.max(115, (880 - (m3.heat || 0) * 670) / spdFactor3);
+              if (now - lastBeepAt >= intervalMs3) {
+                lastBeepAt = now;
+                window.AstroAudio.playTick(Math.min(1, (m3.heat || 0) * spdFactor3 * 0.9));
+              }
+            }
+          }
+        }
+        requestAnimationFrame(render);
+        return;
+      }
+
       if (room && room.state === "PLAYING" && room.match) {
         resizeArenaCanvas();
         const m = room.match;
@@ -7001,7 +7041,7 @@
               ? "#ff8c24"
               : (modId === "critical_bomb" || modId === "no_buffer" || modId === "forbid_letter" || modId === "no_common"
                 ? "#ff3370"
-                : (modId === "double_pts" || modId === "steal_points" || modId === "hunt_leader"
+                : (modId === "hunt_leader"
                   ? "#ffe45e"
                   : (modId === "heal_hunt" || modId === "rare_shield"
                     ? "#12f29d"
@@ -8331,6 +8371,35 @@
       });
     }
 
+    ["home-rendermode", "set-rendermode", "opt-render-mode"].forEach(function (rmId) {
+      const rmEl = $(rmId);
+      if (!rmEl) return;
+      rmEl.addEventListener("click", function (ev) {
+        const btn = ev.target.closest(".seg-btn");
+        if (!btn) return;
+        window.AstroAudio.playClick();
+        setRenderModePreference(btn.dataset.val, true);
+      });
+    });
+
+    if ($("btn-arena-render-mode")) {
+      $("btn-arena-render-mode").addEventListener("click", function () {
+        window.AstroAudio.playClick();
+        setRenderModePreference(is3DRenderActive() ? "2d" : "3d", true);
+      });
+    }
+
+    if ($("btn-arena-cam-mode")) {
+      $("btn-arena-cam-mode").addEventListener("click", function () {
+        window.AstroAudio.playClick();
+        const nextCam = profile.settings.cameraMode === "fixed" ? "dynamic" : "fixed";
+        profile.settings.cameraMode = nextCam;
+        saveProfile();
+        refreshProfileUI();
+        showToast(nextCam === "fixed" ? "Camera 3D Fissa" : "Camera 3D Dinamica");
+      });
+    }
+
     if ($("btn-used-words-toggle")) {
       $("btn-used-words-toggle").addEventListener("click", function () {
         window.AstroAudio.playClick();
@@ -8640,6 +8709,18 @@
       });
     });
 
+    if ($("opt-camera-mode")) {
+      $("opt-camera-mode").addEventListener("click", function (ev) {
+        const btn = ev.target.closest(".seg-btn");
+        if (!btn) return;
+        window.AstroAudio.playClick();
+        const val = btn.dataset.val === "fixed" ? "fixed" : "dynamic";
+        profile.settings.cameraMode = val;
+        saveProfile();
+        refreshProfileUI();
+      });
+    }
+
     if ($("opt-keyboard-mode")) {
       $("opt-keyboard-mode").addEventListener("click", function (ev) {
         const btn = ev.target.closest(".seg-btn");
@@ -8759,6 +8840,10 @@
     const trail = [];
 
     function renderHero(now) {
+      if (is3DRenderActive()) {
+        requestAnimationFrame(renderHero);
+        return;
+      }
       const homeScreen = $("screen-home");
       if (homeScreen && homeScreen.classList.contains("active")) {
         const w = canvas.width;
@@ -8900,7 +8985,12 @@
   }
 
   function boot() {
-    window.AstroSprites.initStarfield();
+    if (window.AstroVoxel3D) {
+      window.AstroVoxel3D.init();
+    }
+    if (window.AstroSprites && window.AstroSprites.initStarfield) {
+      window.AstroSprites.initStarfield();
+    }
     refreshProfileUI();
     bindEvents();
     startHomeHeroLoop();

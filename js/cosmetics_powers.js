@@ -200,14 +200,6 @@
 
   const GHOST_MOD_CATALOG = [
     {
-      id: "double_pts",
-      icon: "gem",
-      emoji: "💎",
-      title: "PUNTI x2",
-      shortDesc: "Punti e frammenti doppi!",
-      color: "#ffe45e"
-    },
-    {
       id: "blackout",
       icon: "blindfold",
       emoji: "🙈",
@@ -253,22 +245,6 @@
       emoji: "🛡️",
       title: "RARA = SCUDO",
       shortDesc: "Risposta 85+ pt para l'esplosione",
-      color: "#22e6ff"
-    },
-    {
-      id: "steal_points",
-      icon: "money_bag",
-      emoji: "💰",
-      title: "RARA = RUBA 50 PT",
-      shortDesc: "Risposta 60+ pt ruba 50 pt al 1°",
-      color: "#ffe45e"
-    },
-    {
-      id: "blink_prompt",
-      icon: "flashlight",
-      emoji: "🔦",
-      title: "DOMANDA A LAMPI",
-      shortDesc: "La domanda sparisce ogni 2s",
       color: "#22e6ff"
     },
     {
