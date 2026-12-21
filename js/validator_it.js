@@ -5,10 +5,13 @@
 (function () {
   "use strict";
 
-  const ITALIAN_ARTICLES_RE = /^(il|lo|la|i|gli|le|un|uno|una|l)\s+/;
+  const ITALIAN_ARTICLES_RE = /^(il|lo|la|i|gli|le|un|uno|una|l|the|a|an|el|los|las|les)\s+/;
 
   function stripLeadingArticle(normStr) {
-    return normStr.replace(ITALIAN_ARTICLES_RE, "").trim();
+    if (window.AstroDB && typeof window.AstroDB.stripLeadingArticles === "function") {
+      return window.AstroDB.stripLeadingArticles(normStr);
+    }
+    return String(normStr || "").replace(ITALIAN_ARTICLES_RE, "").trim();
   }
 
   // Distanza di Damerau-Levenshtein (supporta inversione lettere adiacenti durante digitazione veloce)
@@ -45,10 +48,93 @@
   }
 
   function maxAllowedDistance(len) {
-    if (len <= 3) return 0; // parole cortissime solo esatte (es. "Po", "Io", "Ra")
+    if (len <= 3) return 0; // parole cortissime: protette da lookup morfologico esatto
     if (len <= 6) return 1;
     if (len <= 11) return 2;
     return 3;
+  }
+
+  function buildQueryCandidates(normFull) {
+    const out = [];
+    function pushUnique(s) {
+      if (s && out.indexOf(s) === -1) out.push(s);
+    }
+
+    pushUnique(normFull);
+    const bare = stripLeadingArticle(normFull);
+    pushUnique(bare);
+
+    if (window.AstroDB && typeof window.AstroDB.stripLeadingTitle === "function") {
+      pushUnique(window.AstroDB.stripLeadingTitle(bare || normFull));
+    }
+
+    if (window.AstroDB && typeof window.AstroDB.normalizeNumbersInText === "function") {
+      const numNorm = window.AstroDB.normalizeNumbersInText(normFull);
+      if (numNorm) {
+        pushUnique(numNorm);
+        pushUnique(stripLeadingArticle(numNorm));
+      }
+    }
+
+    // Supporta numeri di versione/capitolo digitati dal giocatore (es. "GTA 5", "GTA V", "FIFA 24")
+    const verRe = (window.AstroDB && window.AstroDB.TRAILING_VERSION_RE) || /\s+(20\d\d|19\d\d|[1-9]\d?|ii|iii|iv|v|vi|vii|viii|ix|x)$/;
+    const baseForVer = bare || normFull;
+    const noVer = baseForVer.replace(verRe, "").trim();
+    if (noVer && noVer !== baseForVer && noVer.length >= 3) {
+      pushUnique(noVer);
+    }
+
+    return out;
+  }
+
+  function trySubPhraseMatch(cat, query, usedMap) {
+    const stopwords = (window.AstroDB && window.AstroDB.GENERIC_STOPWORDS) || {};
+    const q = stripLeadingArticle(query);
+    if (!q || q.length < 5) return null;
+    const tokens = q.split(" ").filter(Boolean);
+    if (tokens.length === 0) return null;
+
+    if (tokens.length === 1) {
+      // Parola singola in categoria frasi/meme/proverbi/spot: deve essere distintiva (>= 6 lettere e non stopword)
+      if (tokens[0].length < 6 || stopwords[tokens[0]]) return null;
+    } else if (tokens.length >= 3 && q.length >= 9) {
+      // Sotto-frase di 3+ parole (es. "chi fa da se"): già abbastanza specifica
+    } else {
+      // 2 parole: almeno una parola significativa >= 4 lettere non stopword
+      let hasDistinctive = false;
+      for (let i = 0; i < tokens.length; i++) {
+        if (tokens[i].length >= 4 && !stopwords[tokens[i]]) {
+          hasDistinctive = true;
+          break;
+        }
+      }
+      if (!hasDistinctive) return null;
+    }
+
+    const needle = " " + q + " ";
+    const matches = [];
+    for (let i = 0; i < cat.entries.length; i++) {
+      const entry = cat.entries[i];
+      let hit = false;
+      for (let v = 0; v < entry.norms.length; v++) {
+        const hay = " " + entry.norms[v] + " ";
+        if (hay.indexOf(needle) !== -1) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit) {
+        matches.push(entry);
+        if (matches.length > 5) return null; // troppo generico (appare in troppe voci)
+      }
+    }
+
+    if (matches.length === 0) return null;
+    if (matches.length === 1) return matches[0];
+
+    // Scegli sempre la voce più iconica (tier minore): se è già stata usata scatta giustamente il blocco duplicato
+    matches.sort(function (a, b) { return a.tier - b.tier; });
+    return matches[0];
   }
 
   /**
@@ -70,42 +156,129 @@
     }
 
     const normBare = stripLeadingArticle(normFull);
+    const candidates = buildQueryCandidates(normFull);
+    const stopwords = (window.AstroDB && window.AstroDB.GENERIC_STOPWORDS) || {};
+    const isGenericQuery = !!(stopwords[normFull] || (normBare && stopwords[normBare]));
     let matchedEntry = null;
     let autocorrected = false;
 
-    // 1. Ricerca esatta O(1) (prima intera per preservare casi come "L'Aquila", poi senza articolo)
-    if (cat.exactMap[normFull]) {
-      matchedEntry = cat.exactMap[normFull];
-    } else if (normBare && cat.exactMap[normBare]) {
-      matchedEntry = cat.exactMap[normBare];
+    // 1. Ricerca esatta O(1) (include articoli IT/EN, titoli e numeri normalizzati)
+    for (let i = 0; i < candidates.length && !matchedEntry; i++) {
+      if (cat.exactMap[candidates[i]]) {
+        matchedEntry = cat.exactMap[candidates[i]];
+      }
     }
 
-    // 2. Ricerca Fuzzy Autocorrect tollerante ai refusi (come l'autocorrect generoso di Krillion)
-    if (!matchedEntry) {
-      const candidates = [normFull];
-      if (normBare && normBare !== normFull) candidates.push(normBare);
+    // 2. Ricerca esatta senza spazi/trattini/apostrofi O(1) (es. "spiderman", "mcdonalds", "laquila", "tik tok")
+    if (!matchedEntry && cat.noSpaceMap) {
+      for (let i = 0; i < candidates.length && !matchedEntry; i++) {
+        const ns = candidates[i].replace(/\s+/g, "");
+        if (ns.length >= 3 && cat.noSpaceMap[ns]) {
+          matchedEntry = cat.noSpaceMap[ns];
+        }
+      }
+    }
 
+    // 3. Ricerca morfologica italiana on-demand O(1) su exactMap (singolare/plurale/irregolari: "ape"/"api", "arance"/"arancia", "fichi"/"fico", "globuli rossi")
+    if (!matchedEntry && cat.allowMorph !== false && window.AstroDB && typeof window.AstroDB.expandItalianPhraseMorph === "function") {
+      for (let i = 0; i < candidates.length && !matchedEntry; i++) {
+        const mVars = window.AstroDB.expandItalianPhraseMorph(candidates[i]);
+        for (let mv = 0; mv < mVars.length; mv++) {
+          if (cat.exactMap[mVars[mv]]) {
+            matchedEntry = cat.exactMap[mVars[mv]];
+            break;
+          }
+        }
+      }
+    }
+
+    // 4. Forme brevi sicure non ambigue O(1) (cognomi univoci, senza prefissi/suffissi generici, acronimi sicuri)
+    if (!matchedEntry && !isGenericQuery && cat.safeAliasMap) {
+      for (let i = 0; i < candidates.length && !matchedEntry; i++) {
+        const c = candidates[i];
+        if (cat.safeAliasMap[c]) {
+          matchedEntry = cat.safeAliasMap[c];
+          break;
+        }
+        if (cat.allowMorph !== false && window.AstroDB && typeof window.AstroDB.expandItalianPhraseMorph === "function") {
+          const mVars = window.AstroDB.expandItalianPhraseMorph(c);
+          for (let mv = 0; mv < mVars.length; mv++) {
+            if (!stopwords[mVars[mv]] && cat.safeAliasMap[mVars[mv]]) {
+              matchedEntry = cat.safeAliasMap[mVars[mv]];
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    // 5. Match per sotto-frase distintiva nelle categorie a frasi/proverbi/tormentoni/spot/canzoni
+    if (!matchedEntry && !isGenericQuery && cat.isPhraseCat) {
+      for (let i = 0; i < candidates.length && !matchedEntry; i++) {
+        matchedEntry = trySubPhraseMatch(cat, candidates[i], usedCanonicalMap);
+      }
+    }
+
+    // 6. Ricerca Fuzzy Autocorrect tollerante ai refusi (disattivata per stopwords generiche per evitare falsi positivi come "teoria"->"Teoria M" o "pietra"->"Pietà")
+    if (!matchedEntry && !isGenericQuery) {
       let bestDist = 99;
       let bestEntry = null;
 
       for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
         const query = candidates[cIdx];
+        if (stopwords[query]) continue;
         const allowed = maxAllowedDistance(query.length);
         if (allowed === 0) continue;
+        const queryNoSpace = query.replace(/\s+/g, "");
 
         for (let i = 0; i < cat.entries.length; i++) {
           const entry = cat.entries[i];
-          for (let v = 0; v < entry.norms.length; v++) {
-            const target = entry.norms[v];
-            if (Math.abs(target.length - query.length) > allowed) continue;
-            // Per parole brevi (4-5 lettere), richiediamo la stessa iniziale per evitare falsi positivi
-            if (query.length <= 5 && query[0] !== target[0]) continue;
+          const allTargets = entry.bareNorms && entry.bareNorms.length
+            ? entry.norms.concat(entry.bareNorms)
+            : entry.norms;
 
-            const d = damerauLevenshtein(query, target);
-            if (d <= allowed) {
-              if (d < bestDist || (d === bestDist && bestEntry && entry.tier < bestEntry.tier)) {
-                bestDist = d;
-                bestEntry = entry;
+          for (let v = 0; v < allTargets.length; v++) {
+            const target = allTargets[v];
+            if (Math.abs(target.length - query.length) <= allowed) {
+              if (!(query.length <= 5 && query[0] !== target[0])) {
+                const d = damerauLevenshtein(query, target);
+                if (d <= allowed) {
+                  if (d < bestDist || (d === bestDist && bestEntry && entry.tier < bestEntry.tier)) {
+                    bestDist = d;
+                    bestEntry = entry;
+                  }
+                }
+              }
+            }
+
+            if (queryNoSpace.length >= 5) {
+              const targetNS = target.replace(/\s+/g, "");
+              const allowedNS = Math.min(2, maxAllowedDistance(queryNoSpace.length));
+              if (Math.abs(targetNS.length - queryNoSpace.length) <= allowedNS && queryNoSpace[0] === targetNS[0]) {
+                const dNS = damerauLevenshtein(queryNoSpace, targetNS);
+                if (dNS <= allowedNS) {
+                  if (dNS < bestDist || (dNS === bestDist && bestEntry && entry.tier < bestEntry.tier)) {
+                    bestDist = dNS;
+                    bestEntry = entry;
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Controlla anche gli alias sicuri >= 6 caratteri con tolleranza 1 refuso (es. "lavosier" -> "Lavoisier")
+        if (!bestEntry && cat.safeAliasMap && query.length >= 6) {
+          const aliasKeys = Object.keys(cat.safeAliasMap);
+          for (let ak = 0; ak < aliasKeys.length; ak++) {
+            const key = aliasKeys[ak];
+            if (key.length < 6 || key[0] !== query[0] || Math.abs(key.length - query.length) > 1) continue;
+            const dA = damerauLevenshtein(query, key);
+            if (dA <= 1) {
+              const eA = cat.safeAliasMap[key];
+              if (dA < bestDist || (dA === bestDist && bestEntry && eA.tier < bestEntry.tier)) {
+                bestDist = dA;
+                bestEntry = eA;
               }
             }
           }

@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  const ITALIAN_ARTICLES_RE = /^(il|lo|la|i|gli|le|un|uno|una|l)\s+/;
+  const ITALIAN_ARTICLES_RE = /^(il|lo|la|i|gli|le|un|uno|una|l|the|a|an)\s+/;
 
   function normalizeText(str) {
     if (window.AstroDB && typeof window.AstroDB.basicNormalize === "function") {
@@ -21,6 +21,9 @@
   }
 
   function stripArticle(s) {
+    if (window.AstroDB && typeof window.AstroDB.stripLeadingArticles === "function") {
+      return window.AstroDB.stripLeadingArticles(s);
+    }
     return String(s || "").replace(ITALIAN_ARTICLES_RE, "").trim();
   }
 
@@ -544,7 +547,15 @@
 
   const BY_ID = Object.create(null);
   MEGA_QUESTIONS.forEach(function (q) {
-    q._normAnswers = q.answers.map(function (a) { return normalizeText(a); }).filter(Boolean);
+    const norms = [];
+    q.answers.forEach(function (a) {
+      const n = normalizeText(a);
+      if (n && norms.indexOf(n) === -1) norms.push(n);
+      const b = stripArticle(n);
+      if (b && norms.indexOf(b) === -1) norms.push(b);
+    });
+    q._normAnswers = norms;
+    q._noSpaceAnswers = norms.map(function (n) { return n.replace(/\s+/g, ""); });
     BY_ID[q.id] = q;
   });
 
@@ -572,10 +583,18 @@
     if (!normFull) return { ok: false, message: "Scrivi una risposta!" };
     const normBare = stripArticle(normFull);
 
-    // 1. Corrispondenza esatta
+    // 1. Corrispondenza esatta (con, senza articolo e senza spazi)
+    const noSpaceFull = normFull.replace(/\s+/g, "");
+    const noSpaceBare = normBare.replace(/\s+/g, "");
     for (let i = 0; i < q._normAnswers.length; i++) {
       const target = q._normAnswers[i];
-      if (normFull === target || (normBare && normBare === target)) {
+      const targetNS = q._noSpaceAnswers[i];
+      if (
+        normFull === target ||
+        (normBare && normBare === target) ||
+        (noSpaceFull.length >= 4 && noSpaceFull === targetNS) ||
+        (noSpaceBare.length >= 4 && noSpaceBare === targetNS)
+      ) {
         return { ok: true, display: q.display };
       }
     }

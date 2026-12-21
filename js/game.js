@@ -8244,7 +8244,7 @@
     function applyAnswerInputChange(newVal, playSfx) {
       const inp = $("input-answer");
       if (!inp || inp.disabled) return;
-      const maxLen = Number(inp.getAttribute("maxlength")) || 48;
+      const maxLen = Number(inp.getAttribute("maxlength")) || 64;
       inp.value = String(newVal || "").slice(0, maxLen);
       if (playSfx !== false) window.AstroAudio.playKey();
       emitLiveTypingSync();

@@ -1767,16 +1767,358 @@
       .trim();
   }
 
+  // ==================== NORMALIZZAZIONE SMART & INDICI ANTI-AMBIGUITÀ ====================
+  const LEADING_ARTICLE_RE = /^(il|lo|la|i|gli|le|un|uno|una|l|the|a|an|el|los|las|les)\s+/;
+  const LEADING_TITLE_RE = /^(san|santa|santo|sant|dottor|dott|dr|doctor|mr|mrs|ms|mister|commissario|ispettore)\s+/;
+  const GENERIC_CATEGORY_PREFIX_RE = /^(ponte|museo|musei|musee|galleria|pinacoteca|palazzo|castello|reggia|teatro|parco nazionale|parco|legge|leggi|teoria|teorema|principio|effetto|paradosso|equazione|battaglia|guerra|assedio|rivoluzione|trattato|sbarco|bombardamento|terremoto|eruzione|premio|medaglia|coppa|trofeo|stella|pasta|spaghetti|penne|rigatoni|tagliatelle|fusilli|farfalle|linguine|bucatini|trofie|orecchiette|risotto|zuppa|faccina|emoji)\s+(?:(?:di|del|della|dello|dei|degli|delle|d|al|alla|allo|ai|agli|alle|sul|sullo|sulla|su|in|con|che|da)\s+)?/;
+  const TRAILING_COMPANY_RE = /\s+(games|studios|studio|entertainment|interactive|comics|pictures|films|records|software|corp|corporation|inc|ltd|group|motors|airlines|awards|award|podcast|show|mod|beer)$/;
+  const TRAILING_VERSION_RE = /\s+(20\d\d|19\d\d|[1-9]\d?|ii|iii|iv|v|vi|vii|viii|ix|x)$/;
+  const PEOPLE_CAT_RE = /(scienziat|attor|regist|cantant|cantaut|chitarrist|rapper|sportiv|calciat|pittor|scrittor|filosof|composit|astronaut|personagg|youtuber|streamer|tiktoker|imperator|pilot|tennist|comic|storic|dj_produtt|bibbia|trash)/i;
+  const PHRASE_CAT_RE = /(proverbi|frasi_cult|tormentoni|spot_slogan|canzoni_meme|serie_parodie|canzoni_italiane|canzoni_internazionali|canzoni_sanremo|canzoni_natale|fiabe_favole)/i;
+  const NO_MORPH_CAT_RE = /(elementi_chimici|linguaggi_programmazione|unita_misura|criptovalute|protocolli_informatica|sistema_solare|stelle_famose)/i;
+
+  const NUM_WORD_TO_DIGIT = {
+    zero: "0", uno: "1", una: "1", due: "2", tre: "3", quattro: "4", cinque: "5",
+    sei: "6", sette: "7", otto: "8", nove: "9", dieci: "10", undici: "11", dodici: "12",
+    tredici: "13", quattordici: "14", quindici: "15", sedici: "16", diciassette: "17",
+    diciotto: "18", diciannove: "19", venti: "20", trenta: "30", quaranta: "40",
+    cinquanta: "50", sessanta: "60", settanta: "70", ottanta: "80", novanta: "90",
+    cento: "100", mille: "1000"
+  };
+  const ROMAN_TO_DIGIT = {
+    ii: "2", iii: "3", iv: "4", v: "5", vi: "6", vii: "7", viii: "8", ix: "9", x: "10"
+  };
+
+  const GENERIC_STOPWORDS = Object.create(null);
+  [
+    "il", "lo", "la", "i", "gli", "le", "un", "uno", "una", "di", "del", "della", "dello", "dei", "degli", "delle",
+    "da", "dal", "dalla", "in", "nel", "nella", "con", "su", "sul", "sulla", "per", "tra", "fra", "che", "chi", "non",
+    "piu", "come", "cosa", "tutto", "tutti", "senza", "sempre", "molto", "bene", "male", "gran", "grande", "piccolo",
+    "nuovo", "nuova", "vecchio", "vecchia", "primo", "prima", "secondo", "seconda", "terzo", "terza", "ultimo", "ultima",
+    "the", "and", "for", "with", "from", "you", "your", "are", "not", "all", "one", "two", "new", "old", "big", "super",
+    "san", "santa", "santo", "torre", "statua", "chiesa", "ponte", "castello", "museo", "musei", "parco", "lago", "monte",
+    "fiume", "isola", "isole", "mare", "golfo", "stretto", "deserto", "vulcano", "citta", "paese", "stato", "regno",
+    "repubblica", "premio", "coppa", "medaglia", "stella", "guerra", "battaglia", "legge", "teoria", "teorema", "principio",
+    "effetto", "paradosso", "pasta", "pizza", "torta", "zuppa", "risotto", "salsa", "crema", "olio", "acqua", "vino", "birra",
+    "faccina", "emoji", "cane", "gatto", "pesce", "uccello", "uomo", "donna", "casa", "storia", "vita", "mondo", "tempo",
+    "giorno", "notte", "sole", "luna", "terra", "fuoco", "aria", "cuore", "mano", "occhio", "testa", "porta", "strada",
+    "piazza", "palazzo", "teatro", "villa", "fontana", "arco", "tempio", "libro", "film", "serie", "gioco", "canzone",
+    "festa", "sagra", "palio", "carnevale", "re", "regina", "principe", "dottore", "signore", "signora", "capitano",
+    "maestro", "padre", "madre", "figlio", "figlia", "fratello", "sorella", "amico", "amore", "morte", "dio", "santo",
+    "italia", "italiano", "italiana", "europa", "america", "mondo", "nord", "sud", "est", "ovest", "rosso", "rossa",
+    "nero", "nera", "bianco", "bianca", "verde", "blu", "giallo", "gialla", "oro", "argento", "ferro", "pietra",
+    "sport", "club", "team", "band", "music", "video", "game", "games", "world", "star", "wars", "man", "woman", "boy", "girl",
+    "king", "queen", "dark", "black", "white", "red", "blue", "green", "gold", "silver", "iron", "fire", "ice", "dead",
+    "last", "first", "good", "bad", "best", "real", "city", "united", "inter", "fc", "ac", "as", "ss", "sc",
+    "stati", "paesi", "torri", "statue", "ponti", "laghi", "monti", "fiumi", "leggi", "teorie", "principi", "effetti",
+    "guerre", "battaglie", "premi", "coppe", "stelle", "paste", "pizze", "torte", "faccine", "ciao", "salve",
+    "buongiorno", "buonasera", "grazie", "prego", "scusa", "bello", "bella", "brutto", "brutta", "povero", "povera",
+    "ricco", "ricca", "fatto", "fatta", "dire", "fare", "andare", "stare", "essere", "avere", "zona", "parte", "tipo",
+    "modo", "nome", "roba", "gente", "niente", "nulla", "nessuno", "qualcosa", "qualcuno", "altro", "altra", "ogni",
+    "quale", "quanto", "quando", "dove", "perche", "allora", "quindi", "anche", "ancora", "solo", "sola", "molti",
+    "molte", "poco", "poca", "tanto", "tanta", "troppo", "troppa", "stesso", "stessa", "proprio", "meglio", "peggio",
+    "fuori", "dentro", "sopra", "sotto", "avanti", "dietro", "vicino", "lontano", "marmo", "scienza", "fisica"
+  ].forEach(function (w) { GENERIC_STOPWORDS[w] = true; });
+
+  const SURNAME_PARTICLES = Object.create(null);
+  ["da", "di", "de", "del", "della", "dello", "dei", "degli", "delle", "van", "von", "la", "le", "el", "al", "san", "mc", "mac", "o", "d"].forEach(function (w) {
+    SURNAME_PARTICLES[w] = true;
+  });
+
+  function stripLeadingArticles(normStr) {
+    let cur = String(normStr || "").trim();
+    for (let step = 0; step < 2; step++) {
+      const next = cur.replace(LEADING_ARTICLE_RE, "").trim();
+      if (!next || next === cur) break;
+      cur = next;
+    }
+    return cur;
+  }
+
+  function stripLeadingTitle(normStr) {
+    const cur = String(normStr || "").trim();
+    const next = cur.replace(LEADING_TITLE_RE, "").trim();
+    return (next && next !== cur && next.length >= 4) ? next : "";
+  }
+
+  function normalizeNumbersInText(normStr) {
+    const parts = String(normStr || "").split(" ");
+    let changed = false;
+    const out = parts.map(function (tok, idx) {
+      if (NUM_WORD_TO_DIGIT[tok]) {
+        changed = true;
+        return NUM_WORD_TO_DIGIT[tok];
+      }
+      if (idx > 0 && ROMAN_TO_DIGIT[tok]) {
+        changed = true;
+        return ROMAN_TO_DIGIT[tok];
+      }
+      return tok;
+    });
+    return changed ? out.join(" ") : "";
+  }
+
+  const IRREGULAR_MORPH_PAIRS = [
+    ["uomo", "uomini"], ["dito", "dita"], ["braccio", "braccia"], ["labbro", "labbra"],
+    ["ginocchio", "ginocchia"], ["osso", "ossa"], ["uovo", "uova"], ["mano", "mani"],
+    ["bue", "buoi"], ["piede", "piedi"], ["ala", "ali"], ["arma", "armi"], ["tempio", "templi"],
+    ["dio", "dei"], ["occhio", "occhi"], ["orecchio", "orecchie"], ["orecchia", "orecchie"],
+    ["sopracciglio", "sopracciglia"], ["ciglio", "ciglia"], ["riso", "risa"], ["muro", "mura"]
+  ];
+  const IRREGULAR_MORPH_MAP = Object.create(null);
+  IRREGULAR_MORPH_PAIRS.forEach(function (pair) {
+    if (!IRREGULAR_MORPH_MAP[pair[0]]) IRREGULAR_MORPH_MAP[pair[0]] = [];
+    if (!IRREGULAR_MORPH_MAP[pair[1]]) IRREGULAR_MORPH_MAP[pair[1]] = [];
+    IRREGULAR_MORPH_MAP[pair[0]].push(pair[1]);
+    IRREGULAR_MORPH_MAP[pair[1]].push(pair[0]);
+  });
+
+  function expandItalianWordMorph(word) {
+    const w = String(word || "");
+    if (w.length < 3) return [];
+    const out = [];
+    function add(v) {
+      if (v && v !== w && v.length >= 3 && out.indexOf(v) === -1) out.push(v);
+    }
+
+    if (IRREGULAR_MORPH_MAP[w]) {
+      IRREGULAR_MORPH_MAP[w].forEach(add);
+    }
+
+    // Regole plurali/singolari italiane mirate (sicure: -co/-chi, -ca/-che, -go/-ghi, -ga/-ghe, -cia/-ce, -gia/-ge, -io/-i, -o/-i, -a/-e, -e/-i)
+    if (w.endsWith("chi") && w.length >= 4) { add(w.slice(0, -3) + "co"); add(w.slice(0, -3) + "ca"); }
+    else if (w.endsWith("che") && w.length >= 4) { add(w.slice(0, -3) + "ca"); add(w.slice(0, -3) + "co"); }
+    else if (w.endsWith("ghi") && w.length >= 4) { add(w.slice(0, -3) + "go"); add(w.slice(0, -3) + "ga"); }
+    else if (w.endsWith("ghe") && w.length >= 4) { add(w.slice(0, -3) + "ga"); add(w.slice(0, -3) + "go"); }
+    else if (w.endsWith("co") && w.length >= 3) { add(w.slice(0, -2) + "chi"); add(w.slice(0, -2) + "ci"); }
+    else if (w.endsWith("ca") && w.length >= 3) { add(w.slice(0, -2) + "che"); }
+    else if (w.endsWith("go") && w.length >= 3) { add(w.slice(0, -2) + "ghi"); add(w.slice(0, -2) + "gi"); }
+    else if (w.endsWith("ga") && w.length >= 3) { add(w.slice(0, -2) + "ghe"); }
+
+    if (w.endsWith("cia") && w.length >= 5) { add(w.slice(0, -3) + "ce"); add(w.slice(0, -3) + "cie"); }
+    else if (w.endsWith("gia") && w.length >= 5) { add(w.slice(0, -3) + "ge"); add(w.slice(0, -3) + "gie"); }
+    else if (w.endsWith("cie") && w.length >= 5) { add(w.slice(0, -3) + "cia"); add(w.slice(0, -3) + "ce"); }
+    else if (w.endsWith("gie") && w.length >= 5) { add(w.slice(0, -3) + "gia"); add(w.slice(0, -3) + "ge"); }
+    else if (w.endsWith("ce") && w.length >= 4) { add(w.slice(0, -2) + "cia"); }
+    else if (w.endsWith("ge") && w.length >= 4) { add(w.slice(0, -2) + "gia"); }
+
+    if (w.endsWith("io") && w.length >= 4) { add(w.slice(0, -1)); }
+    else if (w.endsWith("o")) { add(w.slice(0, -1) + "i"); }
+    else if (w.endsWith("a")) { add(w.slice(0, -1) + "e"); add(w.slice(0, -1) + "i"); }
+    else if (w.endsWith("e")) { add(w.slice(0, -1) + "i"); add(w.slice(0, -1) + "a"); }
+    else if (w.endsWith("i")) { add(w.slice(0, -1) + "o"); add(w.slice(0, -1) + "e"); add(w.slice(0, -1) + "a"); add(w + "o"); }
+
+    return out;
+  }
+
+  function expandItalianPhraseMorph(normStr) {
+    const words = String(normStr || "").split(" ").filter(Boolean);
+    if (words.length === 0 || words.length > 2) return [];
+    if (words.length === 1) return expandItalianWordMorph(words[0]);
+
+    const w0Vars = [words[0]].concat(expandItalianWordMorph(words[0]).slice(0, 3));
+    const w1Vars = [words[1]].concat(expandItalianWordMorph(words[1]).slice(0, 3));
+    const out = [];
+    for (let i = 0; i < w0Vars.length; i++) {
+      for (let j = 0; j < w1Vars.length; j++) {
+        if (i === 0 && j === 0) continue;
+        const cand = w0Vars[i] + " " + w1Vars[j];
+        if (out.indexOf(cand) === -1) out.push(cand);
+      }
+    }
+    return out;
+  }
+
   let totalCanonicalAnswers = 0;
   let totalAliases = 0;
 
-  function compileSingleCategory(cat) {
-    const entries = [];
+  function buildCategoryIndexes(catObj) {
     const exactMap = Object.create(null);
-    const seenCanonical = Object.create(null);
+    const noSpaceMap = Object.create(null);
+    const aliasBuckets = Object.create(null);
+    const isPeopleCat = PEOPLE_CAT_RE.test(catObj.id + " " + catObj.prompt);
+    const allowMorph = !NO_MORPH_CAT_RE.test(catObj.id);
+    const isKnownPhraseCat = PHRASE_CAT_RE.test(catObj.id);
 
+    function addExact(key, entry) {
+      if (!key) return;
+      if (!exactMap[key]) {
+        exactMap[key] = entry;
+      }
+      const ns = key.replace(/\s+/g, "");
+      if (ns.length >= 3 && !noSpaceMap[ns]) {
+        noSpaceMap[ns] = entry;
+      }
+    }
+
+    function addBucket(key, entry, allowIconicTieBreak) {
+      if (!key || key.length < 3 || GENERIC_STOPWORDS[key]) return;
+      if (exactMap[key]) return;
+      if (!aliasBuckets[key]) {
+        aliasBuckets[key] = { entries: [entry], iconic: !!allowIconicTieBreak };
+      } else {
+        const b = aliasBuckets[key];
+        if (b.entries.indexOf(entry) === -1) b.entries.push(entry);
+        if (allowIconicTieBreak) b.iconic = true;
+      }
+    }
+
+    // Pass 1: indicizza tutte le forme esatte + senza articoli + senza titoli + numeri normalizzati
+    catObj.entries.forEach(function (entry) {
+      const bareSet = [];
+      entry.norms.forEach(function (nv) {
+        addExact(nv, entry);
+
+        const bare = stripLeadingArticles(nv);
+        if (bare && bare !== nv) {
+          addExact(bare, entry);
+          if (bareSet.indexOf(bare) === -1) bareSet.push(bare);
+        }
+
+        const noTitle = stripLeadingTitle(bare || nv);
+        if (noTitle && noTitle !== nv && !GENERIC_STOPWORDS[noTitle]) {
+          addExact(noTitle, entry);
+          if (bareSet.indexOf(noTitle) === -1) bareSet.push(noTitle);
+        }
+
+        const numNorm = normalizeNumbersInText(nv);
+        if (numNorm && numNorm !== nv) {
+          addExact(numNorm, entry);
+          const numBare = stripLeadingArticles(numNorm);
+          if (numBare && numBare !== numNorm) addExact(numBare, entry);
+        }
+      });
+      entry.bareNorms = bareSet;
+    });
+
+    // Pass 2: forme brevi sicure non ambigue (prefissi generici, suffissi, cognomi, acronimi)
+    // Nota: la morfologia singolare/plurale viene espansa on-demand sulla singola query in validator_it.js (10x più veloce al boot!)
+    let totalWords = 0;
+    catObj.entries.forEach(function (entry) {
+      const words = entry.canonicalKey.split(" ").filter(Boolean);
+      totalWords += words.length;
+
+      // 2a. Rimozione prefissi generici di categoria (es. "Ponte di Rialto" -> "rialto", "Legge di Ohm" -> "ohm", "Musée d'Orsay" -> "orsay")
+      entry.norms.forEach(function (nv) {
+        const bare = stripLeadingArticles(nv);
+        const prefStripped = bare.replace(GENERIC_CATEGORY_PREFIX_RE, "").trim();
+        if (prefStripped && prefStripped !== bare && prefStripped.length >= 3 && !GENERIC_STOPWORDS[prefStripped]) {
+          addBucket(prefStripped, entry, true);
+          const prefStrippedBare = stripLeadingArticles(prefStripped);
+          if (prefStrippedBare && prefStrippedBare !== prefStripped && prefStrippedBare.length >= 3 && !GENERIC_STOPWORDS[prefStrippedBare]) {
+            addBucket(prefStrippedBare, entry, true);
+          }
+        }
+
+        // 2b. Rimozione suffissi aziendali / franchise / numeri di versione (es. "Rockstar Games" -> "rockstar", "Cyberpunk 2077" -> "cyberpunk", "Zeb89" -> "zeb")
+        const noComp = bare.replace(TRAILING_COMPANY_RE, "").trim();
+        if (noComp && noComp !== bare && noComp.length >= 4 && !GENERIC_STOPWORDS[noComp]) {
+          addBucket(noComp, entry, true);
+        }
+        const noVer = bare.replace(TRAILING_VERSION_RE, "").trim();
+        if (noVer && noVer !== bare && noVer.length >= 4 && !GENERIC_STOPWORDS[noVer]) {
+          addBucket(noVer, entry, true);
+        }
+        const noTrailingDigits = bare.replace(/\d+$/, "").trim();
+        if (noTrailingDigits && noTrailingDigits !== bare && noTrailingDigits.length >= 3 && !GENERIC_STOPWORDS[noTrailingDigits]) {
+          addBucket(noTrailingDigits, entry, false);
+        }
+
+        // 2c. Rimozione complemento "di/del/della <Autore/Luogo>" (es. "David di Michelangelo" -> "david", "Sfinge di Giza" -> "sfinge")
+        const prepMatch = bare.match(/^([a-z0-9]+(?:\s+[a-z0-9]+)?)\s+(?:di|del|della|dello|dei|degli|delle)\s+.+$/);
+        if (prepMatch && prepMatch[1]) {
+          const head = prepMatch[1].trim();
+          if (head.length >= 4 && !GENERIC_STOPWORDS[head]) {
+            addBucket(head, entry, true);
+          }
+        }
+
+        // 2d. Forme brevi a 1-2 parole per titoli/saghe/squadre (escluse categorie a frasi/meme che usano sub-phrase matching!)
+        const toks = bare.split(" ").filter(Boolean);
+        if (!isPeopleCat && !isKnownPhraseCat) {
+          if (toks.length === 2) {
+            const t0 = toks[0];
+            const t1 = toks[1];
+            if (t0.length >= 4 && !GENERIC_STOPWORDS[t0]) {
+              addBucket(t0, entry, false);
+            }
+            if (t1.length >= 5 && !GENERIC_STOPWORDS[t1] && !SURNAME_PARTICLES[t0]) {
+              addBucket(t1, entry, false);
+            }
+          } else if (toks.length === 3) {
+            const firstTwo = toks[0] + " " + toks[1];
+            if (firstTwo.length >= 6 && !GENERIC_STOPWORDS[toks[0]]) {
+              addBucket(firstTwo, entry, false);
+            }
+          }
+        }
+
+        // 2e. Cognomi non ambigui (+ particelle nobiliari "da vinci", "van gogh", "de andre" e nomi iconici T10/T15) per categorie di persone
+        if (isPeopleCat && toks.length >= 2) {
+          const last = toks[toks.length - 1];
+          if (last.length >= 3 && !GENERIC_STOPWORDS[last] && !SURNAME_PARTICLES[last]) {
+            addBucket(last, entry, entry.tier <= 15);
+          }
+          if (toks.length >= 3 && SURNAME_PARTICLES[toks[toks.length - 2]]) {
+            const compSurname = toks[toks.length - 2] + " " + last;
+            if (compSurname.length >= 5) addBucket(compSurname, entry, true);
+          }
+          if (toks.length === 3 && toks[1].length >= 3 && !SURNAME_PARTICLES[toks[1]]) {
+            addBucket(toks[1] + " " + last, entry, true);
+          }
+          if (entry.tier <= 15 && toks[0].length >= 5 && !GENERIC_STOPWORDS[toks[0]] && !SURNAME_PARTICLES[toks[0]]) {
+            addBucket(toks[0], entry, false);
+          }
+        }
+
+        // 2f. Acronimi automatici sicuri (es. "World of Warcraft" -> "wow", "How I Met Your Mother" -> "himym")
+        if (toks.length >= 3 && toks.length <= 6) {
+          const acro = toks.map(function (t) { return t[0]; }).join("");
+          if (acro.length >= 3 && acro.length <= 6 && !GENERIC_STOPWORDS[acro]) {
+            addBucket(acro, entry, false);
+          }
+        }
+      });
+    });
+
+    // Compila safeAliasMap risolvendo le ambiguità in modo rigoroso
+    const safeAliasMap = Object.create(null);
+    Object.keys(aliasBuckets).forEach(function (key) {
+      const b = aliasBuckets[key];
+      if (b.entries.length === 1) {
+        safeAliasMap[key] = b.entries[0];
+        const ns = key.replace(/\s+/g, "");
+        if (ns.length >= 4 && !noSpaceMap[ns]) noSpaceMap[ns] = b.entries[0];
+      } else if (b.iconic) {
+        const top = b.entries.filter(function (e) { return e.tier <= 15; });
+        const mid = b.entries.filter(function (e) { return e.tier > 15 && e.tier < 60; });
+        if (top.length === 1 && mid.length === 0) {
+          safeAliasMap[key] = top[0];
+        }
+      }
+    });
+
+    const avgWords = catObj.entries.length > 0 ? (totalWords / catObj.entries.length) : 1;
+    catObj.exactMap = exactMap;
+    catObj.noSpaceMap = noSpaceMap;
+    catObj.safeAliasMap = safeAliasMap;
+    catObj.isPeopleCat = isPeopleCat;
+    catObj.allowMorph = allowMorph;
+    catObj.isPhraseCat = isKnownPhraseCat || avgWords >= 2.85;
+    catObj._indexed = true;
+  }
+
+  function ensureCategoryIndexed(catObj) {
+    if (catObj && !catObj._indexed) {
+      buildCategoryIndexes(catObj);
+    }
+    return catObj;
+  }
+
+  function parseTierEntriesIntoCategory(catObj, tiersObj, seenCanonical, allowAliasAugment) {
+    if (!tiersObj) return;
     [10, 15, 30, 60, 85, 100].forEach(function (tierNum) {
-      const rawLine = cat.tiers[tierNum];
+      const rawLine = tiersObj[tierNum];
       if (!rawLine) return;
       const items = rawLine.split(",");
       items.forEach(function (item) {
@@ -1787,8 +2129,7 @@
 
         const canonicalDisplay = variants[0];
         const canonicalKey = basicNormalize(canonicalDisplay);
-        if (!canonicalKey || seenCanonical[canonicalKey]) return;
-        seenCanonical[canonicalKey] = true;
+        if (!canonicalKey) return;
 
         const normVariants = [];
         variants.forEach(function (v) {
@@ -1798,33 +2139,54 @@
           }
         });
 
+        if (seenCanonical[canonicalKey]) {
+          // Se la voce esiste già (es. in una patch), arricchisci comunque gli eventuali nuovi alias!
+          if (allowAliasAugment) {
+            const existing = seenCanonical[canonicalKey];
+            normVariants.forEach(function (nv) {
+              if (existing.norms.indexOf(nv) === -1) {
+                existing.norms.push(nv);
+                totalAliases++;
+              }
+            });
+          }
+          return;
+        }
+
         const entry = {
           canonical: canonicalDisplay,
           canonicalKey: canonicalKey,
           tier: tierNum,
           meta: TIER_META[tierNum],
-          norms: normVariants
+          norms: normVariants,
+          bareNorms: []
         };
 
-        entries.push(entry);
+        seenCanonical[canonicalKey] = entry;
+        catObj.entries.push(entry);
         totalCanonicalAnswers++;
-        normVariants.forEach(function (nv) {
-          if (!exactMap[nv]) {
-            exactMap[nv] = entry;
-            totalAliases++;
-          }
-        });
+        totalAliases += normVariants.length;
       });
     });
+  }
 
-    return {
+  function compileSingleCategory(cat) {
+    const seenCanonical = Object.create(null);
+    const compiled = {
       id: cat.id,
       pack: cat.pack,
       difficulty: cat.difficulty || DIFFICULTY_BY_ID[cat.id] || "medium",
       prompt: cat.prompt,
-      entries: entries,
-      exactMap: exactMap
+      entries: [],
+      _seenCanonical: seenCanonical,
+      _indexed: false,
+      exactMap: Object.create(null),
+      noSpaceMap: Object.create(null),
+      safeAliasMap: Object.create(null)
     };
+
+    parseTierEntriesIntoCategory(compiled, cat.tiers, seenCanonical, false);
+    return compiled;
   }
 
   const COMPILED_CATEGORIES = RAW_CATEGORIES.map(compileSingleCategory);
@@ -1843,11 +2205,68 @@
     window.AstroDB.stats.aliasCount = totalAliases;
   }
 
+  function patchCategories(patchMap) {
+    if (!patchMap || typeof patchMap !== "object") return;
+    const byId = Object.create(null);
+    COMPILED_CATEGORIES.forEach(function (c) { byId[c.id] = c; });
+
+    Object.keys(patchMap).forEach(function (catId) {
+      const target = byId[catId];
+      const spec = patchMap[catId];
+      if (!target || !spec) return;
+
+      if (spec.prompt && typeof spec.prompt === "string") {
+        target.prompt = spec.prompt;
+      }
+
+      // Eredita voci da categorie figlie compatibili (senza sovrascrivere voci già presenti)
+      if (Array.isArray(spec.inheritFrom)) {
+        spec.inheritFrom.forEach(function (srcSpec) {
+          const srcId = typeof srcSpec === "string" ? srcSpec : srcSpec.id;
+          const maxTier = (typeof srcSpec === "object" && srcSpec.maxTier) ? srcSpec.maxTier : 100;
+          const srcCat = byId[srcId];
+          if (!srcCat) return;
+          srcCat.entries.forEach(function (srcEntry) {
+            if (srcEntry.tier > maxTier) return;
+            if (target._seenCanonical[srcEntry.canonicalKey]) {
+              const ex = target._seenCanonical[srcEntry.canonicalKey];
+              srcEntry.norms.forEach(function (nv) {
+                if (ex.norms.indexOf(nv) === -1) ex.norms.push(nv);
+              });
+              return;
+            }
+            const cloned = {
+              canonical: srcEntry.canonical,
+              canonicalKey: srcEntry.canonicalKey,
+              tier: srcEntry.tier,
+              meta: srcEntry.meta,
+              norms: srcEntry.norms.slice(),
+              bareNorms: []
+            };
+            target._seenCanonical[cloned.canonicalKey] = cloned;
+            target.entries.push(cloned);
+            totalCanonicalAnswers++;
+          });
+        });
+      }
+
+      if (spec.add) {
+        parseTierEntriesIntoCategory(target, spec.add, target._seenCanonical, true);
+      }
+
+      target._indexed = false;
+    });
+
+    window.AstroDB.stats.categoryCount = COMPILED_CATEGORIES.length;
+    window.AstroDB.stats.canonicalCount = totalCanonicalAnswers;
+    window.AstroDB.stats.aliasCount = totalAliases;
+  }
+
   function getCategoryById(id) {
     for (let i = 0; i < COMPILED_CATEGORIES.length; i++) {
-      if (COMPILED_CATEGORIES[i].id === id) return COMPILED_CATEGORIES[i];
+      if (COMPILED_CATEGORIES[i].id === id) return ensureCategoryIndexed(COMPILED_CATEGORIES[i]);
     }
-    return COMPILED_CATEGORIES[0];
+    return ensureCategoryIndexed(COMPILED_CATEGORIES[0]);
   }
 
   function getCategoriesForPack(pack, difficulty) {
@@ -1867,9 +2286,16 @@
     TIER_META: TIER_META,
     CATEGORIES: COMPILED_CATEGORIES,
     basicNormalize: basicNormalize,
+    stripLeadingArticles: stripLeadingArticles,
+    stripLeadingTitle: stripLeadingTitle,
+    normalizeNumbersInText: normalizeNumbersInText,
+    expandItalianPhraseMorph: expandItalianPhraseMorph,
+    GENERIC_STOPWORDS: GENERIC_STOPWORDS,
+    TRAILING_VERSION_RE: TRAILING_VERSION_RE,
     getCategoryById: getCategoryById,
     getCategoriesForPack: getCategoriesForPack,
     registerExtraCategories: registerExtraCategories,
+    patchCategories: patchCategories,
     stats: {
       categoryCount: COMPILED_CATEGORIES.length,
       canonicalCount: totalCanonicalAnswers,
