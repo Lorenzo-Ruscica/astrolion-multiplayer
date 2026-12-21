@@ -6622,20 +6622,22 @@
 
     const sideFeedEl = $("arena-side-feed");
     const sideVisible = !!(sideFeedEl && window.getComputedStyle(sideFeedEl).display !== "none" && sideFeedEl.offsetWidth > 0);
-    const rightSafe = sideVisible ? Math.max(260, w - sideFeedEl.offsetWidth - 24) : (w - 16);
-    const leftSafe = 16;
+    const sideLeft = sideVisible
+      ? Math.max(220, (sideFeedEl.offsetLeft > 0 ? sideFeedEl.offsetLeft : (w - sideFeedEl.offsetWidth - 12)) - 14)
+      : (w - 16);
 
-    const freeW = Math.max(240, rightSafe - leftSafe);
+    const cx = Math.floor(w * 0.5);
+    const halfAvailW = Math.max(120, Math.min(cx - 16, sideLeft - cx));
+    const freeW = halfAvailW * 2;
     const freeH = Math.max(140, bottomSafe - topSafe);
 
-    const cx = Math.floor(leftSafe + freeW * 0.5);
-    const cy = Math.floor(topSafe + freeH * 0.52);
+    const cy = Math.floor(topSafe + freeH * 0.5);
 
     const scale = Math.max(0.55, Math.min(1.0, Math.min(freeH / 410, freeW / 760)));
     const podHalfW = Math.round(52 * scale);
     const podHalfH = Math.round(58 * scale);
 
-    const rx = Math.max(92, Math.min(430, Math.floor(freeW * 0.5 - podHalfW - 12)));
+    const rx = Math.max(92, Math.min(430, Math.floor(halfAvailW - podHalfW - 10)));
     const ry = Math.max(46, Math.min(235, Math.floor(freeH * 0.5 - podHalfH - 8)));
     const gapHalf = rx < 220 ? 0.92 : 0.78;
 
