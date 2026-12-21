@@ -1560,6 +1560,25 @@ body.in-arena .app-stage {
   border-radius: 6px;
   background: rgba(15, 23, 52, 0.85);
   border: 1px solid rgba(120, 152, 255, 0.22);
+  animation: feedEntrySlideIn 0.22s ease-out;
+}
+@keyframes feedEntrySlideIn {
+  from { opacity: 0; transform: translateX(12px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.feed-rare {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.18);
+}
+.feed-deep {
+  border-color: rgba(255, 228, 94, 0.78);
+  background: rgba(38, 24, 12, 0.88);
+  box-shadow: 0 0 12px rgba(255, 228, 94, 0.24);
+}
+.feed-quasar {
+  border-color: rgba(223, 87, 247, 0.9);
+  background: linear-gradient(90deg, rgba(42, 12, 66, 0.92), rgba(20, 32, 68, 0.92));
+  box-shadow: 0 0 14px rgba(223, 87, 247, 0.34);
 }
 .feed-entry-top {
   display: flex;
@@ -2760,6 +2779,18 @@ body:not(.in-arena) .global-toast {
   height: 18px;
   border-radius: 5px;
   border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.cosmetic-trail-canvas {
+  display: block;
+  width: 140px;
+  max-width: 100%;
+  height: 30px;
+  margin: 0 auto;
+  border-radius: 5px;
+  border: 1px solid rgba(120, 165, 255, 0.35);
+  background: #050716;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 .cosmetic-frame-preview {
   width: 54px;

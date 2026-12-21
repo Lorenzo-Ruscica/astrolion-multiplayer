@@ -923,7 +923,16 @@
     heartPieces: [],
     shieldShards: [],
     thrusterSparks: [],
-    powerEffects: []
+    powerEffects: [],
+    rarityEffects: [],
+    catchLocks: [],
+    orbitFlipAt: -99999,
+    lastOrbitDir: 1,
+    beamFromIdx: -1,
+    beamToIdx: -1,
+    beamSwitchAt: -99999,
+    beamSwitchDur: 260,
+    coreQuasarAt: -99999
   };
 
   function getSeatReaction(playerId) {
@@ -3537,16 +3546,14 @@
       m.holderId = ev.nextHolderId;
       m.liveTypingText = "";
       if (pIdx !== -1) {
-        const boltOpts = {
+        launchArenaPassBolt({
           fromIdx: pIdx,
           toIdx: ev.nextHolderIndex,
-          progress: 0,
           color: ev.color || "#22e6ff",
           trailId: ev.trailId || (player && player.trail) || "classic",
-          tier: 60
-        };
-        arenaFx.passBolt = boltOpts;
-        if (is3DRenderActive()) window.AstroVoxel3D.triggerPassBolt(boltOpts);
+          tier: 60,
+          kind: "skip"
+        });
       }
       if (ev.nextHolderId === window.AstroNet.peerId) {
         window.AstroAudio.playTurnAlert();
@@ -3574,7 +3581,7 @@
         duration: 640
       });
     }
-    if (typeof ev.nextHolderIndex === "number" && ev.nextHolderId) {
+    if (typeof ev.nextHolderIndex === "number" && ev.nextHolderId && !arenaFx.passBolt) {
       const nRx = getSeatReaction(ev.nextHolderId);
       if (nRx) nRx.catchAt = fxNowMs() + 140;
     }
@@ -4116,6 +4123,7 @@
       shuffledPlayerIds: bossDefeated ? null : shuffledPlayerIds,
       comboHoldNotice: comboHoldNotice,
       commonBounceNotice: commonBounceNotice,
+      isRandomJump: !holdSamePlayer && !midRes.forceSelf && !!(m.activeModifier && m.activeModifier.id === "random_target"),
       pauseForMod: pauseForMod,
       introMs: pauseDuration,
       healedInfo: healedInfo,
@@ -5393,6 +5401,15 @@
     arenaFx.shieldShards = [];
     arenaFx.thrusterSparks = [];
     arenaFx.powerEffects = [];
+    arenaFx.rarityEffects = [];
+    arenaFx.catchLocks = [];
+    arenaFx.orbitFlipAt = -99999;
+    arenaFx.lastOrbitDir = (room && room.match && room.match.direction) || 1;
+    arenaFx.beamFromIdx = -1;
+    arenaFx.beamToIdx = -1;
+    arenaFx.beamSwitchAt = -99999;
+    arenaFx.beamSwitchDur = 260;
+    arenaFx.coreQuasarAt = -99999;
     lastRenderedUsedSig = "";
     if (window.AstroVoxel3D) {
       window.AstroVoxel3D.clearEffects();
@@ -5858,29 +5875,35 @@
     $("arena-answer-feed").prepend(entryEl);
     trimFloatingAnswerFeed();
 
-    const tierCol = resolveTierColor(ev.tier);
+    const tierSpec = resolveTierVisualSpec(ev.tier, ev.points);
+    const tierCol = tierSpec.color;
     const thrower = m.players[ev.fromIndex];
-    const passBoltData = {
+    const passKind = ev.commonBounceNotice
+      ? "boomerang"
+      : (ev.comboHoldNotice
+        ? "combo"
+        : (ev.isRandomJump ? "random" : "normal"));
+    const boltInfo = launchArenaPassBolt({
       fromIdx: ev.fromIndex,
       toIdx: ev.nextHolderIndex,
-      progress: 0,
       color: tierCol,
       trailId: (thrower && thrower.trail) || "classic",
-      tier: ev.tier || 10
-    };
-    arenaFx.passBolt = passBoltData;
+      tier: ev.tier || 10,
+      kind: passKind
+    });
     arenaFx.coreKickAt = fxNowMs();
-    if (is3DRenderActive()) window.AstroVoxel3D.triggerPassBolt(passBoltData);
 
-    const popupTag = ev.tier >= 100
-      ? "✦ +" + ev.points + " QUASAR!"
-      : (ev.tier >= 85
-        ? "★ +" + ev.points
-        : (ev.tier >= 60
-          ? "◆ +" + ev.points
-          : "+" + ev.points));
-    spawnFloatingCombatText(ev.fromIndex, popupTag, tierCol, ev.tier >= 60);
-    spawnSeatBurst(ev.fromIndex, tierCol, ev.tier >= 85 ? 20 : (ev.tier >= 60 ? 14 : 8));
+    const isBlackoutMod = !!(m.activeModifier && m.activeModifier.id === "blackout");
+    const canonEcho = (!isBlackoutMod && ev.tier >= 85 && ev.canonical)
+      ? ("«" + String(ev.canonical).slice(0, 16) + (String(ev.canonical).length > 16 ? "…" : "") + "»")
+      : "";
+    spawnFloatingCombatText(ev.fromIndex, tierSpec.tag, tierCol, ev.tier >= 60, {
+      tier: ev.tier || 10,
+      subText: canonEcho,
+      durationMs: ev.tier >= 100 ? 1500 : (ev.tier >= 85 ? 1280 : (ev.tier >= 60 ? 1080 : 880)),
+      maxRise: ev.tier >= 100 ? 48 : (ev.tier >= 60 ? 42 : 34)
+    });
+    spawnSeatBurst(ev.fromIndex, tierCol, tierSpec.burstCount);
 
     const actorRx = getSeatReaction(ev.playerId);
     if (actorRx) {
@@ -5894,17 +5917,34 @@
     }
     if (ev.nextHolderId && ev.nextHolderId !== ev.playerId && !ev.pauseForMod) {
       const nextRx = getSeatReaction(ev.nextHolderId);
-      if (nextRx) nextRx.catchAt = fxNowMs() + 140;
+      if (nextRx) nextRx.catchAt = boltInfo ? (boltInfo.startAt + boltInfo.duration - 25) : (fxNowMs() + 140);
     }
 
     const geo = getArenaGeometry();
+    const tFx = fxNowMs();
+    if (ev.tier >= 30) {
+      if (arenaFx.rarityEffects.length >= 10) arenaFx.rarityEffects.shift();
+      arenaFx.rarityEffects.push({
+        playerIdx: ev.fromIndex,
+        tier: ev.tier,
+        color: tierCol,
+        accent: tierSpec.accent,
+        startAt: tFx,
+        duration: tierSpec.durationMs
+      });
+    }
     if (ev.tier >= 100) {
+      arenaFx.coreQuasarAt = tFx;
       spawnShockwave(geo.cx, geo.cy, "#df57f7", 360, 9.8, 4);
       spawnShockwave(geo.cx, geo.cy, "#ffe45e", 260, 7.0, 4);
       triggerArenaFlash("#df57f7", 0.25);
+    } else if (ev.tier >= 85) {
+      const sCoords = getSeatCoords(ev.fromIndex, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+      spawnShockwave(sCoords.x, sCoords.y, "#ffe45e", 215, 7.6, 4);
+      spawnShockwave(sCoords.x, sCoords.y, "#ff5e9c", 145, 5.4, 4);
     } else if (ev.tier >= 60) {
       const sCoords = getSeatCoords(ev.fromIndex, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
-      spawnShockwave(sCoords.x, sCoords.y, tierCol, 165, 6.4, 4);
+      spawnShockwave(sCoords.x, sCoords.y, tierCol, 170, 6.4, 4);
     }
 
     if (ev.healedInfo) {
@@ -6876,6 +6916,63 @@
     return "#b4c6f0";
   }
 
+  function resolveTierVisualSpec(tier, points) {
+    const t = Number(tier) || 10;
+    const pts = typeof points === "number" ? points : t;
+    if (t >= 100) {
+      return { color: "#f5d0fe", accent: "#ffe45e", tag: "✦ +" + pts + " QUASAR!", burstCount: 24, durationMs: 780 };
+    }
+    if (t >= 85) {
+      return { color: "#ffe45e", accent: "#ff5e9c", tag: "★ +" + pts + " MOLTO RARA", burstCount: 20, durationMs: 580 };
+    }
+    if (t >= 60) {
+      return { color: "#38bdf8", accent: "#fde047", tag: "◆ +" + pts + " RARA", burstCount: 14, durationMs: 460 };
+    }
+    if (t >= 30) {
+      return { color: "#4ade80", accent: "#a7f3d0", tag: "+" + pts, burstCount: 11, durationMs: 360 };
+    }
+    if (t >= 15) {
+      return { color: "#7dd3fc", accent: "#e0f2fe", tag: "+" + pts, burstCount: 8, durationMs: 280 };
+    }
+    return { color: "#cbd5e1", accent: "#94a3b8", tag: "+" + pts, burstCount: 6, durationMs: 220 };
+  }
+
+  function launchArenaPassBolt(opts) {
+    if (!opts) return null;
+    const fromIdx = typeof opts.fromIdx === "number" ? opts.fromIdx : 0;
+    const toIdx = typeof opts.toIdx === "number" ? opts.toIdx : fromIdx;
+    const isSelfLoop = fromIdx === toIdx;
+    const startAt = fxNowMs();
+    const duration = isSelfLoop ? 340 : 275;
+    const kind = opts.kind || (isSelfLoop ? "boomerang" : "normal");
+    const passBoltData = {
+      fromIdx: fromIdx,
+      toIdx: toIdx,
+      progress: 0,
+      startAt: startAt,
+      duration: duration,
+      lastStep: -1,
+      isSelfLoop: isSelfLoop,
+      kind: kind,
+      color: opts.color || "#12f29d",
+      trailId: opts.trailId || "classic",
+      tier: opts.tier || 10
+    };
+    arenaFx.passBolt = passBoltData;
+    arenaFx.beamFromIdx = fromIdx;
+    arenaFx.beamToIdx = toIdx;
+    arenaFx.beamSwitchAt = startAt;
+    arenaFx.beamSwitchDur = duration;
+
+    if (room && room.match && Array.isArray(room.match.players) && room.match.players[fromIdx]) {
+      const geo = getArenaGeometry();
+      const sFrom = getSeatCoords(fromIdx, room.match.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+      spawnShockwave(sFrom.x, sFrom.y, passBoltData.color, 95, 7.2, 3);
+    }
+    if (is3DRenderActive()) window.AstroVoxel3D.triggerPassBolt(passBoltData);
+    return passBoltData;
+  }
+
   function spawnShockwave(x, y, color, maxRadius, speed, blockPx) {
     if (is3DRenderActive()) {
       const geo = getArenaGeometry();
@@ -6985,7 +7082,7 @@
       }
     }
 
-    return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, scale: scale, gapHalf: gapHalf, compact: scale < 0.92 };
+    return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, topSafe: topSafe, scale: scale, gapHalf: gapHalf, compact: scale < 0.92 };
   }
 
   function triggerMultistageExplosion(opts) {
@@ -7240,7 +7337,7 @@
     }
   }
 
-  function spawnFloatingCombatText(playerIdx, text, color, big) {
+  function spawnFloatingCombatText(playerIdx, text, color, big, extraOpts) {
     if (!room || !room.match) return;
     if (is3DRenderActive()) {
       window.AstroVoxel3D.spawnFloatingTextAtSeat(playerIdx, text, color, big);
@@ -7248,19 +7345,31 @@
     }
     const total = room.match.players.length;
     if (playerIdx < 0 || playerIdx >= total) return;
+    const ex = extraOpts || {};
     const geo = getArenaGeometry();
     const seat = getSeatCoords(playerIdx, total, geo.cx, geo.cy, geo.rx, geo.ry);
+    const tNow = fxNowMs();
     let offsetY = 0;
     for (let i = 0; i < arenaFx.floatingTexts.length; i++) {
-      if (Math.abs(arenaFx.floatingTexts[i].x - seat.x) < 20 && arenaFx.floatingTexts[i].dy < 18) {
-        offsetY += 18;
+      const prevFt = arenaFx.floatingTexts[i];
+      const recent = typeof prevFt.startAt === "number"
+        ? (tNow - prevFt.startAt < 420)
+        : (prevFt.dy < 18);
+      if (Math.abs(prevFt.x - seat.x) < 34 && recent) {
+        offsetY += prevFt.subText ? 28 : 20;
       }
     }
+    const durationMs = ex.durationMs || 920;
     arenaFx.floatingTexts.push({
       x: seat.x,
       y: seat.y - 46 - offsetY,
       dy: 0,
+      maxRise: ex.maxRise || 36,
+      startAt: tNow,
+      durationMs: durationMs,
       text: text,
+      subText: ex.subText || "",
+      tier: ex.tier || 0,
       color: color || "#ffe45e",
       big: !!big,
       life: 56,
@@ -7603,6 +7712,14 @@
                         ? "#df57f7"
                         : "#5271ff")))))));
 
+        // Rileva inversione di direzione per l'onda luminosa sull'anello orbitale
+        if (dir !== arenaFx.lastOrbitDir) {
+          arenaFx.lastOrbitDir = dir;
+          arenaFx.orbitFlipAt = now;
+        }
+        const orbitFlipElapsed = now - (arenaFx.orbitFlipAt || -99999);
+        const orbitFlipU = (orbitFlipElapsed >= 0 && orbitFlipElapsed < 560) ? (orbitFlipElapsed / 560) : -1;
+
         const orbitSpin = now * 0.00028 * dir * Math.min(2.4, Math.max(0.45, effectiveSpd));
         for (let d = 0; d < 64; d++) {
           const a = (d / 64) * Math.PI * 2 + orbitSpin;
@@ -7611,19 +7728,28 @@
           const inTopArch = topDist < 0.72;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
           const oy = Math.round((cy + Math.sin(a) * ry) / 3) * 3;
+          // Onda d'inversione viola/bianca lungo i 64 nodi orbitali
+          const flipFrac = d / 64;
+          const flipHit = orbitFlipU >= 0 && Math.abs(flipFrac - orbitFlipU) < 0.11;
           // In Squadre l'anello orbitale si colora Ciano a sinistra e Cremisi a destra (se non in Mega Domanda)
-          const dotColor = (isTeamsArena && m.phase !== "MEGA_RACE")
-            ? (Math.cos(a) < 0 ? "#22e6ff" : "#ff3370")
-            : orbitColor;
+          const dotColor = flipHit
+            ? (d % 2 === 0 ? "#ffffff" : "#df57f7")
+            : ((isTeamsArena && m.phase !== "MEGA_RACE")
+              ? (Math.cos(a) < 0 ? "#22e6ff" : "#ff3370")
+              : orbitColor);
           ctx.fillStyle = dotColor;
-          ctx.globalAlpha = inTopArch ? 0.08 : ((d % 4 === 0) ? 0.85 : 0.36);
-          ctx.fillRect(ox, oy, d % 4 === 0 ? 4 : 3, d % 4 === 0 ? 4 : 3);
+          ctx.globalAlpha = inTopArch ? 0.08 : (flipHit ? 0.98 : ((d % 4 === 0) ? 0.85 : 0.36));
+          const dotSz = flipHit ? 5 : (d % 4 === 0 ? 4 : 3);
+          ctx.fillRect(ox, oy, dotSz, dotSz);
         }
         ctx.globalAlpha = 1;
 
         // Frecce pixelate lungo l'orbita (nascoste mentre attraversano il varco della domanda sopra la stella)
         if (m.phase === "TURN" || m.phase === "MOD_INTRO") {
-          ctx.fillStyle = orbitColor;
+          const arrowBoost = orbitFlipU >= 0 ? (1 - orbitFlipU) : 0;
+          ctx.fillStyle = arrowBoost > 0.4 ? "#ffffff" : (arrowBoost > 0 ? "#df57f7" : orbitColor);
+          const aSz = arrowBoost > 0.25 ? 5 : 4;
+          const wSz = arrowBoost > 0.25 ? 4 : 3;
           for (let cIdx = 0; cIdx < 4; cIdx++) {
             const ca = (cIdx / 4) * Math.PI * 2 + orbitSpin * 2.4;
             const cTopDist = Math.abs(Math.atan2(Math.sin(ca + Math.PI / 2), Math.cos(ca + Math.PI / 2)));
@@ -7637,14 +7763,62 @@
             const uy = ty / tLen;
             const nx = -uy;
             const ny = ux;
-            ctx.fillRect(Math.round(px0), Math.round(py0), 4, 4);
-            ctx.fillRect(Math.round(px0 - ux * 5 + nx * 4), Math.round(py0 - uy * 5 + ny * 4), 3, 3);
-            ctx.fillRect(Math.round(px0 - ux * 5 - nx * 4), Math.round(py0 - uy * 5 - ny * 4), 3, 3);
+            ctx.fillRect(Math.round(px0), Math.round(py0), aSz, aSz);
+            ctx.fillRect(Math.round(px0 - ux * 5 + nx * 4), Math.round(py0 - uy * 5 + ny * 4), wSz, wSz);
+            ctx.fillRect(Math.round(px0 - ux * 5 - nx * 4), Math.round(py0 - uy * 5 - ny * 4), wSz, wSz);
           }
         }
 
         const total = m.players.length;
         const holderSeat = getSeatCoords(m.holderIndex, total, cx, cy, rx, ry);
+
+        // Pre-calcola posizione/tangente del passBolt attivo (usata anche dalla frusta plasma!)
+        let activeBoltPos = null;
+        if (arenaFx.passBolt) {
+          const pbPre = arenaFx.passBolt;
+          if (typeof pbPre.startAt !== "number") pbPre.startAt = now;
+          if (!pbPre.duration) pbPre.duration = pbPre.fromIdx === pbPre.toIdx ? 340 : 275;
+          const rawT = Math.max(0, Math.min(1, (now - pbPre.startAt) / pbPre.duration));
+          const isSelf = pbPre.fromIdx === pbPre.toIdx;
+          const easeT = isSelf ? rawT : (1 - Math.pow(1 - rawT, 2.15));
+          const pFrom = getSeatCoords(pbPre.fromIdx, total, cx, cy, rx, ry);
+          const pTo = getSeatCoords(pbPre.toIdx, total, cx, cy, rx, ry);
+
+          function sampleBoltPoint(u) {
+            if (isSelf) {
+              const vx = cx - pFrom.x;
+              const vy = cy - pFrom.y;
+              const vl = Math.max(1, Math.hypot(vx, vy));
+              const ux = vx / vl;
+              const uy = vy / vl;
+              const pxn = -uy;
+              const pyn = ux;
+              const loopOut = Math.sin(u * Math.PI) * 52 * arenaScale;
+              const loopSide = Math.sin(u * Math.PI * 2) * 22 * arenaScale;
+              return { x: pFrom.x + ux * loopOut + pxn * loopSide, y: pFrom.y + uy * loopOut + pyn * loopSide };
+            }
+            const crossesTopArch = pFrom.y < cy && pTo.y < cy && ((pFrom.x - cx) * (pTo.x - cx) < 0);
+            const midX = crossesTopArch ? cx : ((pFrom.x + pTo.x) * 0.5 + (pFrom.y - pTo.y) * 0.16);
+            const midY = crossesTopArch ? (cy + Math.round(78 * arenaScale)) : ((pFrom.y + pTo.y) * 0.5 + (pTo.x - pFrom.x) * 0.16);
+            const omt = 1 - u;
+            let bx = omt * omt * pFrom.x + 2 * omt * u * midX + u * u * pTo.x;
+            let by = omt * omt * pFrom.y + 2 * omt * u * midY + u * u * pTo.y;
+            if (pbPre.kind === "random") {
+              const dX = pTo.x - pFrom.x;
+              const dY = pTo.y - pFrom.y;
+              const dL = Math.max(1, Math.hypot(dX, dY));
+              const zig = Math.sin(u * Math.PI * 6) * 10 * arenaScale * Math.sin(u * Math.PI);
+              bx += (-dY / dL) * zig;
+              by += (dX / dL) * zig;
+            }
+            return { x: bx, y: by };
+          }
+
+          const ptCur = sampleBoltPoint(easeT);
+          const ptNext = sampleBoltPoint(Math.min(1, easeT + 0.04));
+          const ang = Math.atan2(ptNext.y - ptCur.y, ptNext.x - ptCur.x);
+          activeBoltPos = { rawT: rawT, easeT: easeT, x: ptCur.x, y: ptCur.y, angle: ang, sample: sampleBoltPoint, pFrom: pFrom, pTo: pTo };
+        }
 
         // ==================== 4. RAGGI D'ENERGIA PLASMA / MEGA DOMANDA ====================
         if (m.phase === "MEGA_RACE") {
@@ -7679,7 +7853,7 @@
             }
           }
         } else if (m.phase === "TURN") {
-          // Raggio plasma crepitante a doppio filamento verso chi ha la bomba
+          // Raggio plasma crepitante con frusta magnetica fluida durante il passaggio + 2 impulsi viaggianti
           const beamSteps = 22;
           const holderObj = m.players[m.holderIndex];
           const beamPrimary = isHiddenFuse
@@ -7688,8 +7862,11 @@
               ? (m.heat > 0.74 ? "#ffe45e" : (holderObj.team === "red" ? "#ff3370" : "#22e6ff"))
               : (m.heat > 0.72 ? "#ff3370" : (m.heat > 0.38 ? "#ffc425" : "#22e6ff")));
           const beamCore = isHiddenFuse ? "#e2e8f0" : "#ffffff";
-          const dx = holderSeat.x - cx;
-          const dy = holderSeat.y - cy;
+          const switchingNow = !!(activeBoltPos && (now - arenaFx.beamSwitchAt) < arenaFx.beamSwitchDur);
+          const beamEndX = switchingNow ? activeBoltPos.x : holderSeat.x;
+          const beamEndY = switchingNow ? activeBoltPos.y : holderSeat.y;
+          const dx = beamEndX - cx;
+          const dy = beamEndY - cy;
           const len = Math.max(1, Math.hypot(dx, dy));
           const perpX = -dy / len;
           const perpY = dx / len;
@@ -7707,63 +7884,170 @@
               ctx.fillRect(bx - 1, by - 1, 3, 3);
             }
           }
-        }
 
-        // ==================== 5. COMETA DI PASSAGGIO CURVA + SCIA PIXEL ====================
-        if (arenaFx.passBolt) {
-          const pb = arenaFx.passBolt;
-          pb.progress += 0.11;
-          const pFrom = getSeatCoords(pb.fromIdx, total, cx, cy, rx, ry);
-          const pTo = getSeatCoords(pb.toIdx, total, cx, cy, rx, ry);
-          const t = Math.min(1, pb.progress);
-          // Se il passaggio attraversa da sx a dx nella metà alta, curva sotto la stella per non passare dietro la domanda!
-          const crossesTopArch = pFrom.y < cy && pTo.y < cy && ((pFrom.x - cx) * (pTo.x - cx) < 0);
-          const midX = crossesTopArch ? cx : ((pFrom.x + pTo.x) * 0.5 + (pFrom.y - pTo.y) * 0.16);
-          const midY = crossesTopArch ? (cy + 78) : ((pFrom.y + pTo.y) * 0.5 + (pTo.x - pFrom.x) * 0.16);
-          const omt = 1 - t;
-          const px = omt * omt * pFrom.x + 2 * omt * t * midX + t * t * pTo.x;
-          const py = omt * omt * pFrom.y + 2 * omt * t * midY + t * t * pTo.y;
-
-          const boltCol = window.AstroExtras
-            ? window.AstroExtras.sampleTrailColor(pb.trailId, Math.floor(pb.progress * 18), pb.color || "#12f29d")
-            : (pb.color || "#12f29d");
-          const boltCol2 = window.AstroExtras
-            ? window.AstroExtras.sampleTrailColor(pb.trailId, Math.floor(pb.progress * 18) + 2, boltCol)
-            : boltCol;
-
-          arenaFx.boltTrail.push({
-            x: Math.round(px),
-            y: Math.round(py),
-            color: boltCol,
-            life: 16
-          });
-          if (pb.trailId && pb.trailId !== "classic") {
-            arenaFx.boltTrail.push({
-              x: Math.round(px + (Math.random() - 0.5) * 10),
-              y: Math.round(py + (Math.random() - 0.5) * 10),
-              color: boltCol2,
-              life: 11
-            });
+          // 2 impulsi energetici che corrono dal Nucleo verso il Pod attivo
+          const pulseRate = isHiddenFuse ? 0.0007 : (0.0009 + displayHeat * 0.0018) * Math.min(2.2, Math.max(0.6, effectiveSpd));
+          for (let pIdx = 0; pIdx < 2; pIdx++) {
+            const ptU = 0.16 + (((now * pulseRate + pIdx * 0.5) % 1) * 0.68);
+            const pWave = Math.sin(now * (0.016 + displayHeat * 0.025) + ptU * beamSteps * 1.35) * crackleAmp * Math.sin(ptU * Math.PI);
+            const pbx = Math.round(cx + dx * ptU + perpX * pWave);
+            const pby = Math.round(cy + dy * ptU + perpY * pWave);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(pbx - 4, pby - 2, 8, 4);
+            ctx.fillRect(pbx - 2, pby - 4, 4, 8);
           }
 
-          ctx.fillStyle = boltCol;
-          ctx.fillRect(Math.round(px) - 7, Math.round(py) - 7, 14, 14);
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(Math.round(px) - 3, Math.round(py) - 3, 6, 6);
-          if (pb.progress >= 1) {
-            spawnSeatBurst(pb.toIdx, boltCol, 14);
+          // Innesto crepitante sul bordo del Pod ricevente (senza coprire l'avatar)
+          if (!switchingNow) {
+            const dockX = Math.round(cx + dx * 0.84);
+            const dockY = Math.round(cy + dy * 0.84);
+            const dockTick = Math.floor(now / 60) % 2;
+            ctx.fillStyle = dockTick === 0 ? "#ffffff" : beamPrimary;
+            ctx.fillRect(dockX - 3, dockY - 3, 6, 6);
+            ctx.fillRect(dockX - 5 + dockTick * 2, dockY - 1, 2, 2);
+            ctx.fillRect(dockX + 3 - dockTick * 2, dockY - 1, 2, 2);
+          }
+        }
+
+        // ==================== 5. COMETA DI PASSAGGIO CURVA + SCIA COSMETICA PIXEL ====================
+        if (arenaFx.passBolt && activeBoltPos) {
+          const pb = arenaFx.passBolt;
+          const totalSteps = 20;
+          const curStep = Math.floor(activeBoltPos.easeT * totalSteps);
+          const tid = pb.trailId || "classic";
+
+          for (let st = (pb.lastStep + 1); st <= curStep; st++) {
+            const su = Math.max(0, Math.min(1, st / totalSteps));
+            const sp = activeBoltPos.sample(su);
+            const sp2 = activeBoltPos.sample(Math.min(1, su + 0.03));
+            const sdx = sp2.x - sp.x;
+            const sdy = sp2.y - sp.y;
+            const sdl = Math.max(1, Math.hypot(sdx, sdy));
+            const nx = -sdy / sdl;
+            const ny = sdx / sdl;
+
+            const stepCol = window.AstroExtras
+              ? window.AstroExtras.sampleTrailColor(tid, st, pb.color || "#12f29d")
+              : (pb.color || "#12f29d");
+            const stepCol2 = window.AstroExtras
+              ? window.AstroExtras.sampleTrailColor(tid, st + 2, stepCol)
+              : stepCol;
+
+            function pushTrailPt(pt) {
+              if (arenaFx.boltTrail.length >= 96) arenaFx.boltTrail.shift();
+              arenaFx.boltTrail.push(pt);
+            }
+
+            if (tid === "frost") {
+              pushTrailPt({
+                x: sp.x, y: sp.y, vx: (Math.random() - 0.5) * 0.25, vy: 0.18 + Math.random() * 0.2,
+                color: stepCol, trailId: "frost", isGlint: st % 3 === 0, life: 20, maxLife: 20
+              });
+              if (st % 2 === 0) {
+                const side = st % 4 === 0 ? 1 : -1;
+                pushTrailPt({
+                  x: sp.x + nx * side * 6, y: sp.y + ny * side * 6, vx: nx * side * 0.35, vy: 0.35,
+                  color: "#e0f2fe", trailId: "frost", isGlint: false, life: 14, maxLife: 14
+                });
+              }
+            } else if (tid === "solar") {
+              for (let fi = 0; fi < 2; fi++) {
+                pushTrailPt({
+                  x: sp.x + (Math.random() - 0.5) * 8,
+                  y: sp.y + (Math.random() - 0.5) * 6,
+                  vx: (Math.random() - 0.5) * 0.5,
+                  vy: -(0.55 + Math.random() * 0.75),
+                  color: fi === 0 ? stepCol : stepCol2,
+                  trailId: "solar",
+                  life: 16 + Math.floor(Math.random() * 5),
+                  maxLife: 20
+                });
+              }
+            } else if (tid === "matrix") {
+              pushTrailPt({
+                x: Math.round((sp.x + (Math.random() - 0.5) * 6) / 2) * 2,
+                y: Math.round(sp.y / 2) * 2,
+                vx: 0,
+                vy: 0.65 + Math.random() * 0.55,
+                color: stepCol,
+                trailId: "matrix",
+                glyphBit: st % 2,
+                life: 21,
+                maxLife: 21
+              });
+            } else if (tid === "rainbow") {
+              pushTrailPt({
+                x: sp.x + nx * 4, y: sp.y + ny * 4, vx: nx * 0.2, vy: ny * 0.2,
+                color: stepCol, trailId: "rainbow", isStar: st % 3 === 0, life: 19, maxLife: 19
+              });
+              pushTrailPt({
+                x: sp.x - nx * 4, y: sp.y - ny * 4, vx: -nx * 0.2, vy: -ny * 0.2,
+                color: stepCol2, trailId: "rainbow", isStar: false, life: 16, maxLife: 16
+              });
+            } else if (tid === "void") {
+              pushTrailPt({
+                x: sp.x, y: sp.y, vx: 0, vy: 0,
+                color: "#a855f7", trailId: "void", life: 18, maxLife: 18
+              });
+              const offAng = st * 1.4;
+              const ox = Math.cos(offAng) * 9;
+              const oy = Math.sin(offAng) * 9;
+              pushTrailPt({
+                x: sp.x + ox, y: sp.y + oy, vx: -ox * 0.08, vy: -oy * 0.08,
+                color: stepCol, trailId: "void", life: 14, maxLife: 14
+              });
+            } else {
+              // classic — Plasma Base
+              pushTrailPt({
+                x: sp.x, y: sp.y, vx: 0, vy: 0,
+                color: pb.color || "#12f29d", trailId: "classic", life: 16, maxLife: 16
+              });
+              if ((pb.tier || 10) >= 60 && st % 2 === 0) {
+                const side = st % 4 === 0 ? 1 : -1;
+                pushTrailPt({
+                  x: sp.x + nx * side * 6, y: sp.y + ny * side * 6,
+                  vx: nx * side * 0.25, vy: ny * side * 0.25,
+                  color: "#ffffff", trailId: "classic", life: 12, maxLife: 12
+                });
+              }
+            }
+          }
+          pb.lastStep = Math.max(pb.lastStep, curStep);
+
+          const headCol = window.AstroExtras
+            ? window.AstroExtras.sampleTrailColor(tid, curStep, pb.color || "#12f29d")
+            : (pb.color || "#12f29d");
+          window.AstroSprites.drawPassBombProjectile(ctx, activeBoltPos.x, activeBoltPos.y, activeBoltPos.angle, {
+            color: tid === "classic" ? (pb.color || headCol) : headCol,
+            trailId: tid,
+            tier: pb.tier || 10,
+            kind: pb.kind || "normal",
+            timeMs: now,
+            scale: Math.max(0.82, Math.min(1.08, arenaScale))
+          });
+
+          if (activeBoltPos.rawT >= 1) {
+            const impactCol = tid === "classic" ? (pb.color || headCol) : headCol;
+            spawnSeatBurst(pb.toIdx, impactCol, (pb.tier || 10) >= 85 ? 18 : 12);
+            if (arenaFx.catchLocks.length >= 6) arenaFx.catchLocks.shift();
+            arenaFx.catchLocks.push({
+              playerIdx: pb.toIdx,
+              color: impactCol,
+              startAt: now,
+              duration: 250
+            });
             arenaFx.passBolt = null;
           }
         }
 
         for (let bi = arenaFx.boltTrail.length - 1; bi >= 0; bi--) {
           const bt = arenaFx.boltTrail[bi];
-          bt.life--;
-          const bSize = bt.life > 8 ? 6 : 4;
-          ctx.fillStyle = bt.color;
-          ctx.globalAlpha = Math.max(0.15, bt.life / 14);
-          ctx.fillRect(bt.x - Math.floor(bSize / 2), bt.y - Math.floor(bSize / 2), bSize, bSize);
-          ctx.globalAlpha = 1;
+          if (!hitStopActive) {
+            bt.x += (bt.vx || 0);
+            bt.y += (bt.vy || 0);
+            bt.life--;
+          }
+          window.AstroSprites.drawTrailParticle(ctx, bt, now);
           if (bt.life <= 0) arenaFx.boltTrail.splice(bi, 1);
         }
 
@@ -7877,6 +8161,24 @@
           });
         }
         ctx.restore();
+
+        // Corona prismatica attorno al Nucleo durante risposta "UNO SU UN QUASAR!"
+        const quasarElapsed = now - (arenaFx.coreQuasarAt || -99999);
+        if (quasarElapsed >= 0 && quasarElapsed < 740) {
+          const qu = quasarElapsed / 740;
+          const qPal = ["#df57f7", "#ffe45e", "#22e6ff", "#f5d0fe"];
+          const qAlpha = qu < 0.25 ? (qu / 0.25) : (1 - (qu - 0.25) / 0.75);
+          ctx.save();
+          ctx.globalAlpha = qAlpha;
+          const qr = Math.round((56 + qu * 28) * coreScale);
+          for (let qk = 0; qk < 4; qk++) {
+            const qa = now * 0.006 + (qk / 4) * Math.PI * 2;
+            const qx = cx + Math.cos(qa) * qr;
+            const qy = cy + Math.sin(qa) * (qr * 0.78);
+            window.AstroSprites.drawPixelStar4(ctx, qx, qy, 8, 2, qPal[qk % qPal.length], "#ffffff");
+          }
+          ctx.restore();
+        }
 
         // Cross-flare centrale di detonazione (8 punte pixelate bianco/oro)
         for (let cfi = arenaFx.coreFlares.length - 1; cfi >= 0; cfi--) {
@@ -8533,7 +8835,148 @@
           ctx.restore();
         }
 
-        // ==================== 8a. EFFETTI DEDICATI POTERI, SCHEGGE SCUDO & CUORI SPEZZATI ====================
+        // ==================== 8a. EFFETTI DEDICATI POTERI, RARITÀ, CATCH LOCK, SCHEGGE & CUORI ====================
+        // Parentesi angolari che si stringono sul Pod che riceve la bomba
+        for (let cli = arenaFx.catchLocks.length - 1; cli >= 0; cli--) {
+          const cl = arenaFx.catchLocks[cli];
+          const cu = (now - cl.startAt) / cl.duration;
+          if (cu >= 1) {
+            arenaFx.catchLocks.splice(cli, 1);
+            continue;
+          }
+          if (cl.playerIdx >= 0 && cl.playerIdx < total) {
+            const cSeat = getSeatCoords(cl.playerIdx, total, cx, cy, rx, ry);
+            const pad = Math.round((20 - 16 * cu) * podScale);
+            const wB = Math.round(74 * podScale) + pad * 2;
+            const hB = Math.round(56 * podScale) + pad * 2;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, 1 - cu * 0.85);
+            drawPixelCornerBrackets(
+              ctx,
+              Math.round(cSeat.x - wB / 2),
+              Math.round(cSeat.y - hB / 2),
+              wB,
+              hB,
+              Math.round(10 * podScale),
+              cu < 0.28 ? 4 : 3,
+              cu < 0.22 ? "#ffffff" : (cl.color || "#22e6ff")
+            );
+            ctx.restore();
+          }
+        }
+
+        // Effetti rarità scalari (Buona / Rara / Molto Rara / Uno su un Quasar!)
+        for (let rei = arenaFx.rarityEffects.length - 1; rei >= 0; rei--) {
+          const re = arenaFx.rarityEffects[rei];
+          const ru = (now - re.startAt) / re.duration;
+          if (ru >= 1) {
+            arenaFx.rarityEffects.splice(rei, 1);
+            continue;
+          }
+          if (re.playerIdx < 0 || re.playerIdx >= total) continue;
+          const rSeat = getSeatCoords(re.playerIdx, total, cx, cy, rx, ry);
+          const fade = ru < 0.72 ? 1 : (1 - (ru - 0.72) / 0.28);
+
+          ctx.save();
+          if (re.tier >= 100) {
+            // Filamento energetico prismatico Pod -> Nucleo
+            const fColPal = ["#df57f7", "#ffe45e", "#22e6ff"];
+            ctx.globalAlpha = Math.max(0, (1 - ru) * 0.9);
+            const fSteps = 12;
+            for (let fs = 1; fs < fSteps; fs++) {
+              const fu = fs / fSteps;
+              const fx = Math.round(rSeat.x + (cx - rSeat.x) * fu);
+              const fy = Math.round(rSeat.y + (cy - rSeat.y) * fu);
+              ctx.fillStyle = fColPal[(fs + Math.floor(now / 65)) % 3];
+              ctx.fillRect(fx - 2, fy - 2, 4, 4);
+            }
+          }
+
+          ctx.translate(rSeat.x, rSeat.y);
+          ctx.scale(podScale, podScale);
+          ctx.globalAlpha = fade;
+
+          if (re.tier >= 100) {
+            // Singolarità Quasar: anello di accrescimento + getti polari + costellazione di 5 stelle
+            const qPal = ["#df57f7", "#ffe45e", "#22e6ff", "#f5d0fe"];
+            const aRadX = 52 + ru * 22;
+            const aRadY = 20 + ru * 8;
+            for (let ak = 0; ak < 18; ak++) {
+              const aa = (ak / 18) * Math.PI * 2 + ru * 4.2;
+              ctx.fillStyle = qPal[(ak + Math.floor(now / 80)) % qPal.length];
+              ctx.fillRect(Math.round(Math.cos(aa) * aRadX) - 2, Math.round(Math.sin(aa) * aRadY) - 2, 4, 4);
+            }
+            // 2 getti polari diagonali pixelati
+            const jLen = Math.round(24 + Math.sin(ru * Math.PI) * 58);
+            for (let js = 10; js <= jLen; js += 6) {
+              ctx.fillStyle = js % 12 === 0 ? "#ffffff" : "#22e6ff";
+              ctx.fillRect(-js - 2, -js - 2, 4, 4);
+              ctx.fillRect(js - 2, js - 2, 4, 4);
+            }
+            // Costellazione di 5 stelle collegate in sequenza
+            const cPts = [[-44, -22], [-18, -42], [14, -36], [42, -16], [24, 18]];
+            const litCount = Math.min(cPts.length, Math.floor(ru * 7) + 1);
+            for (let ci = 0; ci < litCount - 1; ci++) {
+              const a = cPts[ci];
+              const b = cPts[ci + 1];
+              for (let ls = 1; ls < 5; ls++) {
+                const lu = ls / 5;
+                ctx.fillStyle = "#f5d0fe";
+                ctx.fillRect(Math.round(a[0] + (b[0] - a[0]) * lu) - 1, Math.round(a[1] + (b[1] - a[1]) * lu) - 1, 2, 2);
+              }
+            }
+            for (let ci = 0; ci < litCount; ci++) {
+              const cp = cPts[ci];
+              window.AstroSprites.drawPixelStar4(ctx, cp[0], cp[1], ci === litCount - 1 ? 8 : 6, 2, qPal[ci % qPal.length], "#ffffff");
+            }
+          } else if (re.tier >= 85) {
+            // Molto Rara: 8-Ray Solar Flare dietro il Pod + 10 stelline dorate ascendenti
+            const fMax = Math.round(30 + Math.sin(ru * Math.PI) * 34);
+            ctx.globalAlpha = fade * 0.85;
+            for (let rIdx = 0; rIdx < 8; rIdx++) {
+              const ra = (rIdx / 8) * Math.PI * 2 + ru * 1.1;
+              const rLen = rIdx % 2 === 0 ? fMax : Math.round(fMax * 0.68);
+              for (let step = 18; step <= rLen; step += 6) {
+                ctx.fillStyle = step === rLen ? "#ffffff" : (rIdx % 2 === 0 ? "#ffe45e" : "#ff5e9c");
+                ctx.fillRect(Math.round(Math.cos(ra) * step) - 2, Math.round(Math.sin(ra) * step) - 2, 4, 4);
+              }
+            }
+            ctx.globalAlpha = fade;
+            for (let st = 0; st < 10; st++) {
+              const sa = (st / 10) * Math.PI * 2;
+              const sx = Math.cos(sa) * (30 + ru * 28);
+              const sy = Math.sin(sa) * (18 + ru * 14) - ru * 32;
+              window.AstroSprites.drawPixelStar4(ctx, sx, sy, st % 2 === 0 ? 5 : 4, 2, st % 3 === 0 ? "#ff5e9c" : "#ffe45e", "#ffffff");
+            }
+          } else if (re.tier >= 60) {
+            // Rara: 4-Point Crystal Starburst + 6 stelline azzurre/oro
+            const len = Math.round(24 + Math.sin(ru * Math.PI) * 30);
+            ctx.fillStyle = "#38bdf8";
+            ctx.fillRect(-len, -2, len * 2, 4);
+            ctx.fillRect(-2, -len, 4, len * 2);
+            ctx.fillStyle = "#ffffff";
+            const il = Math.round(len * 0.55);
+            ctx.fillRect(-il, -1, il * 2, 2);
+            ctx.fillRect(-1, -il, 2, il * 2);
+            for (let st = 0; st < 6; st++) {
+              const sa = (st / 6) * Math.PI * 2 + ru * 0.9;
+              const sr = 28 + ru * 26;
+              window.AstroSprites.drawPixelStar4(ctx, Math.cos(sa) * sr, Math.sin(sa) * sr * 0.82, 5, 2, st % 2 === 0 ? "#38bdf8" : "#fde047", "#ffffff");
+            }
+          } else {
+            // Buona (30): anello romboidale smeraldo espansivo
+            const dr = Math.round(26 + ru * 30);
+            for (let dk = 0; dk < 8; dk++) {
+              const da = (dk / 8) * Math.PI * 2;
+              const vx = Math.round(Math.cos(da) * dr);
+              const vy = Math.round(Math.sin(da) * dr * 0.78);
+              ctx.fillStyle = dk % 2 === 0 ? "#4ade80" : "#a7f3d0";
+              ctx.fillRect(vx - 2, vy - 2, 5, 5);
+            }
+          }
+          ctx.restore();
+        }
+
         for (let pei = arenaFx.powerEffects.length - 1; pei >= 0; pei--) {
           const ef = arenaFx.powerEffects[pei];
           const u = (now - ef.startAt) / ef.duration;
@@ -8773,24 +9216,99 @@
           if (pt.life <= 0) arenaFx.particles.splice(i, 1);
         }
 
-        // ==================== 10. POPUP ARCADE PUNTEGGI & COMBATTIMENTO ====================
+        // ==================== 10. POPUP ARCADE PUNTEGGI, TARGHE RARITÀ & ANTI-CLIPPING ====================
         for (let fi = arenaFx.floatingTexts.length - 1; fi >= 0; fi--) {
           const ft = arenaFx.floatingTexts[fi];
-          ft.dy += 0.62;
-          ft.life--;
-          const alpha = ft.life < 16 ? (ft.life / 16) : 1;
+          const hasTiming = typeof ft.startAt === "number" && ft.durationMs > 0;
+          let alpha = 1;
+          let popScale = 1;
+          let rise = 0;
+          let expired = false;
+
+          if (hasTiming) {
+            const u = Math.max(0, (now - ft.startAt) / ft.durationMs);
+            if (u >= 1) {
+              expired = true;
+            } else {
+              if (u < 0.14) {
+                const pu = u / 0.14;
+                popScale = 0.62 + 0.58 * Math.sin(pu * Math.PI * 0.65);
+              } else if (u < 0.24) {
+                const pu2 = (u - 0.14) / 0.10;
+                popScale = 1.20 - 0.20 * pu2;
+              }
+              rise = (ft.maxRise || 36) * (1 - Math.pow(1 - u, 2.3));
+              alpha = u > 0.78 ? Math.max(0, (1 - u) / 0.22) : 1;
+            }
+          } else {
+            ft.dy += 0.62;
+            ft.life--;
+            rise = ft.dy;
+            alpha = ft.life < 16 ? (ft.life / 16) : 1;
+            expired = ft.life <= 0;
+          }
+
+          if (expired) {
+            arenaFx.floatingTexts.splice(fi, 1);
+            continue;
+          }
+
+          const tierNum = ft.tier || 0;
+          const isPlaque = tierNum >= 60;
+          const minTopY = (geo.topSafe || 110) + (ft.subText ? 26 : 16);
+          const drawX = Math.round(Math.max(78, Math.min(w - 78, ft.x)));
+          const drawY = Math.round(Math.max(minTopY, ft.y - rise));
+          const showSub = !!(ft.subText && modId !== "blackout");
+
           ctx.save();
           ctx.globalAlpha = alpha;
-          ctx.font = ft.big ? "bold 14px Silkscreen, monospace" : "bold 12px Silkscreen, monospace";
-          const drawX = Math.round(ft.x);
-          const drawY = Math.round(ft.y - ft.dy);
-          window.AstroIcons.drawCanvasTextWithIcons(ctx, ft.text, drawX, drawY, {
-            iconSize: ft.big ? 18 : 15,
-            fillStyle: ft.color,
-            shadow: true
-          });
+          ctx.translate(drawX, drawY);
+          if (popScale !== 1) ctx.scale(popScale, popScale);
+          ctx.font = ft.big ? "bold 13px Silkscreen, monospace" : "bold 12px Silkscreen, monospace";
+
+          if (isPlaque) {
+            const icSz = ft.big ? 16 : 14;
+            const mainW = Math.ceil(window.AstroIcons.measureCanvasTextWithIcons(ctx, ft.text, icSz));
+            let subW = 0;
+            if (showSub) {
+              ctx.font = "bold 9px Silkscreen, monospace";
+              subW = Math.ceil(ctx.measureText(ft.subText).width);
+              ctx.font = ft.big ? "bold 13px Silkscreen, monospace" : "bold 12px Silkscreen, monospace";
+            }
+            const boxW = Math.max(mainW, subW) + 20;
+            const boxH = showSub ? 36 : 24;
+            const prismPal = ["#df57f7", "#ffe45e", "#22e6ff"];
+            const borderCol = tierNum >= 100
+              ? prismPal[Math.floor(now / 110) % 3]
+              : (tierNum >= 85 ? "#ffe45e" : "#38bdf8");
+            const bgCol = tierNum >= 100
+              ? "rgba(28, 8, 46, 0.96)"
+              : (tierNum >= 85 ? "rgba(42, 26, 6, 0.96)" : "rgba(8, 28, 48, 0.95)");
+            drawPixelPodBox(ctx, 0, showSub ? -2 : -5, boxW, boxH, bgCol, borderCol, "#ffffff", 3);
+            if (tierNum >= 85) {
+              ctx.strokeStyle = tierNum >= 100 ? prismPal[(Math.floor(now / 110) + 1) % 3] : "#ff5e9c";
+              ctx.lineWidth = 1;
+              ctx.strokeRect(Math.round(-boxW / 2) - 2, Math.round((showSub ? -2 : -5) - boxH / 2) - 2, boxW + 4, boxH + 4);
+            }
+            window.AstroIcons.drawCanvasTextWithIcons(ctx, ft.text, 0, showSub ? -5 : 0, {
+              iconSize: icSz,
+              fillStyle: ft.color,
+              shadow: true
+            });
+            if (showSub) {
+              ctx.font = "bold 9px Silkscreen, monospace";
+              ctx.textAlign = "center";
+              ctx.fillStyle = "#ffffff";
+              ctx.fillText(ft.subText, 0, 10);
+            }
+          } else {
+            window.AstroIcons.drawCanvasTextWithIcons(ctx, ft.text, 0, 0, {
+              iconSize: ft.big ? 18 : 15,
+              fillStyle: ft.color,
+              shadow: true
+            });
+          }
           ctx.restore();
-          if (ft.life <= 0) arenaFx.floatingTexts.splice(fi, 1);
         }
 
         // ==================== 11. EMOTE FLUTTUANTI ====================
@@ -8832,9 +9350,39 @@
     requestAnimationFrame(render);
   }
 
-  // ==================== NEGOZIO COSMETICI & HANGAR (v34) ====================
+  // ==================== NEGOZIO COSMETICI & HANGAR (v34 / v46 Preview Scie) ====================
+  let hangarTrailPreviewRaf = null;
+
+  function stopHangarTrailPreviewLoop() {
+    if (hangarTrailPreviewRaf !== null) {
+      cancelAnimationFrame(hangarTrailPreviewRaf);
+      hangarTrailPreviewRaf = null;
+    }
+  }
+
+  function startHangarTrailPreviewLoop() {
+    if (hangarTrailPreviewRaf !== null) return;
+    function tick(now) {
+      const modal = $("modal-hangar");
+      if (!modal || modal.classList.contains("hidden") || activeHangarTab !== "trails") {
+        hangarTrailPreviewRaf = null;
+        return;
+      }
+      const canvases = modal.querySelectorAll(".cosmetic-trail-canvas[data-trail-id]");
+      if (canvases.length && window.AstroSprites && window.AstroSprites.drawTrailPreviewCanvas) {
+        for (let i = 0; i < canvases.length; i++) {
+          const cv = canvases[i];
+          window.AstroSprites.drawTrailPreviewCanvas(cv, cv.dataset.trailId || "classic", now + i * 240);
+        }
+      }
+      hangarTrailPreviewRaf = requestAnimationFrame(tick);
+    }
+    hangarTrailPreviewRaf = requestAnimationFrame(tick);
+  }
+
   function openHangarModal(tabOverride) {
     if (tabOverride) activeHangarTab = tabOverride;
+    if (activeHangarTab !== "trails") stopHangarTrailPreviewLoop();
     $("hangar-shards").textContent = profile.shards;
 
     const stats = [
@@ -8929,10 +9477,15 @@
         const selected = (profile.trail || "classic") === tr.id;
         const card = document.createElement("div");
         card.className = "avatar-card" + (selected ? " selected" : "");
-        const bar = document.createElement("div");
-        bar.className = "cosmetic-preview-bar";
-        bar.style.background = tr.preview;
-        card.appendChild(bar);
+        const prevCv = document.createElement("canvas");
+        prevCv.className = "cosmetic-trail-canvas";
+        prevCv.width = 140;
+        prevCv.height = 30;
+        prevCv.dataset.trailId = tr.id;
+        if (window.AstroSprites && window.AstroSprites.drawTrailPreviewCanvas) {
+          window.AstroSprites.drawTrailPreviewCanvas(prevCv, tr.id, fxNowMs());
+        }
+        card.appendChild(prevCv);
         const title = document.createElement("strong");
         title.textContent = tr.name;
         card.appendChild(title);
@@ -9049,6 +9602,7 @@
     }
 
     $("modal-hangar").classList.remove("hidden");
+    if (activeHangarTab === "trails") startHangarTrailPreviewLoop();
   }
 
   function escapeHtml(str) {
@@ -9813,6 +10367,7 @@
       btn.addEventListener("click", function () {
         window.AstroAudio.playClick();
         $(btn.dataset.close).classList.add("hidden");
+        if (btn.dataset.close === "modal-hangar") stopHangarTrailPreviewLoop();
       });
     });
 
@@ -9822,6 +10377,7 @@
         if (ev.target === backdrop) {
           window.AstroAudio.playClick();
           backdrop.classList.add("hidden");
+          if (backdrop.id === "modal-hangar") stopHangarTrailPreviewLoop();
         }
       });
     });
@@ -10012,7 +10568,7 @@
             }
           }
         } else {
-          // Cometa pixel curva di passaggio tra i due pod!
+          // Cometa pixel curva di passaggio tra i due pod con scia cosmetica del pilota!
           const passT = (subT - 0.76) / 0.24;
           const fromX = activeSide === 0 ? leftX : rightX;
           const toX = activeSide === 0 ? rightX : leftX;
@@ -10020,21 +10576,48 @@
           const omt = 1 - passT;
           const px = omt * omt * fromX + 2 * omt * passT * cx + passT * passT * toX;
           const py = omt * omt * cy + 2 * omt * passT * (cy + arcSign * 56) + passT * passT * cy;
-          const boltCol = demoMode === "mega" ? "#ffe45e" : "#12f29d";
-          trail.push({ x: Math.round(px), y: Math.round(py), color: boltCol, life: 11 });
-          ctx.fillStyle = boltCol;
-          ctx.fillRect(Math.round(px) - 5, Math.round(py) - 5, 10, 10);
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(Math.round(px) - 2, Math.round(py) - 2, 4, 4);
+          const tNext = Math.min(1, passT + 0.04);
+          const omtN = 1 - tNext;
+          const nxP = omtN * omtN * fromX + 2 * omtN * tNext * cx + tNext * tNext * toX;
+          const nyP = omtN * omtN * cy + 2 * omtN * tNext * (cy + arcSign * 56) + tNext * tNext * cy;
+          const pAng = Math.atan2(nyP - py, nxP - px);
+
+          const heroTrailId = activeSide === 0 ? (profile.trail || "classic") : (demoMode === "mega" ? "rainbow" : "classic");
+          const stepIdx = Math.floor(passT * 14);
+          const baseBoltCol = demoMode === "mega" ? "#ffe45e" : "#12f29d";
+          const boltCol = window.AstroExtras
+            ? window.AstroExtras.sampleTrailColor(heroTrailId, stepIdx, baseBoltCol)
+            : baseBoltCol;
+          if (trail.length >= 28) trail.shift();
+          trail.push({
+            x: px,
+            y: py,
+            vx: 0,
+            vy: heroTrailId === "solar" ? -0.45 : (heroTrailId === "matrix" ? 0.55 : 0),
+            color: boltCol,
+            trailId: heroTrailId,
+            isGlint: heroTrailId === "frost" && stepIdx % 3 === 0,
+            isStar: heroTrailId === "rainbow" && stepIdx % 3 === 0,
+            glyphBit: stepIdx % 2,
+            life: 14,
+            maxLife: 14
+          });
+          window.AstroSprites.drawPassBombProjectile(ctx, px, py, pAng, {
+            color: heroTrailId === "classic" ? baseBoltCol : boltCol,
+            trailId: heroTrailId,
+            tier: demoMode === "mega" ? 100 : (demoMode === "turbo" ? 60 : 30),
+            kind: "normal",
+            timeMs: now,
+            scale: 0.9
+          });
         }
 
         for (let ti = trail.length - 1; ti >= 0; ti--) {
           const tr = trail[ti];
+          tr.x += (tr.vx || 0);
+          tr.y += (tr.vy || 0);
           tr.life--;
-          ctx.fillStyle = tr.color;
-          ctx.globalAlpha = tr.life / 11;
-          ctx.fillRect(tr.x - 2, tr.y - 2, 4, 4);
-          ctx.globalAlpha = 1;
+          window.AstroSprites.drawTrailParticle(ctx, tr, now);
           if (tr.life <= 0) trail.splice(ti, 1);
         }
 

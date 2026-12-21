@@ -1361,6 +1361,336 @@
     ctx.restore();
   }
 
+  // ==================== STELLA PIXEL 4 PUNTE, SCIE COSMETICHE & PROIETTILE BOMBA ====================
+  function drawPixelStar4(ctx, cx, cy, armPx, blockPx, color, coreColor) {
+    const x = Math.round(cx);
+    const y = Math.round(cy);
+    const arm = Math.max(2, Math.round(armPx || 6));
+    const b = Math.max(1, Math.round(blockPx || 2));
+    const halfB = Math.floor(b / 2);
+    const mainCol = color || "#ffe45e";
+    const cCol = coreColor || "#ffffff";
+
+    ctx.save();
+    // Ombra pixelata netta
+    ctx.fillStyle = "#04050e";
+    ctx.fillRect(x - arm + 1, y - halfB + 1, arm * 2 + b - 1, b);
+    ctx.fillRect(x - halfB + 1, y - arm + 1, b, arm * 2 + b - 1);
+    ctx.fillRect(x - b + 1, y - b + 1, b * 2, b * 2);
+
+    // Bracci cardinali
+    ctx.fillStyle = mainCol;
+    ctx.fillRect(x - arm, y - halfB, arm * 2 + b - 1, b);
+    ctx.fillRect(x - halfB, y - arm, b, arm * 2 + b - 1);
+    // Nucleo luminoso
+    const midArm = Math.max(b, Math.round(arm * 0.45));
+    ctx.fillStyle = cCol;
+    ctx.fillRect(x - midArm, y - halfB, midArm * 2 + b - 1, b);
+    ctx.fillRect(x - halfB, y - midArm, b, midArm * 2 + b - 1);
+    ctx.restore();
+  }
+
+  function drawTrailParticle(ctx, pt, nowMs) {
+    if (!pt) return;
+    const maxLife = Math.max(1, pt.maxLife || pt.life || 16);
+    const alpha = Math.max(0, Math.min(1, (pt.life || 0) / maxLife));
+    if (alpha <= 0.02) return;
+
+    const tid = pt.trailId || "classic";
+    const x = Math.round(pt.x);
+    const y = Math.round(pt.y);
+    const col = pt.color || "#22e6ff";
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    if (tid === "frost") {
+      // Cristallo di ghiaccio a rombo/fiocco pixelato con nucleo bianco
+      const size = alpha > 0.55 ? 6 : 4;
+      const half = Math.floor(size / 2);
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(x - half + 1, y - half + 1, size, size);
+      ctx.fillStyle = alpha > 0.65 ? "#e0f2fe" : (alpha > 0.35 ? "#67e8f9" : "#38bdf8");
+      ctx.fillRect(x - 1, y - half - 1, 2, size + 2);
+      ctx.fillRect(x - half - 1, y - 1, size + 2, 2);
+      ctx.fillRect(x - half, y - half, size, size);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x - 1, y - 1, 2, 2);
+      if (pt.isGlint && alpha > 0.32) {
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.92;
+        drawPixelStar4(ctx, x, y, 5, 2, "#67e8f9", "#ffffff");
+      }
+    } else if (tid === "solar") {
+      // Lingua di fuoco pixelata con transizione termica lungo la vita
+      const fireCol = alpha > 0.75
+        ? "#ffe45e"
+        : (alpha > 0.45 ? "#ff9f1c" : (alpha > 0.22 ? "#ff3370" : "#7c2d12"));
+      const w = alpha > 0.65 ? 6 : (alpha > 0.35 ? 5 : 3);
+      const h = alpha > 0.55 ? 8 : (alpha > 0.28 ? 6 : 3);
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(x - Math.floor(w / 2) + 1, y - Math.floor(h / 2) + 1, w, h);
+      ctx.fillStyle = fireCol;
+      ctx.fillRect(x - Math.floor(w / 2), y - Math.floor(h / 2) + 1, w, Math.max(2, h - 1));
+      ctx.fillRect(x - 1, y - Math.floor(h / 2) - 1, 2, h);
+      if (alpha > 0.72) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x - 1, y - 1, 2, 3);
+      }
+    } else if (tid === "matrix") {
+      // Glifo cibernetico digitale verde smeraldo (0 cavo / 1 pixelato su griglia 2px)
+      const gx = Math.round(x / 2) * 2;
+      const gy = Math.round(y / 2) * 2;
+      const glyphCol = alpha > 0.75 ? "#b9fbc0" : (alpha > 0.42 ? "#00ffa3" : "#12f29d");
+      ctx.fillStyle = "#022c22";
+      ctx.fillRect(gx - 2, gy - 3, 6, 8);
+      ctx.fillStyle = glyphCol;
+      if (pt.glyphBit) {
+        // Glifo '1'
+        ctx.fillRect(gx, gy - 3, 2, 6);
+        ctx.fillRect(gx - 2, gy - 1, 2, 2);
+        ctx.fillRect(gx - 2, gy + 3, 6, 1);
+      } else {
+        // Glifo '0' cavo
+        ctx.fillRect(gx - 2, gy - 3, 5, 1);
+        ctx.fillRect(gx - 2, gy + 2, 5, 1);
+        ctx.fillRect(gx - 2, gy - 2, 1, 4);
+        ctx.fillRect(gx + 2, gy - 2, 1, 4);
+      }
+    } else if (tid === "rainbow") {
+      // Tassello nastro prismatico + stellina a 4 punte occasionale
+      const s = alpha > 0.6 ? 6 : 4;
+      const hs = Math.floor(s / 2);
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(x - hs + 1, y - hs + 1, s, s);
+      ctx.fillStyle = col;
+      ctx.fillRect(x - hs, y - hs, s, s);
+      if (alpha > 0.68) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+      }
+      if (pt.isStar && alpha > 0.25) {
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, alpha * 1.05);
+        drawPixelStar4(ctx, x, y, 6, 2, col, "#ffffff");
+      }
+    } else if (tid === "void") {
+      // Materia oscura implosiva con bordo viola/magenta
+      const outer = alpha > 0.6 ? 8 : (alpha > 0.3 ? 6 : 4);
+      const ho = Math.floor(outer / 2);
+      const ringCol = alpha > 0.7 ? "#f5d0fe" : (alpha > 0.4 ? "#df57f7" : "#a855f7");
+      ctx.fillStyle = ringCol;
+      ctx.fillRect(x - ho, y - ho, outer, outer);
+      if (outer >= 6) {
+        ctx.fillStyle = "#120324";
+        ctx.fillRect(x - ho + 2, y - ho + 2, outer - 4, outer - 4);
+      } else {
+        ctx.fillStyle = "#120324";
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+      }
+    } else {
+      // "classic" — Plasma Base: nodo a croce (+) pixelata
+      const cSize = alpha > 0.5 ? 4 : 3;
+      const hc = Math.floor(cSize / 2);
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(x - hc + 1, y - hc + 1, cSize, cSize);
+      ctx.fillStyle = col;
+      ctx.fillRect(x - hc, y - hc, cSize, cSize);
+      if (alpha > 0.42) {
+        ctx.fillRect(x - hc - 2, y - 1, 2, 2);
+        ctx.fillRect(x + hc, y - 1, 2, 2);
+        ctx.fillRect(x - 1, y - hc - 2, 2, 2);
+        ctx.fillRect(x - 1, y + hc, 2, 2);
+      }
+      if (alpha > 0.7) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function drawPassBombProjectile(ctx, x, y, angleRad, opts) {
+    const o = opts || {};
+    const tier = o.tier || 10;
+    const tid = o.trailId || "classic";
+    const kind = o.kind || "normal";
+    const timeMs = typeof o.timeMs === "number" ? o.timeMs : 0;
+    const sc = typeof o.scale === "number" ? o.scale : 1;
+    const col = o.color || "#12f29d";
+
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    if (sc !== 1) ctx.scale(sc, sc);
+
+    if (kind === "boomerang") {
+      // Boomerang pixelato a V rotante (common_boomerang)
+      ctx.rotate(timeMs * 0.024);
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(-10, -8, 12, 6);
+      ctx.fillRect(-10, -8, 6, 16);
+      ctx.fillRect(-6, 4, 14, 6);
+      ctx.fillStyle = "#ffc425";
+      ctx.fillRect(-9, -7, 10, 4);
+      ctx.fillRect(-9, -7, 4, 14);
+      ctx.fillRect(-5, 5, 12, 4);
+      ctx.fillStyle = "#ff3370";
+      ctx.fillRect(1, -7, 4, 4);
+      ctx.fillRect(5, 5, 4, 4);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-8, -6, 3, 3);
+      ctx.restore();
+      return;
+    }
+
+    ctx.rotate(angleRad || 0);
+
+    if (kind === "skip") {
+      // Dardo warp ciano a doppio chevron (skip_turn)
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(-11, -7, 16, 14);
+      ctx.fillStyle = "#22e6ff";
+      ctx.fillRect(2, -2, 8, 4);
+      ctx.fillRect(-2, -6, 6, 4);
+      ctx.fillRect(-2, 2, 6, 4);
+      ctx.fillRect(-6, -8, 4, 4);
+      ctx.fillRect(-6, 4, 4, 4);
+      ctx.fillStyle = "#cffafe";
+      ctx.fillRect(-10, -4, 6, 8);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-4, -2, 10, 4);
+      ctx.restore();
+      return;
+    }
+
+    // Sfera-bomba al plasma direzionale (raggio scalato per rarità)
+    const r = tier >= 100 ? 9 : (tier >= 85 ? 8 : 7);
+    const isVoid = tid === "void";
+    const prismPal = ["#df57f7", "#ffe45e", "#22e6ff"];
+    const activeCol = tier >= 100 ? prismPal[Math.floor(timeMs / 90) % 3] : col;
+
+    // Coda direzionale opposta a angleRad con scintilla di miccia
+    ctx.fillStyle = "#04050e";
+    ctx.fillRect(-r - 7, -3, 8, 6);
+    ctx.fillStyle = isVoid ? "#a855f7" : activeCol;
+    ctx.fillRect(-r - 5, -2, 6, 4);
+    ctx.fillStyle = Math.floor(timeMs / 65) % 2 === 0 ? "#ffffff" : "#ffe45e";
+    ctx.fillRect(-r - 8, -2, 3, 4);
+
+    // Ombra contorno pixelata circolare
+    ctx.fillStyle = "#04050e";
+    ctx.fillRect(-r + 1, -r - 1, r * 2 - 2, r * 2 + 2);
+    ctx.fillRect(-r - 1, -r + 1, r * 2 + 2, r * 2 - 2);
+
+    // Corpo sferico pixelato
+    ctx.fillStyle = isVoid ? "#1a0533" : activeCol;
+    ctx.fillRect(-r + 1, -r, r * 2 - 2, r * 2);
+    ctx.fillRect(-r, -r + 1, r * 2, r * 2 - 2);
+
+    // Anello interno luminoso
+    const ir = Math.max(3, r - 3);
+    ctx.fillStyle = isVoid ? "#df57f7" : "#ffffff";
+    ctx.fillRect(-ir + 1, -ir, ir * 2 - 2, ir * 2);
+    ctx.fillRect(-ir, -ir + 1, ir * 2, ir * 2 - 2);
+
+    // Highlight speculare frontale
+    ctx.fillStyle = isVoid ? "#f5d0fe" : "#ffffff";
+    ctx.fillRect(1, -r + 3, 3, 3);
+    if (isVoid) {
+      ctx.fillStyle = "#0b0118";
+      ctx.fillRect(-2, -2, 4, 4);
+    }
+
+    // Satelliti orbitali per risposte Rare / Molto Rare / Quasar
+    if (tier >= 60) {
+      const satCount = tier >= 85 ? 4 : 2;
+      const satR = r + 5;
+      for (let s = 0; s < satCount; s++) {
+        const sa = timeMs * 0.015 + (s / satCount) * Math.PI * 2;
+        const sx = Math.round(Math.cos(sa) * satR);
+        const sy = Math.round(Math.sin(sa) * satR);
+        ctx.fillStyle = s % 2 === 0 ? "#ffffff" : (tier >= 100 ? prismPal[(s + 1) % 3] : "#ffe45e");
+        ctx.fillRect(sx - 2, sy - 2, 4, 4);
+      }
+    }
+
+    // Punta stellata a 4 punte per Molto Rara & Quasar
+    if (tier >= 85) {
+      drawPixelStar4(ctx, r + 2, 0, tier >= 100 ? 6 : 5, 2, activeCol, "#ffffff");
+    }
+
+    ctx.restore();
+  }
+
+  function drawTrailPreviewCanvas(canvas, trailId, timeMs) {
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const w = canvas.width || 140;
+    const h = canvas.height || 30;
+    const t = typeof timeMs === "number" ? timeMs : 0;
+    const cy = Math.floor(h / 2);
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, w, h);
+
+    // Fondale spaziale scuro con 3 micro-stelle fisse
+    ctx.fillStyle = "#050716";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(191, 219, 254, 0.55)";
+    ctx.fillRect(14, 5, 2, 2);
+    ctx.fillRect(62, h - 6, 2, 2);
+    ctx.fillRect(128, 7, 2, 2);
+
+    const palettes = {
+      classic: ["#22e6ff", "#12f29d", "#ffe45e"],
+      frost: ["#e0f2fe", "#67e8f9", "#38bdf8", "#ffffff"],
+      solar: ["#ffe45e", "#ff9f1c", "#ff3370", "#ff5900"],
+      matrix: ["#12f29d", "#4ade80", "#00ffa3", "#b9fbc0"],
+      rainbow: ["#ff3370", "#ff9f1c", "#ffe45e", "#12f29d", "#22e6ff", "#df57f7"],
+      void: ["#a855f7", "#df57f7", "#6d28d9", "#f5d0fe"]
+    };
+    const pal = palettes[trailId] || palettes.classic;
+    const stepShift = Math.floor(t / 130);
+
+    // 9 particelle animate da x=16 a x=104
+    for (let i = 0; i < 9; i++) {
+      const frac = i / 8;
+      const px = Math.round(16 + frac * 88);
+      const wave = Math.sin(frac * Math.PI * 2 + t * 0.006) * (trailId === "matrix" ? 2 : 4);
+      const py = Math.round(cy + wave + (trailId === "solar" ? ((i % 2 === 0 ? -1 : 1) * 1.5) : 0));
+      const life = Math.round(3 + frac * 13);
+      drawTrailParticle(ctx, {
+        x: px,
+        y: py,
+        trailId: trailId || "classic",
+        color: pal[(i + stepShift) % pal.length],
+        life: life,
+        maxLife: 16,
+        isGlint: trailId === "frost" && (i + stepShift) % 3 === 0,
+        isStar: trailId === "rainbow" && (i + stepShift) % 3 === 0,
+        glyphBit: (i + stepShift) % 2
+      }, t);
+    }
+
+    // Testata proiettile bomba animata a x=114, y=15
+    const headY = Math.round(cy + Math.sin(t * 0.006) * 1.5);
+    const headColor = trailId === "classic"
+      ? pal[Math.floor(t / 450) % pal.length]
+      : pal[Math.floor(t / 240) % pal.length];
+    drawPassBombProjectile(ctx, 114, headY, 0, {
+      color: headColor,
+      trailId: trailId || "classic",
+      tier: trailId === "rainbow" ? 100 : (trailId === "void" ? 85 : 60),
+      kind: "normal",
+      timeMs: t,
+      scale: 0.92
+    });
+  }
+
   // ==================== SFONDO STELLARE PARALLASSE PIXEL REATTIVO ====================
   let starfieldState = {
     mood: "normal", // normal | danger | mega | freeze | turbo | stealth
@@ -1542,6 +1872,10 @@
     drawSupernovaCore: drawSupernovaCore,
     drawRaidBossCore: drawRaidBossCore,
     drawPixelLightningArc: drawPixelLightningArc,
+    drawPixelStar4: drawPixelStar4,
+    drawTrailParticle: drawTrailParticle,
+    drawPassBombProjectile: drawPassBombProjectile,
+    drawTrailPreviewCanvas: drawTrailPreviewCanvas,
     setStarfieldMood: setStarfieldMood,
     initStarfield: initStarfield
   };
