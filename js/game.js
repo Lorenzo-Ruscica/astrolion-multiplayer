@@ -319,7 +319,8 @@
       totalPoints: 0,
       quasarHits: 0,
       rarestEver: null,
-      settings: { sfx: true, music: true, crt: false, shake: true, modifiers: true, powers: true, keyboardMode: "auto", renderMode: "3d", cameraMode: "dynamic" }
+      settings: { sfx: true, music: true, crt: false, shake: true, modifiers: true, powers: true, keyboardMode: "auto", renderMode: "2d", cameraMode: "dynamic" },
+      renderDefault2DMigrated: true
     };
     try {
       const raw = localStorage.getItem(PROFILE_KEY) || localStorage.getItem("astrolion_profile_it_v1");
@@ -328,6 +329,10 @@
       const merged = Object.assign({}, fallback, parsed, {
         settings: Object.assign({}, fallback.settings, parsed.settings || {})
       });
+      if (!parsed.renderDefault2DMigrated) {
+        merged.settings.renderMode = "2d";
+        merged.renderDefault2DMigrated = true;
+      }
       if (!Array.isArray(merged.unlockedTrails) || merged.unlockedTrails.indexOf("classic") === -1) {
         merged.unlockedTrails = ["classic"].concat(Array.isArray(merged.unlockedTrails) ? merged.unlockedTrails : []);
       }
@@ -576,14 +581,30 @@
 
   let lastRenderedUsedSig = "";
 
+  function getEffectiveRenderMode() {
+    if (room) {
+      if (room.state === "PLAYING" && room.match && (room.match.renderMode === "2d" || room.match.renderMode === "3d")) {
+        return room.match.renderMode;
+      }
+      if (room.settings && (room.settings.renderMode === "2d" || room.settings.renderMode === "3d")) {
+        return room.settings.renderMode;
+      }
+      return "2d";
+    }
+    return profile.settings.renderMode === "3d" ? "3d" : "2d";
+  }
+
   function is3DRenderActive() {
-    return profile.settings.renderMode !== "2d" &&
+    return getEffectiveRenderMode() === "3d" &&
       !!(window.AstroVoxel3D && window.AstroVoxel3D.isAvailable());
   }
 
   function syncRenderModeState() {
     const active3d = is3DRenderActive();
     const modeVal = active3d ? "3d" : "2d";
+    const localPref = profile.settings.renderMode === "3d" ? "3d" : "2d";
+    const canEditRoomRender = !room || !!room.isHost;
+
     document.body.classList.toggle("render-3d", active3d);
     document.body.classList.toggle("render-2d", !active3d);
 
@@ -592,21 +613,9 @@
       window.AstroVoxel3D.bindRoomAndProfile(room, profile);
     }
 
-    updateSegmentedControl("home-rendermode", modeVal, true);
-    updateSegmentedControl("set-rendermode", modeVal, true);
-    updateSegmentedControl("opt-render-mode", modeVal, true);
-
-    if ($("brand-mode-badge")) {
-      $("brand-mode-badge").textContent = active3d ? "3D VOXEL" : "2D PIXEL";
-    }
-    if ($("arena-render-mode-label")) {
-      $("arena-render-mode-label").textContent = active3d ? "3D" : "2D";
-    }
-    if ($("home-viewport-hint")) {
-      $("home-viewport-hint").textContent = active3d
-        ? "✦ DIORAMA 3D INTERATTIVO · TRASCINA PER RUOTARE"
-        : "✦ ARENA 2D PIXEL CLASSICA";
-    }
+    updateSegmentedControl("home-rendermode", localPref, true);
+    updateSegmentedControl("set-rendermode", modeVal, canEditRoomRender);
+    updateSegmentedControl("opt-render-mode", modeVal, canEditRoomRender);
 
     if (!active3d) {
       resizeArenaCanvas();
@@ -615,16 +624,37 @@
   }
 
   function setRenderModePreference(val, announceToast) {
-    const next = val === "2d" ? "2d" : "3d";
+    if (room && !room.isHost) {
+      showToast("Solo l'host può cambiare la grafica della partita");
+      return;
+    }
+    const next = val === "3d" ? "3d" : "2d";
     if (next === "3d" && !(window.AstroVoxel3D && window.AstroVoxel3D.isAvailable())) {
-      showToast("WebGL 3D non disponibile su questo dispositivo");
+      showToast("Modalità 3D non supportata su questo dispositivo");
       return;
     }
     profile.settings.renderMode = next;
     saveProfile();
-    syncRenderModeState();
+
+    if (room && room.isHost) {
+      if (!room.settings) room.settings = {};
+      room.settings.renderMode = next;
+      if (room.match) room.match.renderMode = next;
+      syncRenderModeState();
+      if (room.state === "LOBBY") {
+        syncLobbyToClients();
+      } else {
+        broadcastRoomPacket({
+          type: "RENDER_MODE_SYNC",
+          renderMode: next
+        });
+      }
+    } else {
+      syncRenderModeState();
+    }
+
     if (announceToast) {
-      showToast(next === "3d" ? "Grafica 3D Voxel attiva" : "Grafica 2D Pixel attiva");
+      showToast(next === "3d" ? "Grafica: 3D" : "Grafica: 2D");
     }
   }
 
@@ -1253,6 +1283,7 @@
       }
       room = null;
     }
+    syncRenderModeState();
   }
 
   function createHostedRoom(mode, presetOverrides) {
@@ -1274,7 +1305,8 @@
       botSkill: mode === "ranked" ? (profile.elo >= 1200 ? "hard" : "normal") : "normal",
       liveTyping: true,
       modifiers: profile.settings.modifiers !== false,
-      powers: profile.settings.powers !== false
+      powers: profile.settings.powers !== false,
+      renderMode: profile.settings.renderMode === "3d" ? "3d" : "2d"
     };
 
     room = {
@@ -1420,7 +1452,8 @@
         pack: "all",
         botSkill: "normal",
         liveTyping: true,
-        modifiers: true
+        modifiers: true,
+        renderMode: "2d"
       },
       players: [me],
       chat: [],
@@ -1588,6 +1621,7 @@
       } else {
         renderLobbyUI();
       }
+      syncRenderModeState();
     } else if (pkt.type === "HOST_CLOSED") {
       showToast("Stanza chiusa dall'host.");
       teardownCurrentRoom();
@@ -1599,10 +1633,21 @@
     } else if (pkt.type === "MATCH_START") {
       room.state = "PLAYING";
       room.match = pkt.match;
+      if (room.match && (room.match.renderMode === "2d" || room.match.renderMode === "3d")) {
+        if (!room.settings) room.settings = {};
+        room.settings.renderMode = room.match.renderMode;
+      }
       if (room.match && room.match.categoryId) {
         recordSeenCategoryId(room.match.categoryId);
       }
       enterArenaScreen();
+    } else if (pkt.type === "RENDER_MODE_SYNC") {
+      const nextRm = pkt.renderMode === "3d" ? "3d" : "2d";
+      if (!room.settings) room.settings = {};
+      room.settings.renderMode = nextRm;
+      if (room.match) room.match.renderMode = nextRm;
+      syncRenderModeState();
+      showToast(nextRm === "3d" ? "Grafica partita: 3D" : "Grafica partita: 2D");
     } else if (pkt.type === "MATCH_TICK" && room.match) {
       room.match.heat = pkt.heat;
       room.match.holderId = pkt.holderId;
@@ -1841,6 +1886,7 @@
     updateSegmentedControl("set-fuse", String(room.settings.fuse), isHost && room.mode !== "ranked");
     updateSegmentedControl("set-qdiff", String(room.settings.qDiff || "all"), isHost);
     updateSegmentedControl("set-botskill", String(room.settings.botSkill), isHost);
+    syncRenderModeState();
 
     $("set-pack").value = room.settings.pack;
     $("set-pack").disabled = !isHost || room.mode === "ranked";
@@ -2708,6 +2754,7 @@
       direction: initDir,
       modifiersEnabled: modifiersOn,
       powersEnabled: powersOn,
+      renderMode: room.settings.renderMode === "3d" ? "3d" : "2d",
       activeModifier: initMod,
       ghostOffer: null,
       _ghostOfferLastSeq: 0,
@@ -3017,6 +3064,7 @@
       direction: m.direction || 1,
       modifiersEnabled: !!m.modifiersEnabled,
       powersEnabled: m.powersEnabled !== false,
+      renderMode: m.renderMode || (room.settings && room.settings.renderMode === "3d" ? "3d" : "2d"),
       activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
       ghostOffer: m.ghostOffer ? JSON.parse(JSON.stringify(m.ghostOffer)) : null,
       isEscalating: !!m.isEscalating,
@@ -5208,6 +5256,7 @@
     setPixelKbPage("alpha");
 
     switchScreen("screen-arena");
+    syncRenderModeState();
     refreshArenaHUD();
     focusInputIfMyTurn();
 
@@ -8378,18 +8427,11 @@
       if (!rmEl) return;
       rmEl.addEventListener("click", function (ev) {
         const btn = ev.target.closest(".seg-btn");
-        if (!btn) return;
+        if (!btn || btn.disabled) return;
         window.AstroAudio.playClick();
         setRenderModePreference(btn.dataset.val, true);
       });
     });
-
-    if ($("btn-arena-render-mode")) {
-      $("btn-arena-render-mode").addEventListener("click", function () {
-        window.AstroAudio.playClick();
-        setRenderModePreference(is3DRenderActive() ? "2d" : "3d", true);
-      });
-    }
 
     if ($("btn-arena-cam-mode")) {
       $("btn-arena-cam-mode").addEventListener("click", function () {
@@ -8398,7 +8440,7 @@
         profile.settings.cameraMode = nextCam;
         saveProfile();
         refreshProfileUI();
-        showToast(nextCam === "fixed" ? "Camera 3D Fissa" : "Camera 3D Dinamica");
+        showToast(nextCam === "fixed" ? "Camera Fissa" : "Camera Dinamica");
       });
     }
 

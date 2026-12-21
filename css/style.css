@@ -110,7 +110,8 @@ body.render-2d #opt-camera-mode-group {
   display: none !important;
 }
 
-body.render-2d .home-3d-viewport {
+body.render-2d .home-3d-viewport,
+body.render-2d .home-3d-viewport:active {
   flex-direction: column;
   align-items: center;
   justify-content: center;

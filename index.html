@@ -9,15 +9,15 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>ASTROLION — 3D Voxel &amp; 2D Pixel Space Trivia</title>
-  <meta name="description" content="Trivia Battle Royale multiplayer nello spazio in italiano (3D Voxel e 2D Pixel)." />
+  <title>ASTROLION — Space Trivia Multiplayer</title>
+  <meta name="description" content="Trivia Battle Royale multiplayer nello spazio in italiano." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=42" />
+  <link rel="stylesheet" href="css/style.css?v=43" />
 </head>
-<body class="render-3d">
-  <!-- Palco Diorama 3D Voxel + Sfondo Stellare 2D Pixel (switch istantaneo 3D <-> 2D) -->
+<body class="render-2d">
+  <!-- Sfondo Arena -->
   <canvas id="voxel-stage-canvas" aria-hidden="true"></canvas>
   <canvas id="starfield-canvas" aria-hidden="true"></canvas>
   <div id="voxel-flash-overlay" class="voxel-flash-overlay" aria-hidden="true"></div>
@@ -29,7 +29,6 @@
       <canvas id="brand-icon-canvas" width="32" height="32"></canvas>
       <div class="brand-titles">
         <span class="brand-main">ASTROLION</span>
-        <span class="brand-3d-tag" id="brand-mode-badge">3D VOXEL</span>
       </div>
     </div>
 
@@ -39,7 +38,7 @@
         <span id="net-status-text">Connessione...</span>
       </div>
       <div class="currency-pill" title="Frammenti Stellari">
-        <img class="px-icon px-icon-sm" src="assets/icons/shard.png?v=42" alt="Frammenti" draggable="false" />
+        <img class="px-icon px-icon-sm" src="assets/icons/shard.png?v=43" alt="Frammenti" draggable="false" />
         <strong id="top-shards">0</strong>
       </div>
       <div class="elo-pill" title="Punteggio Elo">
@@ -47,24 +46,22 @@
         <strong id="top-elo">1000</strong>
       </div>
       <button class="pixel-btn icon-btn" id="btn-open-hangar">
-        <img class="px-icon px-icon-xs" src="assets/icons/shop_bag.png?v=42" alt="" draggable="false" />
+        <img class="px-icon px-icon-xs" src="assets/icons/shop_bag.png?v=43" alt="" draggable="false" />
         <span>Hangar</span>
       </button>
       <button class="pixel-btn icon-btn" id="btn-open-rules">Regole</button>
       <button class="pixel-btn icon-btn" id="btn-toggle-audio" title="Opzioni">
-        <span id="audio-btn-label"><img class="px-icon px-icon-sm" src="assets/icons/sound_on.png?v=42" alt="Audio" draggable="false" /></span>
+        <span id="audio-btn-label"><img class="px-icon px-icon-sm" src="assets/icons/sound_on.png?v=43" alt="Audio" draggable="false" /></span>
       </button>
     </div>
   </header>
 
   <main class="app-stage">
 
-    <!-- ==================== SCHERMATA 1: MENU PRINCIPALE PULITO + VETRINA 3D / 2D ==================== -->
+    <!-- ==================== SCHERMATA 1: MENU PRINCIPALE ==================== -->
     <section id="screen-home" class="screen active">
       <div class="home-command-deck">
-        <!-- Finestra Panoramica sul Diorama Voxel 3D (o Showcase 2D Pixel quando in modalità 2D) -->
-        <div class="home-3d-viewport" id="home-3d-viewport" title="Trascina per ruotare la visuale 3D">
-          <span class="viewport-hint-pill" id="home-viewport-hint">✦ DIORAMA 3D INTERATTIVO · TRASCINA PER RUOTARE</span>
+        <div class="home-3d-viewport" id="home-3d-viewport">
           <canvas id="home-hero-canvas" class="home-2d-hero-canvas" width="560" height="128"></canvas>
         </div>
 
@@ -80,14 +77,14 @@
               <div class="pilot-rank-line">
                 <span id="home-rank-badge" class="rank-chip">Cadetto</span>
                 <span id="home-title-chip" class="title-chip hidden"></span>
-                <span id="home-stats-mini" class="stats-mini"><img class="px-icon px-icon-xs" src="assets/icons/trophy.png?v=42" alt="Vittorie" draggable="false" /> 0</span>
+                <span id="home-stats-mini" class="stats-mini"><img class="px-icon px-icon-xs" src="assets/icons/trophy.png?v=43" alt="Vittorie" draggable="false" /> 0</span>
               </div>
             </div>
             <div class="home-diff-inline">
               <span class="home-diff-label">Grafica</span>
               <div class="segmented-row" id="home-rendermode">
-                <button type="button" class="seg-btn active" data-val="3d">3D Voxel</button>
-                <button type="button" class="seg-btn" data-val="2d">2D Pixel</button>
+                <button type="button" class="seg-btn active" data-val="2d">2D</button>
+                <button type="button" class="seg-btn" data-val="3d">3D</button>
               </div>
             </div>
             <div class="home-diff-inline">
@@ -104,7 +101,7 @@
           <!-- 3 Modalità Principali -->
           <div class="mode-cards-row">
             <button class="mode-card mode-quick" id="btn-mode-quick">
-              <div class="mode-icon"><img class="px-icon px-icon-mode" src="assets/icons/rocket.png?v=42" alt="Partita Rapida" draggable="false" /></div>
+              <div class="mode-icon"><img class="px-icon px-icon-mode" src="assets/icons/rocket.png?v=43" alt="Partita Rapida" draggable="false" /></div>
               <div class="mode-info">
                 <strong>Partita Rapida</strong>
                 <span class="mode-tag tag-cyan">ORBITA PUBBLICA</span>
@@ -112,7 +109,7 @@
             </button>
 
             <button class="mode-card mode-ranked" id="btn-mode-ranked">
-              <div class="mode-icon"><img class="px-icon px-icon-mode" src="assets/icons/swords.png?v=42" alt="Classificata 1v1" draggable="false" /></div>
+              <div class="mode-icon"><img class="px-icon px-icon-mode" src="assets/icons/swords.png?v=43" alt="Classificata 1v1" draggable="false" /></div>
               <div class="mode-info">
                 <strong>Classificata 1v1</strong>
                 <span class="mode-tag tag-amber">DUELLO ELO</span>
@@ -120,7 +117,7 @@
             </button>
 
             <button class="mode-card mode-host" id="btn-mode-host">
-              <div class="mode-icon"><img class="px-icon px-icon-mode" src="assets/icons/satellite.png?v=42" alt="Crea Stanza" draggable="false" /></div>
+              <div class="mode-icon"><img class="px-icon px-icon-mode" src="assets/icons/satellite.png?v=43" alt="Crea Stanza" draggable="false" /></div>
               <div class="mode-info">
                 <strong>Crea Stanza</strong>
                 <span class="mode-tag tag-crimson">PRIVATA O AMICI</span>
@@ -132,8 +129,8 @@
           <div class="special-modes-row">
             <button class="special-mode-btn sm-teams" id="btn-mode-teams">
               <span class="sm-icons">
-                <img class="px-icon px-icon-sm" src="assets/icons/team_cyan.png?v=42" alt="Ciano" draggable="false" />
-                <img class="px-icon px-icon-sm" src="assets/icons/team_red.png?v=42" alt="Rosso" draggable="false" />
+                <img class="px-icon px-icon-sm" src="assets/icons/team_cyan.png?v=43" alt="Ciano" draggable="false" />
+                <img class="px-icon px-icon-sm" src="assets/icons/team_red.png?v=43" alt="Rosso" draggable="false" />
               </span>
               <span class="sm-text">
                 <strong>Squadre</strong>
@@ -142,7 +139,7 @@
             </button>
             <button class="special-mode-btn sm-cup" id="btn-mode-cup">
               <span class="sm-icons">
-                <img class="px-icon px-icon-sm" src="assets/icons/cup_flag.png?v=42" alt="Coppa" draggable="false" />
+                <img class="px-icon px-icon-sm" src="assets/icons/cup_flag.png?v=43" alt="Coppa" draggable="false" />
               </span>
               <span class="sm-text">
                 <strong>Torneo Coppa</strong>
@@ -151,7 +148,7 @@
             </button>
             <button class="special-mode-btn sm-raid" id="btn-mode-raid">
               <span class="sm-icons">
-                <img class="px-icon px-icon-sm" src="assets/icons/boss_core.png?v=42" alt="Boss" draggable="false" />
+                <img class="px-icon px-icon-sm" src="assets/icons/boss_core.png?v=43" alt="Boss" draggable="false" />
               </span>
               <span class="sm-text">
                 <strong>Raid Boss</strong>
@@ -225,7 +222,7 @@
 
           <div class="lobby-cup-banner hidden" id="lobby-cup-banner">
             <div class="lobby-cup-info">
-              <img class="px-icon px-icon-sm" src="assets/icons/cup_flag.png?v=42" alt="Coppa" draggable="false" />
+              <img class="px-icon px-icon-sm" src="assets/icons/cup_flag.png?v=43" alt="Coppa" draggable="false" />
               <strong id="lobby-cup-title">COPPA IN CORSO · TAPPA 1/3</strong>
             </div>
             <button type="button" class="pixel-btn btn-mini btn-ghost hidden" id="btn-reset-cup">Azzera Coppa</button>
@@ -242,11 +239,11 @@
           <!-- Selettore Squadra -->
           <div class="lobby-team-bar hidden" id="lobby-team-bar">
             <button type="button" class="team-pick-btn team-cyan" id="btn-pick-team-cyan">
-              <img class="px-icon px-icon-sm" src="assets/icons/team_cyan.png?v=42" alt="Ciano" draggable="false" />
+              <img class="px-icon px-icon-sm" src="assets/icons/team_cyan.png?v=43" alt="Ciano" draggable="false" />
               <span>Ciano (<strong id="team-cyan-count">0</strong>)</span>
             </button>
             <button type="button" class="team-pick-btn team-red" id="btn-pick-team-red">
-              <img class="px-icon px-icon-sm" src="assets/icons/team_red.png?v=42" alt="Rossa" draggable="false" />
+              <img class="px-icon px-icon-sm" src="assets/icons/team_red.png?v=43" alt="Rossa" draggable="false" />
               <span>Rossa (<strong id="team-red-count">0</strong>)</span>
             </button>
             <button type="button" class="pixel-btn btn-mini btn-ghost hidden" id="btn-balance-teams">Bilancia</button>
@@ -271,12 +268,12 @@
           <h2 class="panel-heading">Impostazioni Partita</h2>
 
           <div class="settings-compact-grid">
-            <!-- Selettore Grafica 3D Voxel / 2D Pixel (sempre attivo per ogni giocatore!) -->
+            <!-- Selettore Grafica della Partita (sincronizzato per tutti i giocatori della stanza) -->
             <div class="setting-group span-2">
-              <label>Grafica Arena (3D / 2D)</label>
+              <label>Grafica</label>
               <div class="segmented-row" id="set-rendermode">
-                <button type="button" class="seg-btn active" data-val="3d">✦ 3D Voxel</button>
-                <button type="button" class="seg-btn" data-val="2d">▣ 2D Pixel Classica</button>
+                <button type="button" class="seg-btn active" data-val="2d">2D</button>
+                <button type="button" class="seg-btn" data-val="3d">3D</button>
               </div>
             </div>
 
@@ -284,8 +281,8 @@
               <label>Modalità</label>
               <div class="segmented-row" id="set-gamemode">
                 <button class="seg-btn active" data-val="ffa">Tutti contro Tutti</button>
-                <button class="seg-btn" data-val="teams"><img class="px-icon px-icon-xs" src="assets/icons/team_cyan.png?v=42" alt="" draggable="false" /> Squadre</button>
-                <button class="seg-btn" data-val="raid"><img class="px-icon px-icon-xs" src="assets/icons/boss_core.png?v=42" alt="" draggable="false" /> Raid Boss</button>
+                <button class="seg-btn" data-val="teams"><img class="px-icon px-icon-xs" src="assets/icons/team_cyan.png?v=43" alt="" draggable="false" /> Squadre</button>
+                <button class="seg-btn" data-val="raid"><img class="px-icon px-icon-xs" src="assets/icons/boss_core.png?v=43" alt="" draggable="false" /> Raid Boss</button>
               </div>
             </div>
 
@@ -409,11 +406,11 @@
           <div class="arena-hud-top">
             <div class="arena-left-controls">
               <div class="arena-stat-chip" id="arena-alive-chip" title="Piloti in vita">
-                <img class="px-icon px-icon-xs" src="assets/icons/heart.png?v=42" alt="Vite" draggable="false" />
+                <img class="px-icon px-icon-xs" src="assets/icons/heart.png?v=43" alt="Vite" draggable="false" />
                 <strong id="arena-alive-counter">0/0</strong>
               </div>
               <div class="arena-cup-pill hidden" id="arena-cup-pill" title="Tappa Coppa">
-                <img class="px-icon px-icon-xs" src="assets/icons/cup_flag.png?v=42" alt="Coppa" draggable="false" />
+                <img class="px-icon px-icon-xs" src="assets/icons/cup_flag.png?v=43" alt="Coppa" draggable="false" />
                 <strong id="arena-cup-label">1/3</strong>
               </div>
               <button type="button" class="pixel-btn btn-ghost btn-arena-top btn-used-words-toggle hidden" id="btn-used-words-toggle" title="Apri elenco completo parole usate" aria-expanded="false">
@@ -423,10 +420,7 @@
             </div>
 
             <div class="arena-right-controls">
-              <button type="button" class="pixel-btn btn-ghost btn-arena-top" id="btn-arena-render-mode" title="Passa tra visuale 3D Voxel e 2D Pixel">
-                <span id="arena-render-mode-label">3D</span>
-              </button>
-              <button type="button" class="pixel-btn btn-ghost btn-arena-top" id="btn-arena-cam-mode" title="Cambia inquadratura 3D (Dinamica / Fissa)">
+              <button type="button" class="pixel-btn btn-ghost btn-arena-top" id="btn-arena-cam-mode" title="Cambia inquadratura (Dinamica / Fissa)">
                 <span id="arena-cam-mode-label">Cam Dinamica</span>
               </button>
               <button type="button" class="pixel-btn btn-ghost btn-arena-top btn-kb-toggle" id="btn-arena-kb-mode" title="Cambia tastiera (Pixel / Sistema)">
@@ -442,7 +436,7 @@
                 </svg>
                 <span id="arena-kb-mode-label">Pixel</span>
               </button>
-              <button type="button" class="pixel-btn btn-ghost btn-arena-top" id="btn-arena-options" title="Impostazioni partita (3D/2D, Audio, Tastiera)"><img class="px-icon px-icon-xs" src="assets/icons/gear.png?v=42" alt="Opzioni" draggable="false" /></button>
+              <button type="button" class="pixel-btn btn-ghost btn-arena-top" id="btn-arena-options" title="Impostazioni partita"><img class="px-icon px-icon-xs" src="assets/icons/gear.png?v=43" alt="Opzioni" draggable="false" /></button>
               <button type="button" class="pixel-btn btn-ghost btn-arena-top" id="btn-quit-match">Esci</button>
             </div>
           </div>
@@ -450,7 +444,7 @@
           <!-- Header Centrale Pulito: Modificatore + Domanda + Striscia Parole Compatta (<860px) + Squadre/Boss -->
           <div class="arena-center-top" id="arena-center-top">
             <div class="arena-modifier-bar hidden" id="arena-modifier-bar">
-              <span class="mod-icon" id="arena-modifier-icon"><img class="px-icon px-icon-mod" src="assets/icons/bolt.png?v=42" alt="Modificatore" draggable="false" /></span>
+              <span class="mod-icon" id="arena-modifier-icon"><img class="px-icon px-icon-mod" src="assets/icons/bolt.png?v=43" alt="Modificatore" draggable="false" /></span>
               <strong class="mod-title" id="arena-modifier-title">MODIFICATORE</strong>
               <span class="mod-desc" id="arena-modifier-desc"></span>
               <span class="mod-turns hidden" id="arena-modifier-turns"></span>
@@ -469,13 +463,13 @@
             <!-- Vite Condivise Squadre (solo modalità Squadre) -->
             <div class="arena-teams-hud hidden" id="arena-teams-hud" aria-label="Vite Squadre">
               <div class="teams-hud-side side-cyan" id="teams-hud-cyan">
-                <img class="px-icon px-icon-sm" src="assets/icons/team_cyan.png?v=42" alt="Squadra Ciano" draggable="false" />
+                <img class="px-icon px-icon-sm" src="assets/icons/team_cyan.png?v=43" alt="Squadra Ciano" draggable="false" />
                 <div class="teams-hearts-row" id="teams-hearts-cyan"></div>
               </div>
               <span class="teams-hud-vs">VS</span>
               <div class="teams-hud-side side-red" id="teams-hud-red">
                 <div class="teams-hearts-row" id="teams-hearts-red"></div>
-                <img class="px-icon px-icon-sm" src="assets/icons/team_red.png?v=42" alt="Squadra Rossa" draggable="false" />
+                <img class="px-icon px-icon-sm" src="assets/icons/team_red.png?v=43" alt="Squadra Rossa" draggable="false" />
               </div>
             </div>
 
@@ -483,7 +477,7 @@
             <div class="arena-boss-bar hidden" id="arena-boss-bar" aria-label="Salute Boss Supernova">
               <div class="boss-bar-head">
                 <span class="boss-bar-name">
-                  <img class="px-icon px-icon-xs" src="assets/icons/boss_core.png?v=42" alt="Boss" draggable="false" />
+                  <img class="px-icon px-icon-xs" src="assets/icons/boss_core.png?v=43" alt="Boss" draggable="false" />
                   <strong id="arena-boss-phase-label">BOSS SUPERNOVA</strong>
                 </span>
                 <strong class="boss-hp-text" id="arena-boss-hp-text">700 / 700 HP</strong>
@@ -524,7 +518,7 @@
         <div class="mod-intro-overlay hidden" id="arena-mod-intro">
           <div class="mod-intro-card" id="mod-intro-card">
             <span class="mod-intro-kicker hidden" id="mod-intro-kicker"></span>
-            <div class="mod-intro-icon" id="mod-intro-icon"><img class="px-icon px-icon-hero" src="assets/icons/bolt.png?v=42" alt="Modificatore" draggable="false" /></div>
+            <div class="mod-intro-icon" id="mod-intro-icon"><img class="px-icon px-icon-hero" src="assets/icons/bolt.png?v=43" alt="Modificatore" draggable="false" /></div>
             <strong class="mod-intro-title" id="mod-intro-title">MODIFICATORE</strong>
             <p class="mod-intro-desc" id="mod-intro-desc"></p>
             <div class="mod-intro-progress-wrap">
@@ -546,7 +540,7 @@
             <div class="ghost-sabotage-bar hidden" id="ghost-sabotage-bar" role="region" aria-label="Modalità Fantasma">
               <div class="ghost-bar-head">
                 <span class="ghost-badge-title">
-                  <img class="px-icon px-icon-xs" src="assets/icons/ghost.png?v=42" alt="Fantasma" draggable="false" />
+                  <img class="px-icon px-icon-xs" src="assets/icons/ghost.png?v=43" alt="Fantasma" draggable="false" />
                   <span id="ghost-bar-heading">MODALITÀ FANTASMA</span>
                 </span>
                 <span class="ghost-cd-pill" id="ghost-status-pill">SPETTATORE</span>
@@ -718,7 +712,7 @@
             <div class="results-card results-rare-card" id="rarest-highlight-box">
               <div class="results-card-head">
                 <span class="results-card-title results-rare-title">
-                  <img class="px-icon px-icon-xs" src="assets/icons/shard.png?v=42" alt="Rare" draggable="false" />
+                  <img class="px-icon px-icon-xs" src="assets/icons/shard.png?v=43" alt="Rare" draggable="false" />
                   Parole più Rare
                 </span>
               </div>
@@ -733,7 +727,7 @@
             <button class="pixel-btn btn-ghost" id="btn-results-home">Menu</button>
           </div>
           <div class="share-copied-toast hidden" id="share-toast">
-            <img class="px-icon px-icon-xs" src="assets/icons/check.png?v=42" alt="OK" draggable="false" /> Copiato negli appunti
+            <img class="px-icon px-icon-xs" src="assets/icons/check.png?v=43" alt="OK" draggable="false" /> Copiato negli appunti
           </div>
         </div>
       </div>
@@ -744,7 +738,7 @@
   <div class="modal-backdrop hidden" id="modal-hangar">
     <div class="glass-panel modal-card modal-wide">
       <div class="modal-head">
-        <h2><img class="px-icon px-icon-sm" src="assets/icons/shop_bag.png?v=42" alt="" draggable="false" /> Hangar &amp; Cosmetici</h2>
+        <h2><img class="px-icon px-icon-sm" src="assets/icons/shop_bag.png?v=43" alt="" draggable="false" /> Hangar &amp; Cosmetici</h2>
         <button class="pixel-btn btn-mini btn-ghost" data-close="modal-hangar">✕</button>
       </div>
       <div class="hangar-stats-grid" id="hangar-stats-grid"></div>
@@ -757,7 +751,7 @@
         </div>
         <div class="hangar-wallet-pill">
           <span id="hangar-shards">0</span>
-          <img class="px-icon px-icon-xs" src="assets/icons/shard.png?v=42" alt="Frammenti" draggable="false" />
+          <img class="px-icon px-icon-xs" src="assets/icons/shard.png?v=43" alt="Frammenti" draggable="false" />
         </div>
       </div>
       <div class="avatars-grid" id="hangar-avatars-grid"></div>
@@ -778,7 +772,7 @@
         </div>
         <div class="rule-item">
           <strong>2. Attento all'esplosione</strong>
-          <p>La miccia non si azzera passando il turno. Se esplode mentre tocca a te perdi una vita (<img class="px-icon px-icon-xs" src="assets/icons/heart.png?v=42" alt="vita" draggable="false" />). Vince l'ultimo superstite.</p>
+          <p>La miccia non si azzera passando il turno. Se esplode mentre tocca a te perdi una vita (<img class="px-icon px-icon-xs" src="assets/icons/heart.png?v=43" alt="vita" draggable="false" />). Vince l'ultimo superstite.</p>
         </div>
         <div class="rule-item">
           <strong>3. Niente ripetizioni</strong>
@@ -786,7 +780,7 @@
         </div>
         <div class="rule-item">
           <strong>4. Rarità delle risposte</strong>
-          <p>Risposte meno scontate assegnano più punti e Frammenti (<img class="px-icon px-icon-xs" src="assets/icons/shard.png?v=42" alt="frammenti" draggable="false" />):</p>
+          <p>Risposte meno scontate assegnano più punti e Frammenti (<img class="px-icon px-icon-xs" src="assets/icons/shard.png?v=43" alt="frammenti" draggable="false" />):</p>
           <div class="tiers-legend">
             <span class="tier-pill t-plankton">Comune · 10</span>
             <span class="tier-pill t-clever">Scontata · 15</span>
@@ -797,16 +791,16 @@
           </div>
         </div>
         <div class="rule-item">
-          <strong>5. Modificatori &amp; <img class="px-icon px-icon-xs" src="assets/icons/mega_star.png?v=42" alt="Mega" draggable="false" /> Mega Domanda</strong>
+          <strong>5. Modificatori &amp; <img class="px-icon px-icon-xs" src="assets/icons/mega_star.png?v=43" alt="Mega" draggable="false" /> Mega Domanda</strong>
           <p>Durante la partita possono attivarsi 24 imprevisti casuali (giro al contrario, bomba veloce/lenta, parole nascoste, scudo, scrittura nascosta...). In rari casi esce una <strong>MEGA DOMANDA</strong> a risposta unica: il primo che indovina toglie 1 ♥ a tutti gli altri!</p>
         </div>
         <div class="rule-item">
-          <strong>6. <img class="px-icon px-icon-xs" src="assets/icons/bolt.png?v=42" alt="Poteri" draggable="false" /> Poteri &amp; <img class="px-icon px-icon-xs" src="assets/icons/ghost.png?v=42" alt="Fantasma" draggable="false" /> Modalità Fantasma</strong>
+          <strong>6. <img class="px-icon px-icon-xs" src="assets/icons/bolt.png?v=43" alt="Poteri" draggable="false" /> Poteri &amp; <img class="px-icon px-icon-xs" src="assets/icons/ghost.png?v=43" alt="Fantasma" draggable="false" /> Modalità Fantasma</strong>
           <p>Ogni round ricevi un potere casuale (Scudo, Salta, +5s, Inverti o Indizio) da 1 utilizzo. Se vieni eliminato diventi un Fantasma e in alcuni round scegli il modificatore successivo!</p>
         </div>
         <div class="rule-item">
-          <strong>7. Visuale 3D Voxel / 2D Pixel, Squadre, Raid Boss &amp; Coppa</strong>
-          <p>Puoi passare in qualsiasi momento tra <strong>3D Voxel</strong> e <strong>2D Pixel</strong> nelle Impostazioni Partita. <strong>Squadre:</strong> Ciano vs Rossa a vite condivise. <strong>Raid Boss:</strong> tutti insieme contro la Supernova Boss. <strong>Coppa:</strong> torneo a 3 o 5 tappe!</p>
+          <strong>7. Squadre, Raid Boss &amp; Coppa</strong>
+          <p><strong>Squadre:</strong> Ciano vs Rossa a vite condivise. <strong>Raid Boss:</strong> tutti insieme contro la Supernova Boss. <strong>Coppa:</strong> torneo a 3 o 5 tappe!</p>
         </div>
       </div>
     </div>
@@ -821,15 +815,14 @@
       </div>
       <div class="settings-list">
         <div class="setting-toggle-col setting-col-top">
-          <span class="setting-col-label">Modalità Grafica (3D / 2D)</span>
+          <span class="setting-col-label">Grafica</span>
           <div class="segmented-row" id="opt-render-mode">
-            <button type="button" class="seg-btn active" data-val="3d">✦ 3D Voxel</button>
-            <button type="button" class="seg-btn" data-val="2d">▣ 2D Pixel</button>
+            <button type="button" class="seg-btn active" data-val="2d">2D</button>
+            <button type="button" class="seg-btn" data-val="3d">3D</button>
           </div>
-          <small class="setting-col-hint">Cambia istantaneamente tra il diorama 3D Voxel e l'arena 2D Pixel classica.</small>
         </div>
         <div class="setting-toggle-col" id="opt-camera-mode-group">
-          <span class="setting-col-label">Inquadratura Camera 3D</span>
+          <span class="setting-col-label">Inquadratura Camera</span>
           <div class="segmented-row" id="opt-camera-mode">
             <button type="button" class="seg-btn active" data-val="dynamic">Dinamica</button>
             <button type="button" class="seg-btn" data-val="fixed">Fissa Isometrica</button>
@@ -874,27 +867,27 @@
 
   <div id="global-toast" class="global-toast hidden"></div>
 
-  <script>window.ASTROLION_VERSION = 42;</script>
-  <script src="js/vendor/three.min.js?v=42"></script>
-  <script src="js/icons.js?v=42"></script>
-  <script src="js/audio.js?v=42"></script>
-  <script src="js/sprites.js?v=42"></script>
-  <script src="js/cosmetics_powers.js?v=42"></script>
-  <script src="js/voxel3d.js?v=42"></script>
-  <script src="js/database_it.js?v=42"></script>
-  <script src="js/database_extra_1.js?v=42"></script>
-  <script src="js/database_extra_2.js?v=42"></script>
-  <script src="js/database_extra_3.js?v=42"></script>
-  <script src="js/database_extra_4.js?v=42"></script>
-  <script src="js/database_extra_5.js?v=42"></script>
-  <script src="js/database_extra_6.js?v=42"></script>
-  <script src="js/database_extra_9.js?v=42"></script>
-  <script src="js/database_extra_10.js?v=42"></script>
-  <script src="js/database_patch_it.js?v=42"></script>
-  <script src="js/mega_questions_it.js?v=42"></script>
-  <script src="js/validator_it.js?v=42"></script>
-  <script src="js/network.js?v=42"></script>
-  <script src="js/bots_it.js?v=42"></script>
-  <script src="js/game.js?v=42"></script>
+  <script>window.ASTROLION_VERSION = 43;</script>
+  <script src="js/vendor/three.min.js?v=43"></script>
+  <script src="js/icons.js?v=43"></script>
+  <script src="js/audio.js?v=43"></script>
+  <script src="js/sprites.js?v=43"></script>
+  <script src="js/cosmetics_powers.js?v=43"></script>
+  <script src="js/voxel3d.js?v=43"></script>
+  <script src="js/database_it.js?v=43"></script>
+  <script src="js/database_extra_1.js?v=43"></script>
+  <script src="js/database_extra_2.js?v=43"></script>
+  <script src="js/database_extra_3.js?v=43"></script>
+  <script src="js/database_extra_4.js?v=43"></script>
+  <script src="js/database_extra_5.js?v=43"></script>
+  <script src="js/database_extra_6.js?v=43"></script>
+  <script src="js/database_extra_9.js?v=43"></script>
+  <script src="js/database_extra_10.js?v=43"></script>
+  <script src="js/database_patch_it.js?v=43"></script>
+  <script src="js/mega_questions_it.js?v=43"></script>
+  <script src="js/validator_it.js?v=43"></script>
+  <script src="js/network.js?v=43"></script>
+  <script src="js/bots_it.js?v=43"></script>
+  <script src="js/game.js?v=43"></script>
 </body>
 </html>
