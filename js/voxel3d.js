@@ -54,8 +54,10 @@
   let starColorsAttr = null;
   const starBaseColors = [];
 
-  // Nucleo Supernova & Boss 3D
+  // Nucleo Supernova & Boss 3D (Stylized Low-Poly)
   let coreSphereMesh = null;
+  let coreHeartMesh = null;
+  let coreCoronaShellMesh = null;
   let coreInnerGlowMesh = null;
   let coreGyro1 = null;
   let coreGyro2 = null;
@@ -63,6 +65,9 @@
   let coreFaceGroup = null;
   let coreCrownMesh = null;
   let coreHornsMesh = null;
+  let bossOverlordGroup = null;
+  let bossSolarBladesGroup = null;
+  let bossJawGroup = null;
   let bossArmorGroup = null;
   let megaGaugeBlocks = [];
   let currentCorePaletteKey = "";
@@ -86,9 +91,12 @@
   // Geometrie condivise per particelle/effetti (zero allocazioni per frame)
   let unitBoxGeo = null;
   const matCache = Object.create(null);
+  const stylizedMatCache = Object.create(null);
   const avatarGeoCache = Object.create(null);
   let crownVoxelGeo = null;
   let ghostMiniGeo = null;
+  let sharedSpikeOuterGeo = null;
+  let sharedSpikeInnerGeo = null;
 
   // Camera & Animazione
   const camState = {
@@ -133,6 +141,15 @@
     };
   }
 
+  function lerpRgb(a, b, t) {
+    const u = Math.max(0, Math.min(1, t));
+    return {
+      r: a.r + (b.r - a.r) * u,
+      g: a.g + (b.g - a.g) * u,
+      b: a.b + (b.b - a.b) * u
+    };
+  }
+
   function getFlatMaterial(colorHex, emissiveHex, emissiveIntensity, opacity) {
     const op = typeof opacity === "number" ? opacity : 1;
     const em = emissiveHex || "#000000";
@@ -148,6 +165,28 @@
       });
     }
     return matCache[key];
+  }
+
+  function getStylizedMaterial(colorHex, emissiveHex, emissiveIntensity, shininess, opacity, specularHex) {
+    const op = typeof opacity === "number" ? opacity : 1;
+    const em = emissiveHex || "#000000";
+    const ei = typeof emissiveIntensity === "number" ? emissiveIntensity : 0;
+    const sh = typeof shininess === "number" ? shininess : 65;
+    const sp = specularHex || "#ffffff";
+    const key = [colorHex, em, ei.toFixed(2), sh, op.toFixed(2), sp].join("|");
+    if (!stylizedMatCache[key]) {
+      stylizedMatCache[key] = new THREE.MeshPhongMaterial({
+        color: new THREE.Color(colorHex),
+        emissive: new THREE.Color(em),
+        emissiveIntensity: ei,
+        specular: new THREE.Color(sp),
+        shininess: sh,
+        flatShading: true,
+        transparent: op < 0.999,
+        opacity: op
+      });
+    }
+    return stylizedMatCache[key];
   }
 
   // ==================== COSTRUTTORE MESH VOXEL OTTIMIZZATO (FACE-CULLED) ====================
@@ -389,87 +428,858 @@
     return ghostMiniGeo;
   }
 
-  // ==================== COSTRUZIONE NUCLEO SUPERNOVA 3D & BOSS ====================
-  function buildCoreSphereGeometry(pal) {
-    const vox = new Map();
-    const R = 5;
-    const r2Max = R * R + 1;
-    for (let x = -R; x <= R; x++) {
-      for (let y = -R; y <= R; y++) {
-        for (let z = -R; z <= R; z++) {
-          const d2 = x * x + y * y + z * z;
-          if (d2 > r2Max) continue;
-          let col = pal.core;
-          if (d2 > r2Max * 0.72) col = pal.outer;
-          else if (d2 > r2Max * 0.42) col = pal.mid;
-          if (x <= -1 && x >= -3 && y >= 2 && y <= 4 && z >= 2) {
-            col = pal.spec;
-          }
-          vox.set(x + "," + y + "," + z, { x: x, y: y, z: z, color: col, bright: true });
+  // ==================== COSTRUZIONE NUCLEO SUPERNOVA 3D & RAID BOSS (STYLIZED LOW-POLY) ====================
+  function resolveEffectiveCorePalette(heat, isExploding, mode, isRaid, bossPhase) {
+    if (isRaid && !isExploding && mode !== "freeze" && mode !== "mega") {
+      const ph = bossPhase || 1;
+      if (ph >= 3 || heat > 0.82) {
+        return {
+          spec: "#ffffff",
+          core: "#fff1f2",
+          mid: "#ff1e56",
+          outer: "#500724",
+          rim: "#1f020d",
+          spark: "#ffe45e"
+        };
+      }
+      if (ph === 2 || heat > 0.55) {
+        return {
+          spec: "#ffffff",
+          core: "#fef9c3",
+          mid: "#ff5400",
+          outer: "#9f1239",
+          rim: "#450a0a",
+          spark: "#ffb703"
+        };
+      }
+      return {
+        spec: "#ffffff",
+        core: "#fef08a",
+        mid: "#f97316",
+        outer: "#831843",
+        rim: "#3b0764",
+        spark: "#fde047"
+      };
+    }
+    return window.AstroSprites.resolveCoreTheme(heat, isExploding, mode);
+  }
+
+  // Lama/Cristallo Diamante Low-Poly a 8 facce nitide lungo +Y (da y=0 a y=baseLen+tipLen)
+  function buildDiamondBladeGeometry(width, thickness, baseLen, tipLen) {
+    const w = width || 0.2;
+    const th = thickness || 0.13;
+    const bL = baseLen || 0.18;
+    const tL = tipLen || 0.56;
+    const topY = bL + tL;
+
+    const v0 = [0, 0, 0];
+    const v1 = [w, bL, 0];
+    const v2 = [0, bL, th];
+    const v3 = [-w, bL, 0];
+    const v4 = [0, bL, -th];
+    const v5 = [0, topY, 0];
+
+    const tris = [
+      v2, v1, v5,
+      v1, v4, v5,
+      v4, v3, v5,
+      v3, v2, v5,
+      v1, v2, v0,
+      v4, v1, v0,
+      v3, v4, v0,
+      v2, v3, v0
+    ];
+
+    const positions = new Float32Array(tris.length * 3);
+    for (let i = 0; i < tris.length; i++) {
+      positions[i * 3] = tris[i][0];
+      positions[i * 3 + 1] = tris[i][1];
+      positions[i * 3 + 2] = tris[i][2];
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Corno ricurvo Low-Poly continuo lungo una curva Bezier cubica 3D (6 lati sfaccettati + vertex colors)
+  function buildSweptLowPolyHornGeometry(p0, p1, p2, p3, baseRadius, rings, radialSides, colBaseHex, colMidHex, colTipHex) {
+    const numRings = rings || 6;
+    const sides = radialSides || 6;
+    const cBase = hexToRgb01(colBaseHex || "#4a044e");
+    const cMid = hexToRgb01(colMidHex || "#e11d48");
+    const cTip = hexToRgb01(colTipHex || "#fef08a");
+
+    function bezierPt(t) {
+      const u = 1 - t;
+      const b0 = u * u * u;
+      const b1 = 3 * u * u * t;
+      const b2 = 3 * u * t * t;
+      const b3 = t * t * t;
+      return new THREE.Vector3(
+        b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x,
+        b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y,
+        b0 * p0.z + b1 * p1.z + b2 * p2.z + b3 * p3.z
+      );
+    }
+
+    function bezierTan(t) {
+      const u = 1 - t;
+      const d0 = 3 * u * u;
+      const d1 = 6 * u * t;
+      const d2 = 3 * t * t;
+      return new THREE.Vector3(
+        d0 * (p1.x - p0.x) + d1 * (p2.x - p1.x) + d2 * (p3.x - p2.x),
+        d0 * (p1.y - p0.y) + d1 * (p2.y - p1.y) + d2 * (p3.y - p2.y),
+        d0 * (p1.z - p0.z) + d1 * (p2.z - p1.z) + d2 * (p3.z - p2.z)
+      ).normalize();
+    }
+
+    const ringVerts = [];
+    const ringColors = [];
+    let prevT = bezierTan(0);
+    const refUp = Math.abs(prevT.z) < 0.88 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+    let curN = new THREE.Vector3().crossVectors(refUp, prevT).normalize();
+    const rotQ = new THREE.Quaternion();
+
+    for (let i = 0; i <= numRings; i++) {
+      const t = i / numRings;
+      const center = bezierPt(t);
+      const curT = bezierTan(t);
+      if (i > 0) {
+        rotQ.setFromUnitVectors(prevT, curT);
+        curN.applyQuaternion(rotQ).normalize();
+        prevT = curT;
+      }
+      const curB = new THREE.Vector3().crossVectors(curT, curN).normalize();
+      const r = i === numRings ? 0.004 : baseRadius * Math.pow(1 - t, 0.78);
+      const col = t < 0.52
+        ? lerpRgb(cBase, cMid, t / 0.52)
+        : lerpRgb(cMid, cTip, (t - 0.52) / 0.48);
+
+      const verts = [];
+      for (let s = 0; s < sides; s++) {
+        const a = (s / sides) * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        verts.push(new THREE.Vector3(
+          center.x + r * (ca * curN.x + sa * curB.x),
+          center.y + r * (ca * curN.y + sa * curB.y),
+          center.z + r * (ca * curN.z + sa * curB.z)
+        ));
+      }
+      ringVerts.push(verts);
+      ringColors.push(col);
+    }
+
+    const posArr = [];
+    const colArr = [];
+
+    function pushTri(va, ca, vb, cb, vc, cc) {
+      posArr.push(va.x, va.y, va.z, vb.x, vb.y, vb.z, vc.x, vc.y, vc.z);
+      colArr.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cc.r, cc.g, cc.b);
+    }
+
+    // Tappo base
+    const baseCenter = bezierPt(0);
+    const c0 = ringColors[0];
+    for (let s = 0; s < sides; s++) {
+      const sNext = (s + 1) % sides;
+      pushTri(baseCenter, c0, ringVerts[0][sNext], c0, ringVerts[0][s], c0);
+    }
+
+    // Segmenti sfaccettati lungo il corno
+    for (let i = 0; i < numRings; i++) {
+      const rA = ringVerts[i];
+      const rB = ringVerts[i + 1];
+      const cA = ringColors[i];
+      const cB = ringColors[i + 1];
+      for (let s = 0; s < sides; s++) {
+        const sNext = (s + 1) % sides;
+        pushTri(rA[s], cA, rA[sNext], cA, rB[sNext], cB);
+        if (i < numRings - 1) {
+          pushTri(rA[s], cA, rB[sNext], cB, rB[s], cB);
+        } else {
+          pushTri(rA[s], cA, rB[sNext], cB, rB[s], cB);
         }
       }
     }
-    return buildMergedVoxelGeometry(vox, 0.21, { x: 0.5, y: 0.5, z: 0.5 });
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(posArr, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(colArr, 3));
+    geo.computeVertexNormals();
+    return geo;
   }
 
-  function buildFaceVoxelMesh(faceType) {
+  // Sfera Stellare Low-Poly Sfaccettata con placche solari nitide e fessure al plasma incandescenti
+  function buildCoreSphereGeometry(pal) {
+    const baseGeo = new THREE.IcosahedronGeometry(1.05, 2);
+    const pos = baseGeo.attributes.position;
+    const cSpec = hexToRgb01(pal.spec || "#ffffff");
+    const cCore = hexToRgb01(pal.core || "#67e8f9");
+    const cMid = hexToRgb01(pal.mid || "#2563eb");
+    const cOuter = hexToRgb01(pal.outer || "#1e3a8a");
+
+    const vColors = new Float32Array(pos.count * 3);
+
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const len = Math.hypot(x, y, z) || 1;
+      const nx = x / len;
+      const ny = y / len;
+      const nz = z / len;
+
+      // Rilievo tettonico low-poly controllato (più regolare sulla zona viso frontale +Z)
+      const cell =
+        Math.sin(nx * 4.3 + 0.45) * Math.cos(ny * 4.3 - 0.32) +
+        0.58 * Math.sin(nz * 4.7 + nx * 2.1) +
+        0.34 * Math.cos((nx - ny + nz) * 3.5);
+      const frontFaceZone = (nz > 0.62 && Math.abs(nx) < 0.65 && Math.abs(ny) < 0.55) ? 0.28 : 1.0;
+      const dispRadius = 1.04 + cell * 0.052 * frontFaceZone;
+
+      pos.setXYZ(i, nx * dispRadius, ny * dispRadius, nz * dispRadius);
+
+      let rgb;
+      if (cell < -0.26) {
+        rgb = lerpRgb(cCore, cSpec, Math.min(0.42, (-0.26 - cell) * 0.75));
+      } else if (cell < 0.22) {
+        rgb = lerpRgb(cCore, cMid, (cell + 0.26) / 0.48);
+      } else {
+        rgb = lerpRgb(cMid, cOuter, Math.min(1, (cell - 0.22) / 0.78));
+      }
+
+      vColors[i * 3] = rgb.r;
+      vColors[i * 3 + 1] = rgb.g;
+      vColors[i * 3 + 2] = rgb.b;
+    }
+
+    baseGeo.setAttribute("color", new THREE.BufferAttribute(vColors, 3));
+    const flatGeo = baseGeo.toNonIndexed();
+    baseGeo.dispose();
+
+    // Micro-variazione cromatica per singola faccetta triangolare (effetto gemma low-poly ultra-nitida)
+    const fCol = flatGeo.attributes.color;
+    const triCount = Math.floor(fCol.count / 3);
+    for (let t = 0; t < triCount; t++) {
+      const h = Math.sin(t * 12.9898 + 7.23) * 43758.5453;
+      const frac = h - Math.floor(h);
+      const tone = 0.92 + frac * 0.15;
+      for (let k = 0; k < 3; k++) {
+        const vi = t * 3 + k;
+        fCol.setXYZ(
+          vi,
+          Math.min(1, fCol.getX(vi) * tone),
+          Math.min(1, fCol.getY(vi) * tone),
+          Math.min(1, fCol.getZ(vi) * tone)
+        );
+      }
+    }
+
+    flatGeo.computeVertexNormals();
+    flatGeo.computeBoundingSphere();
+    return flatGeo;
+  }
+
+  // Prominenza Solare Monoblocco Low-Poly a 6 facce rastremate con gradiente plasma sui vertici
+  function buildSolarProminenceSpikeGeo(pal) {
+    const sides = 6;
+    const cOuter = hexToRgb01(pal.outer || "#1e3a8a");
+    const cMid = hexToRgb01(pal.mid || "#2563eb");
+    const cSpark = hexToRgb01(pal.spark || "#22e6ff");
+    const cSpec = hexToRgb01(pal.spec || "#ffffff");
+
+    const rings = [
+      { y: 0.0, rx: 0.15, rz: 0.12, col: cOuter },
+      { y: 0.14, rx: 0.195, rz: 0.145, col: cMid },
+      { y: 0.42, rx: 0.105, rz: 0.082, col: cSpark },
+      { y: 0.78, rx: 0.003, rz: 0.003, col: cSpec }
+    ];
+
+    const ringPts = rings.map(function (rg) {
+      const pts = [];
+      for (let s = 0; s < sides; s++) {
+        const a = (s / sides) * Math.PI * 2;
+        pts.push([Math.cos(a) * rg.rx, rg.y, Math.sin(a) * rg.rz]);
+      }
+      return pts;
+    });
+
+    const posArr = [];
+    const colArr = [];
+    function addTri(pa, ca, pb, cb, pc, cc) {
+      posArr.push(pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], pc[0], pc[1], pc[2]);
+      colArr.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cc.r, cc.g, cc.b);
+    }
+
+    for (let r = 0; r < rings.length - 1; r++) {
+      const rA = ringPts[r];
+      const rB = ringPts[r + 1];
+      const cA = rings[r].col;
+      const cB = rings[r + 1].col;
+      for (let s = 0; s < sides; s++) {
+        const sn = (s + 1) % sides;
+        // Normale uscente verificata: (rA[sn] - rA[s]) x (rB[s] - rA[s]) -> (-Z) x (+Y) = +X!
+        addTri(rA[s], cA, rA[sn], cA, rB[sn], cB);
+        addTri(rA[s], cA, rB[sn], cB, rB[s], cB);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(posArr, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(colArr, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Corona Reale 3D Low-Poly per modalità Mega Domanda
+  function buildStylizedRoyalCrown() {
+    const crownGrp = new THREE.Group();
+    const goldMat = getStylizedMaterial("#fbbf24", "#d97706", 0.42, 85, 1, "#fef9c3");
+    const brightGoldMat = getStylizedMaterial("#fde047", "#f59e0b", 0.55, 95, 1, "#ffffff");
+    const pearlMat = getStylizedMaterial("#ffffff", "#fef08a", 0.85, 95);
+    const rubyMat = getStylizedMaterial("#ff2a6d", "#ff2a6d", 0.85, 95);
+    const cyanGemMat = getStylizedMaterial("#22e6ff", "#22e6ff", 0.8, 95);
+
+    // Fascia base sfaccettata a 10 lati + anello toroidale inferiore
+    const bandGeo = new THREE.CylinderGeometry(0.56, 0.46, 0.24, 10, 1);
+    const bandMesh = new THREE.Mesh(bandGeo, goldMat);
+    bandMesh.position.y = 0.12;
+    crownGrp.add(bandMesh);
+
+    const rimGeo = new THREE.TorusGeometry(0.47, 0.048, 5, 10);
+    const rimMesh = new THREE.Mesh(rimGeo, brightGoldMat);
+    rimMesh.rotation.x = Math.PI / 2;
+    rimMesh.position.y = 0.02;
+    crownGrp.add(rimMesh);
+
+    // 5 Punte a diamante inclinate verso l'esterno + perle ottaedriche in cima + gemme incastonate
+    const prongGeo = buildDiamondBladeGeometry(0.14, 0.09, 0.1, 0.36);
+    const gemGeo = new THREE.OctahedronGeometry(0.085, 0);
+    const pearlGeo = new THREE.OctahedronGeometry(0.068, 0);
+
+    const POINTS = 5;
+    for (let i = 0; i < POINTS; i++) {
+      // Punto 0 centrato esattamente davanti (+Z)
+      const ang = (i / POINTS) * Math.PI * 2;
+      const sinA = Math.sin(ang);
+      const cosA = Math.cos(ang);
+
+      const prongPivot = new THREE.Group();
+      prongPivot.position.set(sinA * 0.51, 0.21, cosA * 0.51);
+      prongPivot.rotation.y = ang;
+      prongPivot.rotation.x = 0.24; // leggero flare regale verso l'esterno
+
+      const prong = new THREE.Mesh(prongGeo, brightGoldMat);
+      prongPivot.add(prong);
+
+      const pearl = new THREE.Mesh(pearlGeo, pearlMat);
+      pearl.position.y = 0.48;
+      prongPivot.add(pearl);
+      crownGrp.add(prongPivot);
+
+      // Gemma frontale incastonata nella fascia
+      const gem = new THREE.Mesh(gemGeo, i === 0 ? rubyMat : (i % 2 === 0 ? cyanGemMat : rubyMat));
+      gem.position.set(sinA * 0.53, 0.13, cosA * 0.53);
+      gem.rotation.y = ang;
+      gem.scale.set(i === 0 ? 1.18 : 0.9, i === 0 ? 1.3 : 1.0, 0.75);
+      crownGrp.add(gem);
+    }
+
+    return crownGrp;
+  }
+
+  // Costruisce un arco sorriso/smorfia 3D smussato (chamfer low-poly) continuo senza giunture
+  function buildChamferedSmileGeo(arcR, halfSpanRad, thickness) {
+    const shape = new THREE.Shape();
+    const steps = 10;
+    const rOut = arcR + thickness * 0.5;
+    const rIn = Math.max(0.03, arcR - thickness * 0.5);
+    const aStart = -Math.PI / 2 - halfSpanRad;
+    const aEnd = -Math.PI / 2 + halfSpanRad;
+
+    for (let i = 0; i <= steps; i++) {
+      const a = aStart + (aEnd - aStart) * (i / steps);
+      const px = Math.cos(a) * rOut;
+      const py = Math.sin(a) * rOut + arcR;
+      if (i === 0) shape.moveTo(px, py);
+      else shape.lineTo(px, py);
+    }
+    for (let j = steps; j >= 0; j--) {
+      const a2 = aStart + (aEnd - aStart) * (j / steps);
+      shape.lineTo(Math.cos(a2) * rIn, Math.sin(a2) * rIn + arcR);
+    }
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.055,
+      bevelEnabled: true,
+      bevelThickness: 0.016,
+      bevelSize: 0.014,
+      bevelSegments: 1,
+      curveSegments: 6
+    });
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // Volti Espressivi 3D Stylized Low-Poly curvati sulla calotta sferica della Supernova
+  function buildFaceLowPolyMesh(faceType) {
     const group = new THREE.Group();
-    const eyeMat = getFlatMaterial("#060714", "#000000", 0);
-    const shineMat = getFlatMaterial("#ffffff", "#ffffff", 0.65);
-    const dangerMat = getFlatMaterial("#ff3370", "#ff3370", 0.6);
-    const goldMat = getFlatMaterial("#ffe45e", "#ffe45e", 0.7);
+    const darkSocketMat = getStylizedMaterial("#07091c", "#02030a", 0.08, 78, 1, "#94a3b8");
+    const shineMat = getStylizedMaterial("#ffffff", "#ffffff", 0.92, 96);
+    const cyanGlowMat = getStylizedMaterial("#67e8f9", "#22e6ff", 0.85, 92);
+    const dangerMat = getStylizedMaterial("#ff2a6d", "#ff2a6d", 0.88, 88);
+    const goldGlowMat = getStylizedMaterial("#fef08a", "#fbbf24", 0.88, 95);
+    const frostMat = getStylizedMaterial("#bae6fd", "#38bdf8", 0.65, 90, 0.88);
 
-    function addBlock(px, py, pz, sx, sy, sz, mat) {
-      const m = new THREE.Mesh(unitBoxGeo, mat);
-      m.position.set(px, py, pz);
-      m.scale.set(sx, sy, sz);
-      group.add(m);
+    const hexPrismGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
+    const gemEyeGeo = new THREE.CylinderGeometry(0.118, 0.142, 0.095, 8);
+    const octGeo = new THREE.OctahedronGeometry(1, 0);
+    const starBladeGeo = buildDiamondBladeGeometry(0.068, 0.055, 0.19, 0.19);
+
+    function addCapsuleBar(parent, x, y, z, rx, ry, rz, rotZ, rotY, rotX, mat) {
+      const m = new THREE.Mesh(hexPrismGeo, mat);
+      m.position.set(x, y, z);
+      m.rotation.set(rotX || 0, rotY || 0, rotZ || 0);
+      m.scale.set(rx, ry, rz);
+      parent.add(m);
+      return m;
     }
 
-    const zFront = 1.16;
     if (faceType === "panic") {
-      // Occhi X _ X
-      addBlock(-0.38, 0.16, zFront, 0.12, 0.32, 0.12, eyeMat);
-      addBlock(-0.38, 0.16, zFront, 0.32, 0.12, 0.12, eyeMat);
-      addBlock(0.38, 0.16, zFront, 0.12, 0.32, 0.12, eyeMat);
-      addBlock(0.38, 0.16, zFront, 0.32, 0.12, 0.12, eyeMat);
-      addBlock(0, -0.24, zFront, 0.44, 0.22, 0.12, eyeMat);
-      addBlock(0, -0.26, zFront + 0.03, 0.26, 0.1, 0.1, dangerMat);
+      // Occhi 3D X _ X scolpiti e bocca spalancata esagonale
+      [-1, 1].forEach(function (sgn) {
+        const eyePivot = new THREE.Group();
+        eyePivot.position.set(sgn * 0.37, 0.15, 1.03);
+        eyePivot.rotation.y = sgn * 0.32;
+        addCapsuleBar(eyePivot, 0, 0, 0, 0.058, 0.37, 0.058, Math.PI / 4, 0, 0, darkSocketMat);
+        addCapsuleBar(eyePivot, 0, 0, 0, 0.058, 0.37, 0.058, -Math.PI / 4, 0, 0, darkSocketMat);
+        addCapsuleBar(eyePivot, 0, 0, 0.025, 0.03, 0.29, 0.032, Math.PI / 4, 0, 0, dangerMat);
+        addCapsuleBar(eyePivot, 0, 0, 0.025, 0.03, 0.29, 0.032, -Math.PI / 4, 0, 0, dangerMat);
+        group.add(eyePivot);
+      });
+
+      const mouth = new THREE.Mesh(hexPrismGeo, darkSocketMat);
+      mouth.position.set(0, -0.25, 1.03);
+      mouth.rotation.x = Math.PI / 2 + 0.2;
+      mouth.scale.set(0.24, 0.1, 0.18);
+      group.add(mouth);
+
+      const tongue = new THREE.Mesh(octGeo, dangerMat);
+      tongue.position.set(0, -0.28, 1.08);
+      tongue.scale.set(0.135, 0.08, 0.06);
+      group.add(tongue);
+
     } else if (faceType === "mega") {
-      // Occhi Stellari ★ _ ★
-      addBlock(-0.38, 0.16, zFront, 0.28, 0.28, 0.12, eyeMat);
-      addBlock(0.38, 0.16, zFront, 0.28, 0.28, 0.12, eyeMat);
-      addBlock(-0.38, 0.16, zFront + 0.04, 0.09, 0.24, 0.1, shineMat);
-      addBlock(-0.38, 0.16, zFront + 0.04, 0.24, 0.09, 0.1, shineMat);
-      addBlock(0.38, 0.16, zFront + 0.04, 0.09, 0.24, 0.1, shineMat);
-      addBlock(0.38, 0.16, zFront + 0.04, 0.24, 0.09, 0.1, shineMat);
-      addBlock(0, -0.22, zFront, 0.44, 0.14, 0.12, eyeMat);
-      addBlock(0, -0.24, zFront + 0.03, 0.26, 0.08, 0.1, goldMat);
+      // Occhi Gemma Stellare 3D (✦ _ ✦) + Sorriso Jackpot Smussato
+      [-1, 1].forEach(function (sgn) {
+        const eyePivot = new THREE.Group();
+        eyePivot.position.set(sgn * 0.37, 0.15, 1.02);
+        eyePivot.rotation.y = sgn * 0.3;
+
+        const socket = new THREE.Mesh(gemEyeGeo, darkSocketMat);
+        socket.rotation.x = Math.PI / 2;
+        socket.scale.set(1.38, 1.0, 1.38);
+        eyePivot.add(socket);
+
+        const vStar = new THREE.Mesh(starBladeGeo, shineMat);
+        vStar.position.set(0, -0.19, 0.058);
+        eyePivot.add(vStar);
+
+        const hStar = new THREE.Mesh(starBladeGeo, shineMat);
+        hStar.rotation.z = -Math.PI / 2;
+        hStar.position.set(-0.19, 0, 0.058);
+        eyePivot.add(hStar);
+
+        const centerGem = new THREE.Mesh(octGeo, goldGlowMat);
+        centerGem.position.set(0, 0, 0.085);
+        centerGem.scale.set(0.068, 0.068, 0.05);
+        eyePivot.add(centerGem);
+
+        group.add(eyePivot);
+      });
+
+      const megaSmile = new THREE.Mesh(buildChamferedSmileGeo(0.32, 0.66, 0.075), darkSocketMat);
+      megaSmile.position.set(0, -0.27, 1.02);
+      megaSmile.rotation.x = 0.2;
+      group.add(megaSmile);
+
+      const smileGlow = new THREE.Mesh(octGeo, goldGlowMat);
+      smileGlow.position.set(0, -0.25, 1.09);
+      smileGlow.scale.set(0.11, 0.048, 0.045);
+      group.add(smileGlow);
+
     } else if (faceType === "stealth") {
-      // Visore tattico radar
-      addBlock(0, 0.14, zFront, 0.96, 0.24, 0.14, eyeMat);
-      addBlock(0, 0.14, zFront + 0.05, 0.24, 0.12, 0.1, dangerMat);
-      addBlock(0, -0.24, zFront, 0.34, 0.09, 0.12, eyeMat);
+      // Visore tattico Cylon curvato a 5 segmenti lungo l'equatore della sfera
+      const visorArc = [-0.44, -0.22, 0, 0.22, 0.44];
+      visorArc.forEach(function (ang) {
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.21, 0.12), darkSocketMat);
+        seg.position.set(Math.sin(ang) * 1.05, 0.13, Math.cos(ang) * 1.05);
+        seg.rotation.y = ang;
+        group.add(seg);
+      });
+      const scannerEye = new THREE.Mesh(octGeo, dangerMat);
+      scannerEye.position.set(0, 0.13, 1.13);
+      scannerEye.scale.set(0.13, 0.065, 0.06);
+      scannerEye.name = "stealthScanner";
+      group.add(scannerEye);
+
+      const flatMouth = new THREE.Mesh(buildChamferedSmileGeo(0.58, 0.26, 0.052), darkSocketMat);
+      flatMouth.position.set(0, -0.24, 1.02);
+      flatMouth.rotation.x = 0.2;
+      group.add(flatMouth);
+
+    } else if (faceType === "freeze") {
+      // Occhi socchiusi > _ < infreddoliti + cristalli di ghiaccio + bocca tremante a zig-zag
+      [-1, 1].forEach(function (sgn) {
+        const eyePivot = new THREE.Group();
+        eyePivot.position.set(sgn * 0.36, 0.14, 1.03);
+        eyePivot.rotation.y = sgn * 0.3;
+        addCapsuleBar(eyePivot, 0, 0.05, 0, 0.044, 0.23, 0.048, -sgn * 1.08, 0, 0, darkSocketMat);
+        addCapsuleBar(eyePivot, 0, -0.05, 0, 0.044, 0.23, 0.048, sgn * 1.08, 0, 0, darkSocketMat);
+        const glint = new THREE.Mesh(octGeo, cyanGlowMat);
+        glint.position.set(-sgn * 0.04, 0, 0.04);
+        glint.scale.set(0.048, 0.048, 0.04);
+        eyePivot.add(glint);
+        group.add(eyePivot);
+      });
+      for (let z = 0; z < 4; z++) {
+        const zx = -0.18 + z * 0.12;
+        const tilt = (z % 2 === 0 ? 1 : -1) * 0.95;
+        addCapsuleBar(group, zx, -0.24, 1.04, 0.034, 0.15, 0.038, tilt, 0, 0.2, darkSocketMat);
+      }
+      const shardGeo = buildDiamondBladeGeometry(0.055, 0.045, 0.06, 0.18);
+      const sh1 = new THREE.Mesh(shardGeo, frostMat);
+      sh1.position.set(0.58, 0.38, 0.82);
+      sh1.rotation.set(0.4, 0.2, -0.6);
+      group.add(sh1);
+
     } else if (faceType === "angry") {
-      // Boss / Critico / Turbo > _ <
-      addBlock(-0.38, 0.14, zFront, 0.22, 0.24, 0.12, eyeMat);
-      addBlock(0.38, 0.14, zFront, 0.22, 0.24, 0.12, eyeMat);
-      addBlock(-0.36, 0.32, zFront + 0.02, 0.3, 0.09, 0.12, eyeMat);
-      addBlock(0.36, 0.32, zFront + 0.02, 0.3, 0.09, 0.12, eyeMat);
-      addBlock(-0.36, 0.16, zFront + 0.04, 0.1, 0.1, 0.1, dangerMat);
-      addBlock(0.36, 0.16, zFront + 0.04, 0.1, 0.1, 0.1, dangerMat);
-      addBlock(0, -0.24, zFront, 0.48, 0.14, 0.12, eyeMat);
-      addBlock(-0.14, -0.22, zFront + 0.04, 0.08, 0.08, 0.1, shineMat);
-      addBlock(0.14, -0.22, zFront + 0.04, 0.08, 0.08, 0.1, shineMat);
+      // Sopracciglia affilate \ _ / + occhi ardenti + ghigno curvo con zanne 3D
+      [-1, 1].forEach(function (sgn) {
+        const eyePivot = new THREE.Group();
+        eyePivot.position.set(sgn * 0.36, 0.13, 1.03);
+        eyePivot.rotation.y = sgn * 0.3;
+
+        const socket = new THREE.Mesh(gemEyeGeo, darkSocketMat);
+        socket.rotation.x = Math.PI / 2;
+        socket.scale.set(1.08, 1.0, 1.16);
+        eyePivot.add(socket);
+
+        const pupil = new THREE.Mesh(octGeo, dangerMat);
+        pupil.position.set(-sgn * 0.02, -0.01, 0.058);
+        pupil.scale.set(0.072, 0.08, 0.048);
+        eyePivot.add(pupil);
+
+        const spark = new THREE.Mesh(octGeo, shineMat);
+        spark.position.set(-sgn * 0.04, 0.035, 0.082);
+        spark.scale.set(0.034, 0.034, 0.03);
+        eyePivot.add(spark);
+
+        addCapsuleBar(eyePivot, -sgn * 0.02, 0.175, 0.038, 0.054, 0.34, 0.06, -sgn * 1.18, 0, 0, darkSocketMat);
+        group.add(eyePivot);
+      });
+
+      const angryGrin = new THREE.Mesh(buildChamferedSmileGeo(0.42, 0.54, 0.068), darkSocketMat);
+      angryGrin.position.set(0, -0.21, 1.02);
+      angryGrin.rotation.z = Math.PI;
+      angryGrin.rotation.x = -0.2;
+      group.add(angryGrin);
+
+      const fangGeo = new THREE.ConeGeometry(0.046, 0.125, 4);
+      [-0.13, 0.13].forEach(function (fx) {
+        const fang = new THREE.Mesh(fangGeo, shineMat);
+        fang.position.set(fx, -0.25, 1.09);
+        fang.rotation.x = Math.PI + 0.2;
+        group.add(fang);
+      });
+
     } else {
-      // Normale vigile
-      addBlock(-0.36, 0.14, zFront, 0.2, 0.28, 0.12, eyeMat);
-      addBlock(0.36, 0.14, zFront, 0.2, 0.28, 0.12, eyeMat);
-      addBlock(-0.33, 0.2, zFront + 0.04, 0.09, 0.09, 0.1, shineMat);
-      addBlock(0.39, 0.2, zFront + 0.04, 0.09, 0.09, 0.1, shineMat);
-      addBlock(0, -0.22, zFront, 0.34, 0.1, 0.12, eyeMat);
+      // Normale / Vigile: occhi gemma 3D smussati a 8 facce + sorriso continuo chamfered 3D
+      [-1, 1].forEach(function (sgn) {
+        const eyePivot = new THREE.Group();
+        eyePivot.position.set(sgn * 0.35, 0.13, 1.02);
+        eyePivot.rotation.y = sgn * 0.28;
+
+        const eye = new THREE.Mesh(gemEyeGeo, darkSocketMat);
+        eye.rotation.x = Math.PI / 2;
+        eye.scale.set(1.02, 1.0, 1.34);
+        eyePivot.add(eye);
+
+        const hi1 = new THREE.Mesh(octGeo, shineMat);
+        hi1.position.set(-0.028, 0.06, 0.058);
+        hi1.scale.set(0.056, 0.062, 0.042);
+        eyePivot.add(hi1);
+
+        const hi2 = new THREE.Mesh(octGeo, cyanGlowMat);
+        hi2.position.set(0.036, -0.058, 0.054);
+        hi2.scale.set(0.032, 0.032, 0.032);
+        eyePivot.add(hi2);
+
+        group.add(eyePivot);
+      });
+
+      const smileMesh = new THREE.Mesh(buildChamferedSmileGeo(0.32, 0.56, 0.058), darkSocketMat);
+      smileMesh.position.set(0, -0.25, 1.02);
+      smileMesh.rotation.x = 0.22;
+      group.add(smileMesh);
+
+      // Goccia di sudore 3D in cristallo ciano (visibile solo quando heat > 0.42)
+      const sweatDrop = new THREE.Mesh(buildDiamondBladeGeometry(0.055, 0.05, 0.07, 0.16), cyanGlowMat);
+      sweatDrop.position.set(0.66, 0.34, 0.84);
+      sweatDrop.rotation.z = -0.15;
+      sweatDrop.visible = false;
+      sweatDrop.name = "warmSweatDrop";
+      group.add(sweatDrop);
     }
+
     return group;
+  }
+
+  // Costruzione del RAID BOSS SUPERNOVA ("Solar Overlord" — fedele a boss_core.png in vero 3D Stylized Low-Poly!)
+  function buildRaidBossOverlordRig() {
+    const overlord = new THREE.Group();
+
+    const armorDarkMat = getStylizedMaterial("#3b0764", "#1e1b4b", 0.22, 82, 1, "#e879f9");
+    const armorCrimMat = getStylizedMaterial("#9f1239", "#4c0519", 0.32, 84, 1, "#fda4af");
+    const armorRidgeMat = getStylizedMaterial("#e11d48", "#881337", 0.38, 88, 1, "#fecdd3");
+    const flameGoldMat = getStylizedMaterial("#fde047", "#f59e0b", 0.9, 95, 1, "#ffffff");
+    const flameCoreMat = getStylizedMaterial("#ffffff", "#fef08a", 0.98, 98, 1, "#ffffff");
+    const flameOrangeMat = getStylizedMaterial("#fb923c", "#ea580c", 0.8, 90, 1, "#fef08a");
+    const socketMat = getStylizedMaterial("#090314", "#020008", 0.05, 72, 1, "#6b21a8");
+    const fangMat = getStylizedMaterial("#ffffff", "#fef08a", 0.62, 95, 1, "#ffffff");
+
+    // 1. CRESTA FIAMMEGGIANTE FRONTALE A 3 PUNTE (come la vampa centrale di boss_core.png)
+    const crestGroup = new THREE.Group();
+    crestGroup.position.set(0, 0.64, 0.56);
+    crestGroup.rotation.x = -0.14;
+
+    const mainCrestArmor = new THREE.Mesh(buildDiamondBladeGeometry(0.35, 0.22, 0.22, 0.96), armorCrimMat);
+    crestGroup.add(mainCrestArmor);
+
+    const mainCrestFlame = new THREE.Mesh(buildDiamondBladeGeometry(0.22, 0.26, 0.16, 0.84), flameGoldMat);
+    mainCrestFlame.position.set(0, 0.02, 0.05);
+    crestGroup.add(mainCrestFlame);
+
+    const mainCrestWhite = new THREE.Mesh(buildDiamondBladeGeometry(0.11, 0.29, 0.12, 0.56), flameCoreMat);
+    mainCrestWhite.position.set(0, 0.04, 0.08);
+    crestGroup.add(mainCrestWhite);
+
+    [-1, 1].forEach(function (sgn) {
+      const sideCrest = new THREE.Group();
+      sideCrest.position.set(sgn * 0.31, 0.06, -0.02);
+      sideCrest.rotation.z = -sgn * 0.32;
+      sideCrest.rotation.y = sgn * 0.2;
+      const scOuter = new THREE.Mesh(buildDiamondBladeGeometry(0.16, 0.13, 0.14, 0.54), armorDarkMat);
+      const scInner = new THREE.Mesh(buildDiamondBladeGeometry(0.095, 0.15, 0.12, 0.44), flameOrangeMat);
+      scInner.position.z = 0.03;
+      sideCrest.add(scOuter, scInner);
+      crestGroup.add(sideCrest);
+    });
+    overlord.add(crestGroup);
+
+    // 2. CORNA DEMONIACHE RICURVE 3D A 6 LATI SFACCETTATI
+    const hornVertexMat = new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      emissive: new THREE.Color("#581c87"),
+      emissiveIntensity: 0.32,
+      specular: new THREE.Color("#fde047"),
+      shininess: 86,
+      flatShading: true
+    });
+    [-1, 1].forEach(function (sgn) {
+      const hornGeo = buildSweptLowPolyHornGeometry(
+        new THREE.Vector3(sgn * 0.64, 0.36, 0.42),
+        new THREE.Vector3(sgn * 1.18, 0.54, 0.52),
+        new THREE.Vector3(sgn * 1.32, 1.06, 0.34),
+        new THREE.Vector3(sgn * 0.96, 1.48, 0.18),
+        0.195,
+        7,
+        6,
+        "#3b0764",
+        "#e11d48",
+        "#fef08a"
+      );
+      overlord.add(new THREE.Mesh(hornGeo, hornVertexMat));
+    });
+
+    // 3. ARCATE SOPRACCIGLIARI CORAZZATE FEROCI (\ /) & OCCHI SOLARI INCANDESCENTI AD ALTO CONTRASTO
+    const eyeSocketGeo = buildDiamondBladeGeometry(0.165, 0.1, 0.24, 0.34);
+    const eyeBladeGeo = buildDiamondBladeGeometry(0.115, 0.11, 0.18, 0.27);
+    const pupilBladeGeo = buildDiamondBladeGeometry(0.065, 0.12, 0.13, 0.18);
+    const browGeo = new THREE.CylinderGeometry(0.065, 0.115, 0.64, 5);
+    const podGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.18, 6);
+
+    [-1, 1].forEach(function (sgn) {
+      // Pod auricolari/tempie corazzati viola
+      const earPod = new THREE.Mesh(podGeo, armorDarkMat);
+      earPod.position.set(sgn * 0.96, 0.04, 0.36);
+      earPod.rotation.z = Math.PI / 2;
+      earPod.rotation.y = sgn * 0.32;
+      overlord.add(earPod);
+
+      const earGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.125, 0), flameOrangeMat);
+      earGem.position.set(sgn * 1.06, 0.04, 0.39);
+      overlord.add(earGem);
+
+      // Occhio feroce obliquo (\ a sx, / a dx -> rotZ = -sgn * 1.08!) con orbita scura ad alto contrasto
+      const eyeGrp = new THREE.Group();
+      eyeGrp.position.set(sgn * 0.39, 0.09, 0.98);
+      eyeGrp.rotation.y = sgn * 0.3;
+      eyeGrp.rotation.z = -sgn * 1.08;
+
+      const sock = new THREE.Mesh(eyeSocketGeo, socketMat);
+      sock.position.set(0, -0.24, 0.01);
+      eyeGrp.add(sock);
+
+      const glowEye = new THREE.Mesh(eyeBladeGeo, flameGoldMat);
+      glowEye.position.set(0, -0.19, 0.045);
+      eyeGrp.add(glowEye);
+
+      const hotCore = new THREE.Mesh(pupilBladeGeo, flameCoreMat);
+      hotCore.position.set(0, -0.15, 0.07);
+      eyeGrp.add(hotCore);
+
+      overlord.add(eyeGrp);
+
+      // Sopracciglio corazzato scolpito a V feroce (\ a sx, / a dx -> rotZ = -sgn * 1.15!)
+      const brow = new THREE.Mesh(browGeo, armorCrimMat);
+      brow.position.set(sgn * 0.38, 0.27, 1.03);
+      brow.rotation.y = sgn * 0.28;
+      brow.rotation.z = -sgn * 1.15;
+      overlord.add(brow);
+
+      // Zigomo corazzato esterno scolpito verso la mascella
+      const cheek = new THREE.Mesh(buildDiamondBladeGeometry(0.15, 0.12, 0.16, 0.44), armorDarkMat);
+      cheek.position.set(sgn * 0.78, -0.24, 0.64);
+      cheek.rotation.set(0.28, sgn * 0.52, -sgn * 0.75);
+      overlord.add(cheek);
+    });
+
+    // Ponte nasale corazzato e arcata labbro superiore
+    const noseBridge = new THREE.Mesh(buildDiamondBladeGeometry(0.13, 0.12, 0.14, 0.28), armorCrimMat);
+    noseBridge.position.set(0, 0.12, 1.04);
+    noseBridge.rotation.x = Math.PI + 0.18;
+    overlord.add(noseBridge);
+
+    const upperMuzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.62, 6), armorCrimMat);
+    upperMuzzle.position.set(0, -0.18, 1.02);
+    upperMuzzle.rotation.z = Math.PI / 2;
+    overlord.add(upperMuzzle);
+
+    // 4. MASCELLA CORAZZATA ARTICOLATA & CAVITÀ FAUCI SCURA CON FORNACE + 4 ZANNE BIANCHE NITIDE
+    bossJawGroup = new THREE.Group();
+    bossJawGroup.position.set(0, -0.32, 0.86);
+
+    // Cavità profonda scura dietro le zanne per stacco netto al 100%!
+    const darkMawCavity = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.27, 0.2, 6), socketMat);
+    darkMawCavity.rotation.x = Math.PI / 2;
+    darkMawCavity.position.set(0, 0.04, 0.1);
+    darkMawCavity.scale.set(1.22, 1, 0.78);
+    bossJawGroup.add(darkMawCavity);
+
+    // Brace fornace interna incastonata in profondità
+    const furnaceHeart = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), flameOrangeMat);
+    furnaceHeart.position.set(0, 0.02, 0.16);
+    furnaceHeart.scale.set(1.35, 0.52, 0.45);
+    bossJawGroup.add(furnaceHeart);
+
+    // Mentoniera / Mandibola inferiore corazzata low-poly
+    const chinGuard = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.18, 0.26, 6), armorDarkMat);
+    chinGuard.position.set(0, -0.15, 0.09);
+    chinGuard.rotation.y = Math.PI / 6;
+    chinGuard.scale.set(1.24, 1, 0.86);
+    bossJawGroup.add(chinGuard);
+
+    const chinTrim = new THREE.Mesh(buildDiamondBladeGeometry(0.22, 0.12, 0.1, 0.22), armorRidgeMat);
+    chinTrim.position.set(0, -0.05, 0.21);
+    chinTrim.rotation.x = Math.PI - 0.25;
+    bossJawGroup.add(chinTrim);
+
+    // 4 Zanne Piramidali Bianche ad altissimo contrasto contro la cavità scura
+    const fangGeo = new THREE.ConeGeometry(0.058, 0.17, 4);
+    [-0.2, 0.2].forEach(function (fx) {
+      const upperFang = new THREE.Mesh(fangGeo, fangMat);
+      upperFang.position.set(fx, 0.12, 0.22);
+      upperFang.rotation.x = Math.PI;
+      bossJawGroup.add(upperFang);
+
+      const lowerFang = new THREE.Mesh(fangGeo, fangMat);
+      lowerFang.position.set(fx * 0.72, -0.03, 0.22);
+      bossJawGroup.add(lowerFang);
+    });
+
+    overlord.add(bossJawGroup);
+
+    // 5. RAGGIERA DI 8 GRANDI LAME SOLARI A DOPPIO STRATO BEN DISTANZIATE
+    bossSolarBladesGroup = new THREE.Group();
+    bossSolarBladesGroup.position.set(0, 0.02, -0.14);
+
+    const outerSolarGeo = buildDiamondBladeGeometry(0.27, 0.14, 0.22, 0.94);
+    const innerSolarGeo = buildDiamondBladeGeometry(0.155, 0.18, 0.18, 0.8);
+
+    const BLADE_ANGLES = [
+      0.66, -0.66,
+      1.24, -1.24,
+      1.82, -1.82,
+      2.44, -2.44
+    ];
+    BLADE_ANGLES.forEach(function (ang, idx) {
+      const bladePivot = new THREE.Group();
+      const zTilt = (idx % 2 === 0 ? -0.16 : 0.12);
+      bladePivot.rotation.z = ang;
+      bladePivot.rotation.x = zTilt;
+      bladePivot.userData.baseZ = ang;
+      bladePivot.userData.baseXTilt = zTilt;
+
+      const bOuter = new THREE.Mesh(outerSolarGeo, armorRidgeMat);
+      bOuter.position.y = 0.8;
+      const bInner = new THREE.Mesh(innerSolarGeo, idx % 2 === 0 ? flameGoldMat : flameOrangeMat);
+      bInner.position.set(0, 0.84, 0.03);
+
+      bladePivot.add(bOuter, bInner);
+      bossSolarBladesGroup.add(bladePivot);
+    });
+
+    overlord.add(bossSolarBladesGroup);
+    return overlord;
+  }
+
+  // Costruisce un Monolite Scudo Bastione Low-Poly orbitante (proporzionato per non coprire mai il volto del Boss!)
+  function buildBossBastionMonolith(idx) {
+    const bastion = new THREE.Group();
+    bastion.userData.idx = idx;
+
+    const hullMat = getStylizedMaterial("#2e1065", "#1e1b4b", 0.28, 82, 1, "#c4b5fd");
+    const trimMat = getStylizedMaterial("#581c87", "#4c1d95", 0.35, 88, 1, "#e9d5ff");
+    const gemMat = getStylizedMaterial("#a855f7", "#a855f7", 0.9, 95, 1, "#ffffff");
+
+    const upperShield = new THREE.Mesh(buildDiamondBladeGeometry(0.21, 0.14, 0.1, 0.42), hullMat);
+    upperShield.position.y = 0.14;
+    bastion.add(upperShield);
+
+    const lowerShield = new THREE.Mesh(buildDiamondBladeGeometry(0.21, 0.14, 0.1, 0.42), hullMat);
+    lowerShield.rotation.z = Math.PI;
+    lowerShield.position.y = -0.14;
+    bastion.add(lowerShield);
+
+    [-1, 1].forEach(function (sgn) {
+      const wing = new THREE.Mesh(buildDiamondBladeGeometry(0.085, 0.09, 0.18, 0.26), trimMat);
+      wing.position.set(sgn * 0.18, -0.22, 0);
+      wing.rotation.z = -sgn * 0.16;
+      bastion.add(wing);
+    });
+
+    const coreGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.17, 0), gemMat);
+    coreGem.scale.set(0.95, 1.32, 0.95);
+    coreGem.name = "bastionGem";
+    bastion.add(coreGem);
+
+    bastion.userData.coreGem = coreGem;
+    return bastion;
   }
 
   function createCoreRig() {
@@ -477,22 +1287,73 @@
     coreGroup.position.set(0, 1.35, 0);
 
     const initPal = window.AstroSprites.resolveCoreTheme(0.1, false, "normal");
-    const coreMat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: new THREE.Color("#112244"), emissiveIntensity: 0.35 });
+
+    // 1. Cuore interno incandescente sfaccettato
+    coreHeartMesh = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.84, 1),
+      getStylizedMaterial("#ffffff", "#67e8f9", 0.92, 95)
+    );
+    coreGroup.add(coreHeartMesh);
+
+    // 2. Crosta Stellare Low-Poly principale con fessure al plasma
+    const coreMat = new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      emissive: new THREE.Color("#112244"),
+      emissiveIntensity: 0.28,
+      specular: new THREE.Color("#3b4c6b"),
+      shininess: 46,
+      flatShading: true
+    });
     coreSphereMesh = new THREE.Mesh(buildCoreSphereGeometry(initPal), coreMat);
     coreGroup.add(coreSphereMesh);
     currentCorePaletteKey = "init";
 
-    // Alone radiale morbido dietro il Nucleo (Sprite additivo senza bordi poligonali)
+    // 3. Aura Fresnel Rim Shader (alone energetico morbido sul bordo sferico senza stacchi circolari!)
+    const coronaMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color("#22e6ff") },
+        uOpacity: { value: 0.58 }
+      },
+      vertexShader:
+        "varying vec3 vNormalView;\n" +
+        "varying vec3 vViewDir;\n" +
+        "void main() {\n" +
+        "  vec4 mvPos = modelViewMatrix * vec4(position, 1.0);\n" +
+        "  vNormalView = normalize(normalMatrix * normal);\n" +
+        "  vViewDir = normalize(-mvPos.xyz);\n" +
+        "  gl_Position = projectionMatrix * mvPos;\n" +
+        "}",
+      fragmentShader:
+        "uniform vec3 uColor;\n" +
+        "uniform float uOpacity;\n" +
+        "varying vec3 vNormalView;\n" +
+        "varying vec3 vViewDir;\n" +
+        "void main() {\n" +
+        "  float rim = 1.0 - max(0.0, dot(normalize(vNormalView), normalize(vViewDir)));\n" +
+        "  float glow = pow(rim, 3.1) * uOpacity;\n" +
+        "  gl_FragColor = vec4(uColor, glow);\n" +
+        "}",
+      transparent: true,
+      side: THREE.FrontSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    coreCoronaShellMesh = new THREE.Mesh(new THREE.SphereGeometry(1.08, 28, 20), coronaMat);
+    coreGroup.add(coreCoronaShellMesh);
+
+    // 4. Alone radiale ultra-sfumato dietro il Nucleo ( decadimento cubico senza bordi visibili )
     const glowCanvas = document.createElement("canvas");
-    glowCanvas.width = 64;
-    glowCanvas.height = 64;
+    glowCanvas.width = 128;
+    glowCanvas.height = 128;
     const gCtx = glowCanvas.getContext("2d");
-    const grad = gCtx.createRadialGradient(32, 32, 4, 32, 32, 32);
-    grad.addColorStop(0, "rgba(255, 255, 255, 0.55)");
-    grad.addColorStop(0.45, "rgba(255, 255, 255, 0.18)");
+    const grad = gCtx.createRadialGradient(64, 64, 4, 64, 64, 64);
+    grad.addColorStop(0, "rgba(255, 255, 255, 0.58)");
+    grad.addColorStop(0.22, "rgba(255, 255, 255, 0.26)");
+    grad.addColorStop(0.45, "rgba(255, 255, 255, 0.09)");
+    grad.addColorStop(0.7, "rgba(255, 255, 255, 0.02)");
     grad.addColorStop(1, "rgba(255, 255, 255, 0)");
     gCtx.fillStyle = grad;
-    gCtx.fillRect(0, 0, 64, 64);
+    gCtx.fillRect(0, 0, 128, 128);
     const glowTex = new THREE.CanvasTexture(glowCanvas);
     const glowMat = new THREE.SpriteMaterial({
       map: glowTex,
@@ -504,108 +1365,174 @@
       fog: false
     });
     coreInnerGlowMesh = new THREE.Sprite(glowMat);
-    coreInnerGlowMesh.scale.set(4.2, 4.2, 1);
+    coreInnerGlowMesh.scale.set(5.2, 5.2, 1);
     coreGroup.add(coreInnerGlowMesh);
 
-    // Anello Giroscopico 1 (18 cubi voxel orbitanti)
+    // 5. Anello Giroscopico Astrolabio 1 (Vero Toroide Low-Poly sfaccettato + 6 Nodi Cristallo)
     coreGyro1 = new THREE.Group();
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2;
-      const cube = new THREE.Mesh(
-        unitBoxGeo,
-        getFlatMaterial("#22e6ff", "#22e6ff", 0.55)
-      );
-      cube.position.set(Math.cos(a) * 1.72, 0, Math.sin(a) * 1.72);
-      const s = i % 3 === 0 ? 0.22 : 0.15;
-      cube.scale.set(s, s, s);
-      coreGyro1.add(cube);
+    const gyro1RingMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(1.68, 0.052, 5, 36),
+      getStylizedMaterial("#22e6ff", "#0284c7", 0.55, 88)
+    );
+    gyro1RingMesh.rotation.x = Math.PI / 2;
+    gyro1RingMesh.name = "ringMain";
+    coreGyro1.add(gyro1RingMesh);
+
+    const gyro1TrimMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(1.56, 0.022, 4, 36),
+      getStylizedMaterial("#ffffff", "#67e8f9", 0.85, 95)
+    );
+    gyro1TrimMesh.rotation.x = Math.PI / 2;
+    gyro1TrimMesh.name = "ringTrim";
+    coreGyro1.add(gyro1TrimMesh);
+
+    const clampGeo = new THREE.CylinderGeometry(0.105, 0.105, 0.15, 6);
+    const nodeGemGeo = new THREE.OctahedronGeometry(0.125, 0);
+    coreGyro1.userData.crystals = [];
+    coreGyro1.userData.clamps = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const nodeGrp = new THREE.Group();
+      nodeGrp.position.set(Math.cos(a) * 1.68, 0, Math.sin(a) * 1.68);
+      nodeGrp.rotation.y = -a;
+
+      const clamp = new THREE.Mesh(clampGeo, getStylizedMaterial("#1e3a8a", "#1d4ed8", 0.35, 80));
+      clamp.rotation.z = Math.PI / 2;
+      const cry = new THREE.Mesh(nodeGemGeo, getStylizedMaterial("#ffffff", "#22e6ff", 0.9, 95));
+      cry.scale.set(1.25, 0.85, 0.85);
+      nodeGrp.add(clamp, cry);
+      coreGyro1.add(nodeGrp);
+      coreGyro1.userData.clamps.push(clamp);
+      coreGyro1.userData.crystals.push(cry);
     }
     coreGyro1.rotation.x = 0.32;
     coreGroup.add(coreGyro1);
 
-    // Anello Giroscopico 2 (14 cubi inclinati per alta energia / Mega / Turbo)
+    // 6. Anello Giroscopico Overdrive 2 (Toroide inclinato + 8 Alette Diamante)
     coreGyro2 = new THREE.Group();
-    for (let j = 0; j < 14; j++) {
-      const a2 = (j / 14) * Math.PI * 2;
-      const cube2 = new THREE.Mesh(
-        unitBoxGeo,
-        getFlatMaterial("#ffe45e", "#ffe45e", 0.65)
-      );
-      cube2.position.set(Math.cos(a2) * 2.08, 0, Math.sin(a2) * 2.08);
-      cube2.scale.set(0.17, 0.17, 0.17);
-      coreGyro2.add(cube2);
+    const gyro2RingMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(2.04, 0.042, 5, 40),
+      getStylizedMaterial("#ffe45e", "#f59e0b", 0.65, 90)
+    );
+    gyro2RingMesh.rotation.x = Math.PI / 2;
+    gyro2RingMesh.name = "ringMain";
+    coreGyro2.add(gyro2RingMesh);
+
+    const finGeo = buildDiamondBladeGeometry(0.085, 0.065, 0.08, 0.26);
+    const upVec = new THREE.Vector3(0, 1, 0);
+    coreGyro2.userData.fins = [];
+    for (let j = 0; j < 8; j++) {
+      const a2 = (j / 8) * Math.PI * 2;
+      const dirVec = new THREE.Vector3(Math.cos(a2), 0, Math.sin(a2));
+      const fin = new THREE.Mesh(finGeo, getStylizedMaterial("#ffffff", "#ffe45e", 0.85, 95));
+      fin.position.set(dirVec.x * 2.02, 0, dirVec.z * 2.02);
+      fin.quaternion.setFromUnitVectors(upVec, dirVec);
+      coreGyro2.add(fin);
+      coreGyro2.userData.fins.push(fin);
     }
     coreGyro2.rotation.z = 0.68;
     coreGyro2.rotation.x = -0.42;
     coreGroup.add(coreGyro2);
 
-    // Aculei Solari 3D
+    // 7. Prominenze Solari Monoblocco Low-Poly a 6 facce con collare d'eruzione esagonale
+    sharedSpikeOuterGeo = buildSolarProminenceSpikeGeo(initPal);
+    const spikeVertexMat = new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      emissive: new THREE.Color("#0284c7"),
+      emissiveIntensity: 0.42,
+      specular: new THREE.Color("#e0f2fe"),
+      shininess: 78,
+      flatShading: true
+    });
+    const collarGeo = new THREE.CylinderGeometry(0.165, 0.22, 0.1, 6);
+
     coreSpikesGroup = new THREE.Group();
-    const spikeDirs = [
-      [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0],
-      [0, 0, 1], [0, 0, -1],
-      [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, -0.7, 0], [-0.7, -0.7, 0]
+    coreSpikesGroup.userData.spikeMat = spikeVertexMat;
+    const rawSpikeDirs = [
+      [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, -1],
+      [0.72, 0.7, 0.12], [-0.72, 0.7, 0.12], [0.72, -0.7, 0.12], [-0.72, -0.7, 0.12],
+      [0.62, 0.35, -0.68], [-0.62, 0.35, -0.68], [0, -0.65, -0.75]
     ];
-    spikeDirs.forEach(function (d) {
-      const sp = new THREE.Mesh(unitBoxGeo, getFlatMaterial("#67e8f9", "#22e6ff", 0.6));
-      sp.userData.dir = d;
-      sp.scale.set(0.2, 0.2, 0.2);
-      coreSpikesGroup.add(sp);
+    rawSpikeDirs.forEach(function (d, idx) {
+      const dirNorm = new THREE.Vector3(d[0], d[1], d[2]).normalize();
+      const spPivot = new THREE.Group();
+      spPivot.quaternion.setFromUnitVectors(upVec, dirNorm);
+      spPivot.userData.dir = [dirNorm.x, dirNorm.y, dirNorm.z];
+      spPivot.userData.isPrimary = idx < 9;
+
+      const spireMesh = new THREE.Mesh(sharedSpikeOuterGeo, spikeVertexMat);
+      const collarMesh = new THREE.Mesh(collarGeo, getStylizedMaterial("#1e3a8a", "#0284c7", 0.32, 75));
+      collarMesh.position.y = 0.04;
+      const sc = idx < 9 ? 1.0 : 0.78;
+      spPivot.scale.set(sc, sc, sc);
+      spPivot.add(collarMesh, spireMesh);
+      spPivot.userData.spireMesh = spireMesh;
+      spPivot.userData.collarMesh = collarMesh;
+      coreSpikesGroup.add(spPivot);
     });
     coreGroup.add(coreSpikesGroup);
 
-    // Volto espressivo Voxel orientato alla camera
-    coreFaceGroup = buildFaceVoxelMesh("normal");
+    // 8. Volto espressivo Stylized Low-Poly (modalità standard)
+    coreFaceGroup = buildFaceLowPolyMesh("normal");
     currentFaceKey = "normal";
     coreGroup.add(coreFaceGroup);
 
-    // Corona Mega Domanda sopra il Nucleo
-    coreCrownMesh = new THREE.Mesh(
-      getCrownGeometry(),
-      new THREE.MeshLambertMaterial({ vertexColors: true, emissive: new THREE.Color("#b45309"), emissiveIntensity: 0.4 })
-    );
-    coreCrownMesh.scale.set(1.9, 1.9, 1.9);
-    coreCrownMesh.position.set(0, 1.38, 0);
+    // 9. Corona Reale 3D Low-Poly sopra il Nucleo (Mega Domanda)
+    coreCrownMesh = buildStylizedRoyalCrown();
+    coreCrownMesh.scale.set(1.15, 1.15, 1.15);
+    coreCrownMesh.position.set(0, 1.24, 0);
     coreCrownMesh.visible = false;
     coreGroup.add(coreCrownMesh);
 
-    // Cornini Bomba Critica (-2 Vite)
+    // 10. Corna Ricurve 3D Low-Poly per Bomba Critica (-2 Vite)
     coreHornsMesh = new THREE.Group();
-    const hornMat = getFlatMaterial("#ffe45e", "#ff9f1c", 0.5);
+    const critHornMat = new THREE.MeshPhongMaterial({
+      vertexColors: true,
+      emissive: new THREE.Color("#b45309"),
+      emissiveIntensity: 0.45,
+      specular: new THREE.Color("#ffffff"),
+      shininess: 90,
+      flatShading: true
+    });
     [-1, 1].forEach(function (sgn) {
-      const h1 = new THREE.Mesh(unitBoxGeo, hornMat);
-      h1.position.set(sgn * 0.62, 1.15, 0);
-      h1.scale.set(0.24, 0.34, 0.24);
-      const h2 = new THREE.Mesh(unitBoxGeo, hornMat);
-      h2.position.set(sgn * 0.82, 1.42, 0);
-      h2.scale.set(0.2, 0.26, 0.2);
-      coreHornsMesh.add(h1, h2);
+      const chGeo = buildSweptLowPolyHornGeometry(
+        new THREE.Vector3(sgn * 0.48, 0.86, 0.12),
+        new THREE.Vector3(sgn * 0.84, 1.08, 0.18),
+        new THREE.Vector3(sgn * 0.95, 1.38, 0.1),
+        new THREE.Vector3(sgn * 0.72, 1.62, 0.04),
+        0.145,
+        6,
+        6,
+        "#9f1239",
+        "#f97316",
+        "#fef08a"
+      );
+      coreHornsMesh.add(new THREE.Mesh(chGeo, critHornMat));
     });
     coreHornsMesh.visible = false;
     coreGroup.add(coreHornsMesh);
 
-    // Corazza Monoliti 3D per modalità RAID BOSS SUPERNOVA
+    // 11. TRASFORMAZIONE RAID BOSS SUPERNOVA ("Solar Overlord" + 4 Monoliti Bastione Low-Poly)
+    bossOverlordGroup = buildRaidBossOverlordRig();
+    bossOverlordGroup.visible = false;
+    coreGroup.add(bossOverlordGroup);
+
     bossArmorGroup = new THREE.Group();
     for (let b = 0; b < 4; b++) {
-      const plate = new THREE.Group();
-      const body = new THREE.Mesh(unitBoxGeo, getFlatMaterial("#3b0764", "#ff3370", 0.35));
-      body.scale.set(0.48, 1.15, 0.32);
-      const coreGem = new THREE.Mesh(unitBoxGeo, getFlatMaterial("#ff3370", "#ff3370", 0.8));
-      coreGem.scale.set(0.22, 0.42, 0.38);
-      plate.add(body, coreGem);
-      plate.userData.idx = b;
-      bossArmorGroup.add(plate);
+      bossArmorGroup.add(buildBossBastionMonolith(b));
     }
     bossArmorGroup.visible = false;
     coreGroup.add(bossArmorGroup);
 
-    // Anello Countdown Mega Domanda (28 blocchetti sul piano orizzontale)
+    // 12. Anello Countdown Mega Domanda (28 cristalli prisma low-poly sul piano orizzontale)
     megaGaugeBlocks = [];
+    const gaugeCrystalGeo = new THREE.CylinderGeometry(0.095, 0.095, 0.24, 5);
     for (let g = 0; g < 28; g++) {
       const ga = -Math.PI / 2 + (g / 28) * Math.PI * 2;
-      const blk = new THREE.Mesh(unitBoxGeo, getFlatMaterial("#ffe45e", "#ffe45e", 0.7));
+      const blk = new THREE.Mesh(gaugeCrystalGeo, getStylizedMaterial("#ffe45e", "#f59e0b", 0.75, 90));
       blk.position.set(Math.cos(ga) * 2.55, -0.95, Math.sin(ga) * 2.55);
-      blk.scale.set(0.18, 0.14, 0.18);
+      blk.rotation.z = Math.PI / 2;
+      blk.rotation.y = -ga + Math.PI / 2;
       blk.visible = false;
       coreGroup.add(blk);
       megaGaugeBlocks.push(blk);
@@ -1343,8 +2270,13 @@
     bossHitUntil = 0;
   }
 
+  let modelPreviewCfg = null;
+
   // ==================== CALCOLO FRUSTUM E CAMERA MORBIDA ====================
   function computeViewportSafeWindow(fullW, fullH) {
+    if (modelPreviewCfg) {
+      return { shiftX: 0, shiftY: 0, freeW: fullW, freeAspect: fullW / Math.max(1, fullH), freeH: fullH };
+    }
     if (sceneMode === "HOME") {
       const heroVp = document.getElementById("home-3d-viewport");
       if (heroVp && heroVp.offsetHeight > 40) {
@@ -1425,7 +2357,22 @@
     let lookZ = 0;
     let goalRoll = 0;
 
-    if (sceneMode === "HOME") {
+    if (modelPreviewCfg) {
+      const pDist = modelPreviewCfg.dist || 6.2;
+      const pYaw = ((modelPreviewCfg.yawDeg || 0) * Math.PI) / 180;
+      goalX = Math.sin(pYaw) * pDist;
+      goalY = typeof modelPreviewCfg.elevY === "number" ? modelPreviewCfg.elevY : 2.35;
+      goalZ = Math.cos(pYaw) * pDist;
+      lookX = modelPreviewCfg.lookX || 0;
+      lookY = typeof modelPreviewCfg.lookY === "number" ? modelPreviewCfg.lookY : 1.44;
+      lookZ = modelPreviewCfg.lookZ || 0;
+      camState.pos.x = goalX;
+      camState.pos.y = goalY;
+      camState.pos.z = goalZ;
+      camState.look.x = lookX;
+      camState.look.y = lookY;
+      camState.look.z = lookZ;
+    } else if (sceneMode === "HOME") {
       const orbitYaw = now * 0.00018 + camState.userYawOffset;
       const vRatioHome = Math.max(0.2, (safeWin.freeH || 240) / fullH);
       const dist = (fullW < 720 ? 13.5 : 11.4) * Math.max(1.0, 0.34 / vRatioHome);
@@ -1541,104 +2488,229 @@
 
   function updateCoreVisuals(now, heat, mode, dir, speedMult, isRaid, bossPhase, megaSecRatio, showMegaGauge) {
     const isExploding = Date.now() < explodingUntil;
-    const pal = window.AstroSprites.resolveCoreTheme(heat, isExploding, mode);
+    const pal = resolveEffectiveCorePalette(heat, isExploding, mode, isRaid, bossPhase);
 
-    // Ricostruisce i colori vertice della sfera Voxel solo quando cambia fascia cromatica
-    const palKey = pal.core + "|" + pal.mid + "|" + pal.outer + "|" + pal.spec;
+    // Ricostruisce i colori vertice della crosta Low-Poly solo quando cambia fascia cromatica
+    const palKey = [pal.core, pal.mid, pal.outer, pal.spec, isRaid ? ("raid" + (bossPhase || 1)) : mode].join("|");
     if (palKey !== currentCorePaletteKey) {
       currentCorePaletteKey = palKey;
       const oldGeo = coreSphereMesh.geometry;
       coreSphereMesh.geometry = buildCoreSphereGeometry(pal);
       if (oldGeo) oldGeo.dispose();
       coreSphereMesh.material.emissive.set(pal.mid);
+
+      if (coreSpikesGroup) {
+        const oldSpikeGeo = sharedSpikeOuterGeo;
+        sharedSpikeOuterGeo = buildSolarProminenceSpikeGeo(pal);
+        coreSpikesGroup.children.forEach(function (sp) {
+          if (sp.userData.spireMesh) sp.userData.spireMesh.geometry = sharedSpikeOuterGeo;
+        });
+        if (oldSpikeGeo) oldSpikeGeo.dispose();
+        if (coreSpikesGroup.userData.spikeMat) {
+          coreSpikesGroup.userData.spikeMat.emissive.set(pal.mid);
+        }
+      }
     }
 
-    // Volto espressivo Voxel
-    let wantedFace = "normal";
-    if (isExploding || heat > 0.8) wantedFace = "panic";
-    else if (mode === "mega") wantedFace = "mega";
-    else if (mode === "stealth") wantedFace = "stealth";
-    else if (isRaid || mode === "turbo" || mode === "critical" || heat > 0.55) wantedFace = "angry";
-
-    if (wantedFace !== currentFaceKey) {
-      currentFaceKey = wantedFace;
-      coreGroup.remove(coreFaceGroup);
-      coreFaceGroup = buildFaceVoxelMesh(wantedFace);
-      coreGroup.add(coreFaceGroup);
-    }
-
-    // Battito & Rotazione
+    // Battito & Scala dinamica
     const pulseRate = mode === "freeze" ? 0.004 : (mode === "turbo" ? 0.017 : (0.006 + heat * 0.02));
     const pulse = Math.sin(now * pulseRate);
-    const bossScale = isRaid ? 1.28 : (mode === "mega" ? 1.15 : 1.0);
-    const baseSc = bossScale * (1.0 + heat * 0.14 + pulse * 0.045);
+    const bossScale = isRaid ? 1.24 : (mode === "mega" ? 1.14 : 1.0);
+    const baseSc = bossScale * (1.0 + heat * 0.13 + pulse * 0.042);
 
     const bossHit = Date.now() < bossHitUntil;
-    const hitJitter = bossHit ? (Math.random() - 0.5) * 0.25 : (heat > 0.65 ? (Math.random() - 0.5) * heat * 0.14 : 0);
+    const hitJitter = bossHit ? (Math.random() - 0.5) * 0.26 : (heat > 0.65 ? (Math.random() - 0.5) * heat * 0.12 : 0);
 
-    coreGroup.position.set(hitJitter, 1.35 + Math.sin(now * 0.0025) * 0.12, 0);
+    coreGroup.position.set(hitJitter, 1.38 + Math.sin(now * 0.0025) * 0.11, 0);
+
+    // Cuore interno, Crosta Low-Poly e Aura Fresnel Rim
+    if (coreHeartMesh) {
+      const heartSc = baseSc * (0.82 + Math.abs(pulse) * 0.06);
+      coreHeartMesh.scale.set(heartSc, heartSc, heartSc);
+      coreHeartMesh.rotation.y = -now * 0.0012 * dir;
+      coreHeartMesh.rotation.x = now * 0.0008;
+      coreHeartMesh.material = getStylizedMaterial("#ffffff", pal.core, 0.95, 95);
+    }
+
     coreSphereMesh.scale.set(baseSc, baseSc, baseSc);
-    coreSphereMesh.rotation.y = now * 0.0005 * dir;
-    coreSphereMesh.material.emissiveIntensity = bossHit ? 1.4 : (0.32 + heat * 0.45);
+    coreSphereMesh.rotation.y = now * 0.00045 * dir;
+    coreSphereMesh.rotation.z = Math.sin(now * 0.0007) * 0.06;
+    coreSphereMesh.material.emissiveIntensity = bossHit ? 1.35 : (0.24 + heat * 0.36);
 
-    coreInnerGlowMesh.scale.set(baseSc * 4.2, baseSc * 4.2, 1);
-    coreInnerGlowMesh.material.color.set(pal.mid);
+    if (coreCoronaShellMesh && coreCoronaShellMesh.material.uniforms) {
+      const corSc = baseSc * (1.02 + Math.abs(pulse) * 0.02 + heat * 0.025);
+      coreCoronaShellMesh.scale.set(corSc, corSc, corSc);
+      coreCoronaShellMesh.material.uniforms.uColor.value.set(pal.spark);
+      coreCoronaShellMesh.material.uniforms.uOpacity.value = bossHit ? 0.95 : (0.52 + heat * 0.28);
+    }
 
-    // Anelli giroscopici
-    const spin = 0.0018 * (1 + heat * 1.8) * Math.min(2.4, Math.max(0.45, speedMult || 1)) * dir;
+    coreInnerGlowMesh.scale.set(baseSc * 5.2, baseSc * 5.2, 1);
+    coreInnerGlowMesh.material.color.set(isRaid ? pal.spark : pal.mid);
+    coreInnerGlowMesh.material.opacity = isRaid ? 0.62 : (0.48 + heat * 0.18);
+
+    // Anelli Giroscopici Astrolabio 3D Low-Poly
+    const spin = 0.0017 * (1 + heat * 1.75) * Math.min(2.4, Math.max(0.45, speedMult || 1)) * dir;
+    const gyroScale = isRaid ? bossScale * 1.12 : bossScale;
     coreGyro1.rotation.y = now * spin;
-    coreGyro1.rotation.z = Math.sin(now * 0.001) * 0.28;
-    coreGyro1.scale.set(bossScale, bossScale, bossScale);
-    coreGyro1.children.forEach(function (c, idx) {
-      c.material = getFlatMaterial(idx % 3 === 0 ? pal.spark : pal.mid, pal.mid, 0.65);
-    });
+    coreGyro1.rotation.z = Math.sin(now * 0.0011) * 0.28;
+    coreGyro1.scale.set(gyroScale, gyroScale, gyroScale);
 
-    const showGyro2 = isRaid || mode === "mega" || mode === "turbo" || mode === "critical" || heat > 0.52;
+    const g1Ring = coreGyro1.getObjectByName("ringMain");
+    const g1Trim = coreGyro1.getObjectByName("ringTrim");
+    if (g1Ring) g1Ring.material = getStylizedMaterial(pal.mid, pal.outer, 0.52, 88, 1, pal.spec);
+    if (g1Trim) g1Trim.material = getStylizedMaterial(pal.spec, pal.spark, 0.88, 95);
+    if (coreGyro1.userData.clamps) {
+      const clMat = getStylizedMaterial(pal.outer, pal.mid, 0.38, 82);
+      const crMat = getStylizedMaterial("#ffffff", pal.spark, 0.92, 96);
+      for (let ci = 0; ci < coreGyro1.userData.clamps.length; ci++) {
+        coreGyro1.userData.clamps[ci].material = clMat;
+        coreGyro1.userData.crystals[ci].material = crMat;
+        coreGyro1.userData.crystals[ci].rotation.x = now * 0.003 + ci;
+      }
+    }
+
+    const showGyro2 = isRaid || mode === "mega" || mode === "turbo" || mode === "critical" || heat > 0.48;
     coreGyro2.visible = showGyro2;
     if (showGyro2) {
-      coreGyro2.rotation.y = -now * spin * 1.45;
+      coreGyro2.rotation.y = -now * spin * 1.42;
       coreGyro2.rotation.x = -0.42 + Math.cos(now * 0.0014) * 0.3;
-      coreGyro2.scale.set(bossScale, bossScale, bossScale);
-      coreGyro2.children.forEach(function (c, idx) {
-        c.material = getFlatMaterial(idx % 2 === 0 ? pal.core : pal.spark, pal.spark, 0.75);
-      });
+      coreGyro2.scale.set(gyroScale, gyroScale, gyroScale);
+      const g2Ring = coreGyro2.getObjectByName("ringMain");
+      if (g2Ring) g2Ring.material = getStylizedMaterial(pal.spark, pal.mid, 0.68, 92);
+      if (coreGyro2.userData.fins) {
+        const finMat = getStylizedMaterial(pal.spec, pal.spark, 0.88, 95);
+        for (let fi = 0; fi < coreGyro2.userData.fins.length; fi++) {
+          coreGyro2.userData.fins[fi].material = finMat;
+        }
+      }
     }
 
-    // Aculei Solari
-    const spDist = (1.26 + heat * 0.28 + Math.abs(pulse) * 0.14) * bossScale;
-    coreSpikesGroup.children.forEach(function (sp, idx) {
-      const d = sp.userData.dir;
-      sp.position.set(d[0] * spDist, d[1] * spDist, d[2] * spDist);
-      sp.material = getFlatMaterial(idx % 2 === 0 ? pal.core : pal.spark, pal.spark, 0.75);
-    });
-    coreSpikesGroup.rotation.y = -now * spin * 0.6;
-
-    // Orienta la faccia verso la camera!
-    if (camera) {
-      coreFaceGroup.lookAt(camera.position);
-      coreFaceGroup.scale.set(baseSc, baseSc, baseSc);
-    }
-
-    coreCrownMesh.visible = mode === "mega" && !isRaid;
-    if (coreCrownMesh.visible) {
-      coreCrownMesh.position.y = 1.45 * baseSc + Math.sin(now * 0.004) * 0.08;
-      coreCrownMesh.rotation.y = now * 0.0015;
-    }
-    coreHornsMesh.visible = mode === "critical" || (isRaid && bossPhase >= 2);
-    coreHornsMesh.scale.set(baseSc, baseSc, baseSc);
-
-    // Corazza Raid Boss
-    bossArmorGroup.visible = !!isRaid;
+    // Modalità RAID BOSS ("Solar Overlord") vs Modalità SUPERNOVA STANDARD
     if (isRaid) {
-      const armorCol = bossPhase >= 3 ? "#ff3370" : (bossPhase === 2 ? "#ff9f1c" : "#a855f7");
-      bossArmorGroup.rotation.y = -now * (0.0014 + (bossPhase || 1) * 0.0008);
-      bossArmorGroup.children.forEach(function (pl, idx) {
-        const a = (idx / 4) * Math.PI * 2;
-        const rad = 2.25 + Math.sin(now * 0.004 + idx) * 0.12;
-        pl.position.set(Math.cos(a) * rad, Math.sin(now * 0.003 + idx) * 0.2, Math.sin(a) * rad);
-        pl.rotation.y = -a + Math.PI / 2;
-        pl.children[1].material = getFlatMaterial(armorCol, armorCol, bossHit ? 1.5 : 0.85);
+      coreFaceGroup.visible = false;
+      coreSpikesGroup.visible = false;
+      coreCrownMesh.visible = false;
+      coreHornsMesh.visible = false;
+
+      bossOverlordGroup.visible = true;
+      bossOverlordGroup.scale.set(baseSc, baseSc, baseSc);
+
+      if (camera) {
+        // Orienta il Boss verso la camera con pitch attenuato (52%) per mantenere rilievo scultoreo 3D su corna e cresta!
+        const lookY = coreGroup.position.y + (camera.position.y - coreGroup.position.y) * 0.52;
+        bossOverlordGroup.lookAt(camera.position.x, lookY, camera.position.z);
+      }
+
+      // Animazione fauci fornace e raggiera di 8 lame solari
+      const ph = bossPhase || 1;
+      if (bossJawGroup) {
+        const snarlOpen = (ph >= 3 ? 0.11 : (ph === 2 ? 0.07 : 0.03)) + Math.abs(Math.sin(now * 0.005)) * 0.055 + (bossHit ? 0.09 : 0);
+        bossJawGroup.position.y = -0.33 - snarlOpen;
+        bossJawGroup.rotation.x = snarlOpen * 0.9;
+      }
+      if (bossSolarBladesGroup) {
+        const flareStretch = 1.0 + (ph - 1) * 0.12 + heat * 0.16 + Math.abs(pulse) * 0.09;
+        bossSolarBladesGroup.children.forEach(function (bp, idx) {
+          const osc = Math.sin(now * 0.004 + idx * 0.9) * 0.045;
+          bp.rotation.z = bp.userData.baseZ + osc;
+          bp.scale.set(1.0, flareStretch, 1.0);
+        });
+      }
+
+      // 4 Monoliti Bastione Low-Poly orbitanti su piano inclinato (passano sotto il mento davanti e sopra la cresta dietro!)
+      bossArmorGroup.visible = true;
+      bossArmorGroup.rotation.set(0, 0, 0);
+      const armorCol = ph >= 3 ? "#ff2a6d" : (ph === 2 ? "#ff9f1c" : "#a855f7");
+      const gemMat = getStylizedMaterial(bossHit ? "#ffffff" : armorCol, bossHit ? "#ffffff" : armorCol, bossHit ? 1.5 : 0.95, 96);
+      const orbitPhase = -now * (0.0011 + ph * 0.00065);
+      bossArmorGroup.children.forEach(function (bastion, idx) {
+        const a = (idx / 4) * Math.PI * 2 + orbitPhase;
+        const rad = 2.86 + Math.sin(now * 0.0036 + idx * 1.57) * 0.1;
+        const ox = Math.cos(a) * rad;
+        const oz = Math.sin(a) * rad;
+        const oy = -oz * 0.44 + Math.sin(now * 0.003 + idx * 1.4) * 0.1;
+        bastion.position.set(ox, oy, oz);
+        bastion.rotation.y = -a + Math.PI / 2;
+        bastion.rotation.z = Math.sin(now * 0.0025 + idx) * 0.08;
+        if (bastion.userData.coreGem) {
+          bastion.userData.coreGem.material = gemMat;
+          bastion.userData.coreGem.rotation.y = now * 0.0045;
+        }
       });
+    } else {
+      bossOverlordGroup.visible = false;
+      bossArmorGroup.visible = false;
+      coreFaceGroup.visible = true;
+      coreSpikesGroup.visible = true;
+
+      // Selezione volto espressivo Low-Poly
+      let wantedFace = "normal";
+      if (isExploding || heat > 0.8) wantedFace = "panic";
+      else if (mode === "mega") wantedFace = "mega";
+      else if (mode === "stealth") wantedFace = "stealth";
+      else if (mode === "freeze") wantedFace = "freeze";
+      else if (mode === "turbo" || mode === "critical" || heat > 0.56) wantedFace = "angry";
+
+      if (wantedFace !== currentFaceKey) {
+        currentFaceKey = wantedFace;
+        coreGroup.remove(coreFaceGroup);
+        coreFaceGroup = buildFaceLowPolyMesh(wantedFace);
+        coreGroup.add(coreFaceGroup);
+      }
+
+      // Dettagli facciali animati (scanner radar in Stealth, goccia sudore in Normal caldo)
+      if (wantedFace === "stealth") {
+        const scanner = coreFaceGroup.getObjectByName("stealthScanner");
+        if (scanner) {
+          const sAng = Math.sin(now * 0.0048) * 0.42;
+          scanner.position.set(Math.sin(sAng) * 1.13, 0.13, Math.cos(sAng) * 1.13);
+          scanner.rotation.y = sAng;
+        }
+      } else if (wantedFace === "normal") {
+        const sweat = coreFaceGroup.getObjectByName("warmSweatDrop");
+        if (sweat) {
+          sweat.visible = heat > 0.42;
+          if (sweat.visible) {
+            sweat.position.y = 0.36 - ((now * 0.00035) % 0.18);
+          }
+        }
+      }
+
+      if (camera) {
+        const faceLookY = coreGroup.position.y + (camera.position.y - coreGroup.position.y) * 0.76;
+        coreFaceGroup.lookAt(camera.position.x, faceLookY, camera.position.z);
+        coreFaceGroup.scale.set(baseSc, baseSc, baseSc);
+      }
+
+      // Prominenze Solari Monoblocco incastonate con collare esagonale nella crosta stellare
+      const anchorR = 0.93 * baseSc;
+      const lenMult = (mode === "mega" ? 1.26 : 1.0) + heat * 0.36 + Math.abs(pulse) * 0.14;
+      const collarMat = getStylizedMaterial(pal.outer, pal.mid, 0.34, 78);
+      coreSpikesGroup.children.forEach(function (sp) {
+        const d = sp.userData.dir;
+        sp.position.set(d[0] * anchorR, d[1] * anchorR, d[2] * anchorR);
+        const wSc = (sp.userData.isPrimary ? 1.0 : 0.78) * baseSc;
+        sp.scale.set(wSc, wSc * lenMult, wSc);
+        if (sp.userData.collarMesh) sp.userData.collarMesh.material = collarMat;
+      });
+      coreSpikesGroup.rotation.y = Math.sin(now * 0.0008) * 0.16;
+
+      // Corona Reale 3D Low-Poly per Mega Domanda
+      coreCrownMesh.visible = mode === "mega";
+      if (coreCrownMesh.visible) {
+        coreCrownMesh.position.y = 1.12 * baseSc + Math.sin(now * 0.004) * 0.07;
+        coreCrownMesh.scale.set(1.12 * baseSc, 1.12 * baseSc, 1.12 * baseSc);
+        coreCrownMesh.rotation.y = now * 0.0014;
+      }
+
+      // Corna Ricurve 3D per Bomba Critica (-2 Vite)
+      coreHornsMesh.visible = mode === "critical";
+      if (coreHornsMesh.visible) {
+        coreHornsMesh.scale.set(baseSc, baseSc, baseSc);
+        if (camera) {
+          coreHornsMesh.rotation.y = Math.atan2(camera.position.x - coreGroup.position.x, camera.position.z - coreGroup.position.z);
+        }
+      }
     }
 
     // Countdown Gauge Mega Domanda
@@ -1650,15 +2722,15 @@
         const isLit = g < litCount;
         const urgent = megaSecRatio <= 0.24;
         blk.material = isLit
-          ? getFlatMaterial(urgent ? "#ff3370" : "#ffe45e", urgent ? "#ff3370" : "#ffe45e", 0.85)
-          : getFlatMaterial("#1e293b", "#000000", 0, 0.35);
+          ? getStylizedMaterial(urgent ? "#ff2a6d" : "#ffe45e", urgent ? "#ff2a6d" : "#f59e0b", 0.88, 92)
+          : getStylizedMaterial("#1e293b", "#000000", 0, 50, 0.35);
       }
     }
 
-    // Luce dinamica centrale che illumina i personaggi 3D attorno!
+    // Luce dinamica centrale che illumina l'arena attorno!
     if (corePointLight) {
       corePointLight.color.set(pal.spark);
-      corePointLight.intensity = isExploding ? 3.8 : (1.35 + heat * 1.1);
+      corePointLight.intensity = isExploding ? 3.8 : (isRaid ? 2.1 : (1.4 + heat * 1.1));
     }
   }
 
@@ -2238,6 +3310,32 @@
     const vp = updateCameraAndResize(dt, now);
     updateEnvironmentMood(dt, now);
 
+    if (modelPreviewCfg) {
+      if (podsGroup) podsGroup.visible = false;
+      if (orbitRingGroup) orbitRingGroup.visible = false;
+      if (asteroidBeltGroup) asteroidBeltGroup.visible = false;
+      for (let t = 0; t < tetherNodes.length; t++) tetherNodes[t].visible = false;
+      const pMood = modelPreviewCfg.mood || (modelPreviewCfg.isRaid ? "danger" : (modelPreviewCfg.mode === "mega" ? "mega" : "normal"));
+      setMood(pMood);
+      updateCoreVisuals(
+        now,
+        typeof modelPreviewCfg.heat === "number" ? modelPreviewCfg.heat : 0.15,
+        modelPreviewCfg.mode || "normal",
+        1,
+        1.0,
+        !!modelPreviewCfg.isRaid,
+        modelPreviewCfg.bossPhase || 1,
+        typeof modelPreviewCfg.megaRatio === "number" ? modelPreviewCfg.megaRatio : 0.75,
+        !!modelPreviewCfg.showMegaGauge
+      );
+      renderer.render(scene, camera);
+      return;
+    }
+
+    if (podsGroup && !podsGroup.visible) podsGroup.visible = true;
+    if (orbitRingGroup && !orbitRingGroup.visible) orbitRingGroup.visible = true;
+    if (asteroidBeltGroup && !asteroidBeltGroup.visible) asteroidBeltGroup.visible = true;
+
     if (sceneMode === "ARENA" && roomRef && roomRef.match) {
       const m = roomRef.match;
       const dir = m.direction || 1;
@@ -2504,6 +3602,22 @@
     }
     void bindDragTarget;
 
+    // Supporto anteprima studio ravvicinata via URL (?preview3d=supernova | mega | critical | raidboss | raidboss34)
+    try {
+      const params = new URLSearchParams(window.location.search || "");
+      const p3d = params.get("preview3d");
+      const PRESETS = {
+        supernova: { hideUi: true, isRaid: false, mode: "normal", heat: 0.16, dist: 5.5, elevY: 2.18, lookY: 1.4, yawDeg: 14 },
+        mega: { hideUi: true, isRaid: false, mode: "mega", heat: 0.24, dist: 6.15, elevY: 2.42, lookY: 1.54, yawDeg: 12, showMegaGauge: true, megaRatio: 0.78 },
+        critical: { hideUi: true, isRaid: false, mode: "critical", heat: 0.68, dist: 5.75, elevY: 2.28, lookY: 1.45, yawDeg: -14 },
+        raidboss: { hideUi: true, isRaid: true, mode: "normal", bossPhase: 1, heat: 0.25, dist: 6.85, elevY: 2.35, lookY: 1.48, yawDeg: 8 },
+        raidboss34: { hideUi: true, isRaid: true, mode: "normal", bossPhase: 2, heat: 0.52, dist: 6.95, elevY: 2.55, lookY: 1.48, yawDeg: -22 }
+      };
+      if (p3d && PRESETS[p3d]) {
+        window.AstroVoxel3D.setModelPreview(PRESETS[p3d]);
+      }
+    } catch (_e) {}
+
     lastFrameMs = performance.now();
     requestAnimationFrame(animate);
     return true;
@@ -2559,6 +3673,15 @@
     triggerBeam: triggerBeam,
     spawnFloatingTextAtSeat: spawnFloatingTextAtSeat,
     triggerEmote: triggerEmote,
-    triggerFlash: triggerFlash
+    triggerFlash: triggerFlash,
+    setModelPreview: function (cfg) {
+      modelPreviewCfg = cfg || null;
+      if (modelPreviewCfg) clearArenaEffects();
+      const hide = !!(modelPreviewCfg && modelPreviewCfg.hideUi);
+      ["#app-topbar", ".app-stage", ".crt-overlay", "#arena-3d-labels"].forEach(function (sel) {
+        const el = document.querySelector(sel);
+        if (el) el.style.visibility = hide ? "hidden" : "";
+      });
+    }
   };
 })();
