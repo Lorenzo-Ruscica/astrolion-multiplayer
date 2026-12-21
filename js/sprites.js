@@ -731,20 +731,113 @@
     };
   }
 
-  // Disegna il Nucleo Supernova al centro (reattivo a tensione, modificatori e Mega Domanda!)
+  // Hash deterministico veloce per archi elettrici pixel-art coerenti a step discreti (~15fps)
+  function stepHash(seedA, seedB) {
+    const n = Math.sin(seedA * 127.1 + seedB * 311.7) * 43758.5453123;
+    return n - Math.floor(n);
+  }
+
+  // Arco elettrico pixelato a zig-zag (5 segmenti con ombra e punti nodali luminosi)
+  function drawPixelLightningArc(ctx, x1, y1, x2, y2, px, colMain, colCore, seed) {
+    const block = Math.max(2, Math.round(px || 3));
+    const mainC = colMain || "#22e6ff";
+    const coreC = colCore || "#ffffff";
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const perpX = -dy / dist;
+    const perpY = dx / dist;
+    const segs = 5;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const jitterAmp = (i === 0 || i === segs) ? 0 : Math.min(18, dist * 0.24) * Math.sin(u * Math.PI);
+      const offset = (stepHash(seed + i * 3.1, i * 11.7) - 0.5) * 2 * jitterAmp;
+      pts.push({
+        x: x1 + dx * u + perpX * offset,
+        y: y1 + dy * u + perpY * offset
+      });
+    }
+
+    ctx.save();
+    for (let s = 0; s < segs; s++) {
+      const a = pts[s];
+      const b = pts[s + 1];
+      const sDist = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+      const steps = Math.max(2, Math.ceil(sDist / block));
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const bx = Math.round((a.x + (b.x - a.x) * t) / block) * block;
+        const by = Math.round((a.y + (b.y - a.y) * t) / block) * block;
+        ctx.fillStyle = "#04050e";
+        ctx.fillRect(bx - Math.floor(block / 2) + 1, by - Math.floor(block / 2) + 1, block, block);
+        ctx.fillStyle = (k === 0 || k === steps || (s % 2 === 1 && k === Math.floor(steps / 2))) ? coreC : mainC;
+        ctx.fillRect(bx - Math.floor(block / 2), by - Math.floor(block / 2), block, block);
+      }
+    }
+    ctx.restore();
+  }
+
+  // Disegna il Nucleo Supernova al centro (vivo, elastico, elettrico e con sguardo direzionale!)
   function drawSupernovaCore(ctx, cx, cy, heat, timeMs, exploding, opts) {
     const o = opts || {};
     const mode = o.mode || "normal"; // normal | mega | freeze | turbo | critical | stealth | gold
     const dir = o.direction || 1;
     const speedMult = o.speedMult || 1.0;
+    const kickElapsed = typeof o.kickElapsedMs === "number" ? o.kickElapsedMs : -1;
+    const explodeElapsed = typeof o.explosionElapsedMs === "number"
+      ? o.explosionElapsedMs
+      : (exploding ? 250 : -1);
+
+    // Battito elastico "lub-dub" sincronizzato al calore
+    const beatFreq = mode === "freeze" ? 0.72 : (mode === "turbo" ? 2.65 : (0.95 + heat * 2.35));
+    const bp = ((timeMs * 0.001 * beatFreq) % 1 + 1) % 1;
+    const lub = bp < 0.16 ? Math.sin((bp / 0.16) * Math.PI) : 0;
+    const dub = (bp >= 0.23 && bp < 0.37) ? Math.sin(((bp - 0.23) / 0.14) * Math.PI) * 0.65 : 0;
+    const beat = lub + dub;
+    let coreSX = 1 + beat * (0.035 + heat * 0.075);
+    let coreSY = 1 + beat * (0.025 + heat * 0.055) - (bp >= 0.16 && bp < 0.23 ? 0.03 : 0);
+
+    // Pop reattivo al passaggio bomba
+    if (kickElapsed >= 0 && kickElapsed < 240) {
+      const kt = kickElapsed / 240;
+      const kPop = Math.sin(kt * Math.PI) * (1 - kt * 0.3);
+      coreSX *= (1 + kPop * 0.13);
+      coreSY *= (1 - kPop * 0.08);
+    }
+
+    // Sotto-fasi di detonazione (implosione -> super-espansione bianca/oro -> assestamento)
+    let isWhiteFlashBurst = false;
+    let showCracks = false;
+    if (exploding && explodeElapsed >= 0) {
+      if (explodeElapsed < 55) {
+        const u = explodeElapsed / 55;
+        coreSX = 1 - u * 0.28;
+        coreSY = 1 - u * 0.28;
+      } else if (explodeElapsed < 165) {
+        const u = (explodeElapsed - 55) / 110;
+        const swell = Math.sin(u * Math.PI * 0.65);
+        coreSX = 0.78 + swell * 0.58;
+        coreSY = 0.78 + swell * 0.58;
+        isWhiteFlashBurst = explodeElapsed < 155;
+      } else {
+        const u = Math.min(1, (explodeElapsed - 165) / 900);
+        const damp = Math.cos(u * Math.PI * 4) * (1 - u) * 0.12;
+        coreSX = 1 + damp;
+        coreSY = 1 - damp;
+        showCracks = explodeElapsed < 950;
+      }
+    }
 
     const pulseSpeed = mode === "freeze" ? 0.004 : (mode === "turbo" ? 0.018 : (0.006 + heat * 0.024));
     const pulse = Math.sin(timeMs * pulseSpeed);
-    const shakeAmp = (mode === "mega" && heat > 0.7) ? 6 : (heat > 0.45 ? heat * 7.5 : (mode === "turbo" ? 2.5 : 0));
+    const shakeAmp = exploding && explodeElapsed < 480
+      ? (1 - explodeElapsed / 480) * 9
+      : ((mode === "mega" && heat > 0.7) ? 6 : (heat > 0.45 ? heat * 7.5 : (mode === "turbo" ? 2.5 : 0)));
     const jitterX = shakeAmp > 0 ? Math.round((Math.random() - 0.5) * shakeAmp) : 0;
     const jitterY = shakeAmp > 0 ? Math.round((Math.random() - 0.5) * shakeAmp) : 0;
-    const x = Math.floor(cx + jitterX);
-    const y = Math.floor(cy + jitterY);
+    const x = 0;
+    const y = 0;
 
     const pal = resolveCoreTheme(heat, exploding, mode);
     const px = 4; // dimensione blocchi pixel
@@ -752,10 +845,12 @@
     const baseRadiusBlocks = Math.round(7 + heat * 3 + extraBlocks + pulse * 0.9);
 
     ctx.save();
+    ctx.translate(Math.floor(cx + jitterX), Math.floor(cy + jitterY));
+    ctx.scale(coreSX, coreSY);
 
     // Alone pixelato a gradini dietro al nucleo
     const haloPx = (baseRadiusBlocks + 6) * px;
-    ctx.fillStyle = pal.aura;
+    ctx.fillStyle = isWhiteFlashBurst ? "rgba(255, 255, 255, 0.45)" : pal.aura;
     ctx.fillRect(x - haloPx, y - Math.floor(haloPx * 0.65), haloPx * 2, Math.floor(haloPx * 1.3));
     ctx.fillRect(x - Math.floor(haloPx * 0.65), y - haloPx, Math.floor(haloPx * 1.3), haloPx * 2);
 
@@ -798,6 +893,22 @@
       }
     }
 
+    // Archi elettrici pixel tra la superficie della stella e l'anello gravitazionale
+    if (!exploding && (heat > 0.44 || mode === "turbo" || mode === "critical" || mode === "mega")) {
+      const arcStep = Math.floor(timeMs / 65);
+      const arcCount = (heat > 0.76 || mode === "critical" || mode === "mega") ? 4 : 2;
+      const rInner = baseRadiusBlocks * px - 2;
+      const rOuter = ringR + 4;
+      for (let aIdx = 0; aIdx < arcCount; aIdx++) {
+        const ang = stepHash(arcStep, aIdx * 7 + 3) * Math.PI * 2;
+        const x1 = Math.cos(ang) * rInner;
+        const y1 = Math.sin(ang) * rInner;
+        const x2 = Math.cos(ang + (stepHash(arcStep, aIdx * 13) - 0.5) * 0.45) * rOuter;
+        const y2 = Math.sin(ang + (stepHash(arcStep, aIdx * 13) - 0.5) * 0.45) * (rOuter * 0.78);
+        drawPixelLightningArc(ctx, x1, y1, x2, y2, 3, pal.spark, "#ffffff", arcStep * 17 + aIdx * 29);
+      }
+    }
+
     // Aculei solari / Raggi Quasar (si allungano col calore o brillano in Mega Domanda)
     const spikeLen = mode === "mega"
       ? Math.round(4 + Math.abs(pulse) * 3)
@@ -813,28 +924,68 @@
         const dist = baseRadiusBlocks + s;
         const sx = x + d[0] * dist * px;
         const sy = y + d[1] * dist * px;
-        ctx.fillStyle = s === maxS ? pal.spec : ((idx % 2 === 0) ? pal.core : pal.spark);
+        ctx.fillStyle = (isWhiteFlashBurst || s === maxS) ? pal.spec : ((idx % 2 === 0) ? pal.core : pal.spark);
         ctx.fillRect(sx - px / 2, sy - px / 2, px, px);
       }
     });
 
-    // Corpo circolare a griglia pixelata (4 fasce cromatiche + riflesso speculare pixel)
+    // Corpo circolare a griglia pixelata (4 fasce cromatiche + convezione plasma + riflesso)
     const r2 = baseRadiusBlocks * baseRadiusBlocks;
     for (let gx = -baseRadiusBlocks; gx <= baseRadiusBlocks; gx++) {
       for (let gy = -baseRadiusBlocks; gy <= baseRadiusBlocks; gy++) {
         const d2 = gx * gx + gy * gy;
         if (d2 <= r2) {
-          if (d2 > r2 * 0.78) ctx.fillStyle = pal.rim;
-          else if (d2 > r2 * 0.52) ctx.fillStyle = pal.outer;
-          else if (d2 > r2 * 0.22) ctx.fillStyle = pal.mid;
-          else ctx.fillStyle = pal.core;
+          if (isWhiteFlashBurst) {
+            ctx.fillStyle = d2 > r2 * 0.56 ? "#fff3b0" : "#ffffff";
+          } else {
+            const plasmaWave = (Math.sin(gx * 0.65 + timeMs * 0.004 * dir) + Math.cos(gy * 0.65 - timeMs * 0.003)) * 0.065;
+            const effRatio = (d2 / r2) + plasmaWave;
+            if (effRatio > 0.78) ctx.fillStyle = pal.rim;
+            else if (effRatio > 0.52) ctx.fillStyle = pal.outer;
+            else if (effRatio > 0.22) ctx.fillStyle = pal.mid;
+            else ctx.fillStyle = pal.core;
 
-          // Riflesso pixel in alto a sinistra
-          if (gx >= -5 && gx <= -3 && gy >= -6 && gy <= -4 && d2 <= r2 * 0.62) {
-            ctx.fillStyle = pal.spec;
+            // Riflesso pixel in alto a sinistra
+            if (gx >= -5 && gx <= -3 && gy >= -6 && gy <= -4 && d2 <= r2 * 0.62) {
+              ctx.fillStyle = pal.spec;
+            }
           }
           ctx.fillRect(x + gx * px - px / 2, y + gy * px - px / 2, px, px);
         }
+      }
+    }
+
+    // Crepe incandescenti post-esplosione sulla superficie
+    if (showCracks) {
+      const crackDirs = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+      const crackAlpha = Math.max(0.25, 1 - (explodeElapsed - 155) / 800);
+      ctx.save();
+      ctx.globalAlpha = crackAlpha;
+      crackDirs.forEach(function (cd, ci) {
+        for (let k = 2; k <= baseRadiusBlocks - 1; k++) {
+          const jag = (k + ci) % 2 === 0 ? 0 : 2;
+          ctx.fillStyle = k < baseRadiusBlocks - 2 ? "#fff3b0" : "#ff2a6d";
+          ctx.fillRect(cd[0] * k * 3 + jag - 1, cd[1] * k * 3 - 1, 3, 3);
+        }
+      });
+      ctx.restore();
+    }
+
+    // Sbuffi laterali di vapore ad alta pressione (heat > 0.76)
+    if (!exploding && heat > 0.76 && mode !== "freeze" && mode !== "stealth") {
+      for (let side = -1; side <= 1; side += 2) {
+        const vp = ((timeMs + (side > 0 ? 160 : 0)) % 320) / 320;
+        const vx0 = side * (baseRadiusBlocks * px + 6);
+        const vy0 = -10;
+        const vAlpha = Math.max(0, 1 - vp);
+        ctx.save();
+        ctx.globalAlpha = vAlpha;
+        for (let pf = 0; pf < 3; pf++) {
+          const dist = vp * 16 + pf * 4;
+          ctx.fillStyle = pf === 0 ? "#ffe45e" : "#e2e8f0";
+          ctx.fillRect(Math.round(vx0 + side * dist) - 2, Math.round(vy0 - vp * 8 - pf * 2), 4, 4);
+        }
+        ctx.restore();
       }
     }
 
@@ -850,99 +1001,360 @@
       ctx.fillRect(x + 16, y - baseRadiusBlocks * px - 14, 6, 6);
     }
 
+    // Sguardo direzionale verso il giocatore attivo & blink naturale
+    const lx = Math.max(-1, Math.min(1, o.lookX || 0));
+    const ly = Math.max(-1, Math.min(1, o.lookY || 0));
+    const fx = x + Math.round(lx * 3);
+    const fy = y + Math.round(ly * 2.5);
+    const pupX = Math.round(lx * 1.6);
+    const pupY = Math.round(ly * 1.4);
+    const coreBlink = !exploding && heat < 0.42 && mode === "normal" && (((timeMs % 4300) + 4300) % 4300 > 4160);
+
     // Espressione facciale pixel sul Nucleo Supernova!
     ctx.fillStyle = "#060712";
     if (exploding || heat > 0.82) {
       // Occhi X _ X nel panico!
-      ctx.fillRect(x - 14, y - 8, 4, 4);
-      ctx.fillRect(x - 6, y - 8, 4, 4);
-      ctx.fillRect(x - 10, y - 4, 4, 4);
-      ctx.fillRect(x - 14, y, 4, 4);
-      ctx.fillRect(x - 6, y, 4, 4);
+      ctx.fillRect(fx - 14, fy - 8, 4, 4);
+      ctx.fillRect(fx - 6, fy - 8, 4, 4);
+      ctx.fillRect(fx - 10, fy - 4, 4, 4);
+      ctx.fillRect(fx - 14, fy, 4, 4);
+      ctx.fillRect(fx - 6, fy, 4, 4);
 
-      ctx.fillRect(x + 6, y - 8, 4, 4);
-      ctx.fillRect(x + 14, y - 8, 4, 4);
-      ctx.fillRect(x + 10, y - 4, 4, 4);
-      ctx.fillRect(x + 6, y, 4, 4);
-      ctx.fillRect(x + 14, y, 4, 4);
+      ctx.fillRect(fx + 6, fy - 8, 4, 4);
+      ctx.fillRect(fx + 14, fy - 8, 4, 4);
+      ctx.fillRect(fx + 10, fy - 4, 4, 4);
+      ctx.fillRect(fx + 6, fy, 4, 4);
+      ctx.fillRect(fx + 14, fy, 4, 4);
 
-      ctx.fillRect(x - 8, y + 9, 16, 7);
+      ctx.fillRect(fx - 8, fy + 9, 16, 7);
       ctx.fillStyle = "#ff2a6d";
-      ctx.fillRect(x - 4, y + 11, 8, 3);
+      ctx.fillRect(fx - 4, fy + 11, 8, 3);
     } else if (mode === "mega") {
       // Occhi stellari ★ _ ★ nitidi da Jackpot!
       ctx.fillStyle = "#160729";
-      ctx.fillRect(x - 15, y - 7, 10, 10);
-      ctx.fillRect(x + 5, y - 7, 10, 10);
+      ctx.fillRect(fx - 15, fy - 7, 10, 10);
+      ctx.fillRect(fx + 5, fy - 7, 10, 10);
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x - 11, y - 6, 2, 8);
-      ctx.fillRect(x - 14, y - 3, 8, 2);
-      ctx.fillRect(x - 12, y - 4, 4, 4);
-      ctx.fillRect(x + 9, y - 6, 2, 8);
-      ctx.fillRect(x + 6, y - 3, 8, 2);
-      ctx.fillRect(x + 8, y - 4, 4, 4);
+      ctx.fillRect(fx - 11 + pupX, fy - 6 + pupY, 2, 8);
+      ctx.fillRect(fx - 14 + pupX, fy - 3 + pupY, 8, 2);
+      ctx.fillRect(fx - 12 + pupX, fy - 4 + pupY, 4, 4);
+      ctx.fillRect(fx + 9 + pupX, fy - 6 + pupY, 2, 8);
+      ctx.fillRect(fx + 6 + pupX, fy - 3 + pupY, 8, 2);
+      ctx.fillRect(fx + 8 + pupX, fy - 4 + pupY, 4, 4);
       // Sorriso entusiasta
       ctx.fillStyle = "#160729";
-      ctx.fillRect(x - 8, y + 7, 16, 3);
-      ctx.fillRect(x - 6, y + 10, 12, 3);
+      ctx.fillRect(fx - 8, fy + 7, 16, 3);
+      ctx.fillRect(fx - 6, fy + 10, 12, 3);
       ctx.fillStyle = "#ff5470";
-      ctx.fillRect(x - 4, y + 10, 8, 2);
+      ctx.fillRect(fx - 4, fy + 10, 8, 2);
     } else if (mode === "stealth") {
       // Visore radar tattico
       ctx.fillStyle = "#04060f";
-      ctx.fillRect(x - 16, y - 6, 32, 9);
+      ctx.fillRect(fx - 16, fy - 6, 32, 9);
       const scanX = Math.round(Math.sin(timeMs * 0.005) * 10);
       ctx.fillStyle = "#ff3370";
-      ctx.fillRect(x + scanX - 3, y - 4, 6, 5);
+      ctx.fillRect(fx + scanX - 3, fy - 4, 6, 5);
       ctx.fillStyle = "#04060f";
-      ctx.fillRect(x - 6, y + 9, 12, 3);
+      ctx.fillRect(fx - 6, fy + 9, 12, 3);
     } else if (mode === "freeze") {
       // Occhi infreddoliti e bocca tremante
-      ctx.fillRect(x - 13, y - 4, 8, 4);
-      ctx.fillRect(x + 5, y - 4, 8, 4);
+      ctx.fillRect(fx - 13, fy - 4, 8, 4);
+      ctx.fillRect(fx + 5, fy - 4, 8, 4);
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x - 11, y - 4, 3, 2);
-      ctx.fillRect(x + 7, y - 4, 3, 2);
+      ctx.fillRect(fx - 11 + pupX, fy - 4 + pupY, 3, 2);
+      ctx.fillRect(fx + 7 + pupX, fy - 4 + pupY, 3, 2);
       ctx.fillStyle = "#060712";
-      ctx.fillRect(x - 8, y + 8, 4, 3);
-      ctx.fillRect(x - 4, y + 6, 4, 3);
-      ctx.fillRect(x, y + 8, 4, 3);
-      ctx.fillRect(x + 4, y + 6, 4, 3);
+      ctx.fillRect(fx - 8, fy + 8, 4, 3);
+      ctx.fillRect(fx - 4, fy + 6, 4, 3);
+      ctx.fillRect(fx, fy + 8, 4, 3);
+      ctx.fillRect(fx + 4, fy + 6, 4, 3);
     } else if (mode === "turbo" || mode === "critical") {
       // Sopracciglia aggrottate > _ < da boss arcade!
-      ctx.fillRect(x - 14, y - 8, 5, 3);
-      ctx.fillRect(x - 9, y - 6, 5, 3);
-      ctx.fillRect(x + 9, y - 8, 5, 3);
-      ctx.fillRect(x + 4, y - 6, 5, 3);
-      ctx.fillRect(x - 12, y - 3, 6, 6);
-      ctx.fillRect(x + 6, y - 3, 6, 6);
+      ctx.fillRect(fx - 14, fy - 8, 5, 3);
+      ctx.fillRect(fx - 9, fy - 6, 5, 3);
+      ctx.fillRect(fx + 9, fy - 8, 5, 3);
+      ctx.fillRect(fx + 4, fy - 6, 5, 3);
+      ctx.fillRect(fx - 12, fy - 3, 6, 6);
+      ctx.fillRect(fx + 6, fy - 3, 6, 6);
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x - 10, y - 2, 3, 3);
-      ctx.fillRect(x + 8, y - 2, 3, 3);
+      ctx.fillRect(fx - 10 + pupX, fy - 2 + pupY, 3, 3);
+      ctx.fillRect(fx + 8 + pupX, fy - 2 + pupY, 3, 3);
       ctx.fillStyle = "#060712";
-      ctx.fillRect(x - 8, y + 8, 16, 4);
+      ctx.fillRect(fx - 8, fy + 8, 16, 4);
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x - 6, y + 8, 3, 2);
-      ctx.fillRect(x + 3, y + 8, 3, 2);
+      ctx.fillRect(fx - 6, fy + 8, 3, 2);
+      ctx.fillRect(fx + 3, fy + 8, 3, 2);
     } else {
-      // Occhi pixel vigili
-      ctx.fillRect(x - 12, y - 6, 6, 8);
-      ctx.fillRect(x + 6, y - 6, 6, 8);
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x - 11, y - 5, 3, 3);
-      ctx.fillRect(x + 7, y - 5, 3, 3);
+      // Occhi pixel vigili che seguono il giocatore di turno (con blink naturale)
+      if (coreBlink) {
+        ctx.fillRect(fx - 12, fy - 2, 6, 2);
+        ctx.fillRect(fx + 6, fy - 2, 6, 2);
+      } else {
+        ctx.fillRect(fx - 12, fy - 6, 6, 8);
+        ctx.fillRect(fx + 6, fy - 6, 6, 8);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(fx - 11 + pupX, fy - 4 + pupY, 3, 3);
+        ctx.fillRect(fx + 7 + pupX, fy - 4 + pupY, 3, 3);
+      }
 
       ctx.fillStyle = "#060712";
       if (heat > 0.45) {
         // Bocca tesa a zig-zag + goccia di sudore pixel!
-        ctx.fillRect(x - 8, y + 8, 4, 4);
-        ctx.fillRect(x - 4, y + 6, 4, 4);
-        ctx.fillRect(x, y + 8, 4, 4);
-        ctx.fillRect(x + 4, y + 6, 4, 4);
+        ctx.fillRect(fx - 8, fy + 8, 4, 4);
+        ctx.fillRect(fx - 4, fy + 6, 4, 4);
+        ctx.fillRect(fx, fy + 8, 4, 4);
+        ctx.fillRect(fx + 4, fy + 6, 4, 4);
         ctx.fillStyle = "#67e8f9";
-        ctx.fillRect(x + 17, y - 10 + Math.floor((timeMs * 0.015) % 6), 4, 6);
+        ctx.fillRect(fx + 17, fy - 10 + Math.floor((timeMs * 0.015) % 6), 4, 6);
       } else {
-        ctx.fillRect(x - 6, y + 7, 12, 3);
+        ctx.fillRect(fx - 6, fy + 7, 12, 3);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // ==================== RAID BOSS 2D PIXEL-ART A 3 FASI EVOLUTIVE ====================
+  function drawRaidBossCore(ctx, cx, cy, timeMs, bossOpts) {
+    const o = bossOpts || {};
+    const phase = o.phase >= 3 ? 3 : (o.phase === 2 ? 2 : 1);
+    const heat = Math.max(0, Math.min(1, o.heat || 0));
+    const hitElapsed = typeof o.hitElapsedMs === "number" ? o.hitElapsedMs : -1;
+    const isHit = hitElapsed >= 0 && hitElapsed < 340;
+    const hitFlashWhite = hitElapsed >= 0 && hitElapsed < 135 && (Math.floor(hitElapsed / 35) % 2 === 0);
+    const defeated = !!o.defeated;
+    const explodeElapsed = typeof o.explodeElapsedMs === "number" ? o.explodeElapsedMs : -1;
+
+    const pal = phase === 3
+      ? {
+          armorDark: "#1f020b",
+          armorMid: "#881337",
+          armorRim: "#e11d48",
+          coreGlow: "#fff3b0",
+          accent: "#ff2a6d",
+          eye: "#ffe45e",
+          aura: "rgba(255, 42, 109, 0.28)"
+        }
+      : (phase === 2
+        ? {
+            armorDark: "#3b0764",
+            armorMid: "#7c2d12",
+            armorRim: "#ea580c",
+            coreGlow: "#ff9f1c",
+            accent: "#ffe45e",
+            eye: "#ff3370",
+            aura: "rgba(255, 159, 28, 0.24)"
+          }
+        : {
+            armorDark: "#1e1b4b",
+            armorMid: "#3730a3",
+            armorRim: "#4f46e5",
+            coreGlow: "#38bdf8",
+            accent: "#c084fc",
+            eye: "#38bdf8",
+            aura: "rgba(79, 70, 229, 0.22)"
+          });
+
+    // Rinculo direzionale + squash su colpo ricevuto
+    let bx = cx;
+    let by = cy;
+    let scaleX = 1 + Math.sin(timeMs * (phase >= 3 ? 0.014 : 0.006)) * (phase >= 3 ? 0.05 : 0.025);
+    let scaleY = 1 - Math.sin(timeMs * (phase >= 3 ? 0.014 : 0.006)) * (phase >= 3 ? 0.03 : 0.02);
+    if (isHit) {
+      const ht = hitElapsed / 340;
+      const recoil = Math.sin(Math.min(1, ht * 1.7) * Math.PI) * (1 - ht * 0.45) * 11;
+      bx += Math.round((o.hitDirX || 0) * recoil + (Math.random() - 0.5) * (1 - ht) * 5);
+      by += Math.round((o.hitDirY || 0) * recoil + (Math.random() - 0.5) * (1 - ht) * 5);
+      const sq = Math.sin(Math.min(1, ht * 2.2) * Math.PI) * (1 - ht);
+      scaleX *= (1 + sq * 0.16);
+      scaleY *= (1 - sq * 0.14);
+    } else if (defeated && explodeElapsed >= 0 && explodeElapsed < 600) {
+      bx += Math.round((Math.random() - 0.5) * 8);
+      by += Math.round((Math.random() - 0.5) * 8);
+    } else if (phase >= 3) {
+      bx += Math.round((Math.random() - 0.5) * 2.4);
+      by += Math.round((Math.random() - 0.5) * 2.4);
+    }
+
+    const px = 4;
+    const rBlocks = 10;
+
+    ctx.save();
+    ctx.translate(Math.round(bx), Math.round(by));
+    ctx.scale(scaleX, scaleY);
+
+    // Alone di energia del Boss
+    const halo = 56;
+    ctx.fillStyle = hitFlashWhite ? "rgba(255, 255, 255, 0.35)" : pal.aura;
+    ctx.fillRect(-halo, -Math.floor(halo * 0.65), halo * 2, Math.floor(halo * 1.3));
+    ctx.fillRect(-Math.floor(halo * 0.65), -halo, Math.floor(halo * 1.3), halo * 2);
+
+    // Archi elettrici Boss (Fase 2: 2 archi arancioni; Fase 3: 4 archi cremisi/bianchi)
+    if (!defeated && phase >= 2) {
+      const arcStep = Math.floor(timeMs / 65);
+      const aCnt = phase >= 3 ? 4 : 2;
+      for (let i = 0; i < aCnt; i++) {
+        const ang = stepHash(arcStep, i * 9 + phase * 3) * Math.PI * 2;
+        const r1 = 34;
+        const r2 = 52;
+        drawPixelLightningArc(
+          ctx,
+          Math.cos(ang) * r1,
+          Math.sin(ang) * r1 * 0.78,
+          Math.cos(ang + 0.3) * r2,
+          Math.sin(ang + 0.3) * r2 * 0.78,
+          3,
+          pal.accent,
+          "#ffffff",
+          arcStep * 23 + i * 31
+        );
+      }
+    }
+
+    // Piastre-scudo / Lame orbitali rotanti attorno al Boss (dentro 52px per non coprire badge/domanda!)
+    const spinBase = phase >= 3 ? 0.0044 : (phase === 2 ? 0.0030 : 0.0018);
+    const orbitCount = phase === 1 ? 4 : (phase === 2 ? 6 : 8);
+    const orbitRx = phase === 1 ? 49 : (phase === 2 ? 50 : 52);
+    const orbitRy = Math.round(orbitRx * 0.76);
+    for (let k = 0; k < orbitCount; k++) {
+      const ka = (k / orbitCount) * Math.PI * 2 + timeMs * spinBase;
+      const kx = Math.round(Math.cos(ka) * orbitRx);
+      const ky = Math.round(Math.sin(ka) * orbitRy);
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(kx - 7, ky - 5, 14, 10);
+      if (hitFlashWhite) {
+        ctx.fillStyle = "#ffffff";
+      } else if (phase === 1) {
+        ctx.fillStyle = k % 2 === 0 ? pal.armorRim : pal.accent;
+      } else if (phase === 2) {
+        ctx.fillStyle = k % 2 === 0 ? "#ff9f1c" : "#ffe45e";
+      } else {
+        ctx.fillStyle = k % 2 === 0 ? "#ff2a6d" : "#fff3b0";
+      }
+      if (phase === 1) {
+        ctx.fillRect(kx - 6, ky - 4, 12, 8);
+        ctx.fillStyle = hitFlashWhite ? "#ffffff" : pal.coreGlow;
+        ctx.fillRect(kx - 2, ky - 2, 4, 4);
+      } else {
+        // Lama dentata
+        ctx.fillRect(kx - 6, ky - 3, 12, 6);
+        ctx.fillRect(kx - 3, ky - 6, 6, 12);
+      }
+    }
+
+    // Secondo anello interno controrotante in Fase 3
+    if (phase >= 3) {
+      for (let m = 0; m < 6; m++) {
+        const ma = (m / 6) * Math.PI * 2 - timeMs * 0.0052;
+        const mx = Math.round(Math.cos(ma) * 42);
+        const my = Math.round(Math.sin(ma) * 32);
+        ctx.fillStyle = hitFlashWhite ? "#ffffff" : (m % 2 === 0 ? "#ffe45e" : "#ff2a6d");
+        ctx.fillRect(mx - 3, my - 3, 6, 6);
+      }
+    }
+
+    // Corna corazzate / corona demoniaca superiore (compatte per non toccare la domanda)
+    const hornH = phase === 1 ? 3 : (phase === 2 ? 4 : 5);
+    for (let side = -1; side <= 1; side += 2) {
+      for (let h = 0; h < hornH; h++) {
+        const hx = side * (16 + h * 4);
+        const hy = -28 - h * 4;
+        ctx.fillStyle = "#04050e";
+        ctx.fillRect(hx - 3, hy - 3, 8, 8);
+        ctx.fillStyle = hitFlashWhite
+          ? "#ffffff"
+          : (h === hornH - 1 ? pal.coreGlow : (h >= hornH - 2 ? pal.accent : pal.armorDark));
+        ctx.fillRect(hx - 2, hy - 2, 6, 6);
+      }
+    }
+
+    // Corpo ottagonale corazzato a blocchi pixel
+    for (let gx = -rBlocks; gx <= rBlocks; gx++) {
+      for (let gy = -rBlocks + 1; gy <= rBlocks - 1; gy++) {
+        const manh = Math.abs(gx) + Math.abs(gy);
+        const d2 = gx * gx + gy * gy;
+        if (d2 > 82 || manh > 13) continue;
+        if (hitFlashWhite) {
+          ctx.fillStyle = "#ffffff";
+        } else if (phase >= 3 && d2 <= 22) {
+          // Nucleo bianco-oro esposto nella corazza squarciata!
+          ctx.fillStyle = d2 <= 9 ? "#ffffff" : (d2 <= 15 ? "#fff3b0" : "#ff2a6d");
+        } else if (d2 > 60 || manh >= 12) {
+          ctx.fillStyle = pal.armorRim;
+        } else if (d2 > 34) {
+          ctx.fillStyle = pal.armorMid;
+        } else {
+          ctx.fillStyle = pal.armorDark;
+        }
+        ctx.fillRect(gx * px - 2, gy * px - 2, px, px);
+      }
+    }
+
+    // Vene di magma luminose (Fase 2 & Fase 3)
+    if (!hitFlashWhite && phase >= 2) {
+      const cracks = phase >= 3
+        ? [[-6, -4], [-4, -2], [6, -4], [4, -2], [-6, 4], [-3, 3], [6, 4], [3, 3]]
+        : [[-6, -2], [-4, 0], [6, -2], [4, 0], [-5, 4], [5, 4]];
+      const pulseC = Math.floor(timeMs / 160) % 2 === 0;
+      cracks.forEach(function (cr, idx) {
+        ctx.fillStyle = (idx + (pulseC ? 1 : 0)) % 2 === 0 ? "#ffe45e" : pal.accent;
+        ctx.fillRect(cr[0] * px - 2, cr[1] * px - 2, px, px);
+      });
+    }
+
+    // Volto espressivo del Boss (sguardo verso il giocatore attivo, o smorfia di dolore > 0 < se colpito)
+    const lx = Math.max(-1, Math.min(1, o.lookX || 0));
+    const ly = Math.max(-1, Math.min(1, o.lookY || 0));
+    const fx = Math.round(lx * 2.5);
+    const fy = Math.round(ly * 2);
+    const pupX = Math.round(lx * 1.5);
+    const pupY = Math.round(ly * 1.2);
+
+    if (defeated || isHit) {
+      // Smorfia di dolore / shock (> 0 <)
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(-16, -8, 10, 4);
+      ctx.fillRect(-12, -4, 10, 4);
+      ctx.fillRect(-16, 0, 10, 4);
+      ctx.fillRect(6, -8, 10, 4);
+      ctx.fillRect(2, -4, 10, 4);
+      ctx.fillRect(6, 0, 10, 4);
+      ctx.fillStyle = hitFlashWhite ? "#ff2a6d" : "#ffffff";
+      ctx.fillRect(-8, 8, 16, 10);
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(-5, 10, 10, 6);
+    } else {
+      // 3° occhio frontale del Quasar aperto sulla fronte in Fase 3!
+      if (phase >= 3) {
+        ctx.fillStyle = "#04050e";
+        ctx.fillRect(-4, -22, 8, 12);
+        ctx.fillStyle = hitFlashWhite ? "#ffffff" : "#ffe45e";
+        ctx.fillRect(-3, -20, 6, 8);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(-1 + Math.round(lx), -18 + Math.round(ly), 2, 4);
+      }
+      // Occhi obliqui minacciosi che seguono il giocatore
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(fx - 17, fy - 9, 12, 8);
+      ctx.fillRect(fx + 5, fy - 9, 12, 8);
+      ctx.fillStyle = hitFlashWhite ? "#04050e" : pal.eye;
+      ctx.fillRect(fx - 15, fy - 7, 9, 5);
+      ctx.fillRect(fx + 6, fy - 7, 9, 5);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(fx - 12 + pupX, fy - 6 + pupY, 3, 3);
+      ctx.fillRect(fx + 9 + pupX, fy - 6 + pupY, 3, 3);
+
+      // Bocca dentata a fauci (si allarga da Fase 1 a Fase 3!)
+      const mouthW = phase >= 3 ? 26 : (phase === 2 ? 22 : 18);
+      const mouthH = phase >= 3 ? 10 : (phase === 2 ? 8 : 6);
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(fx - Math.floor(mouthW / 2), fy + 8, mouthW, mouthH);
+      ctx.fillStyle = pal.coreGlow;
+      ctx.fillRect(fx - Math.floor(mouthW / 2) + 2, fy + 10, mouthW - 4, mouthH - 4);
+      // Zanne superiori e inferiori pixelate
+      ctx.fillStyle = "#ffffff";
+      for (let tx = -Math.floor(mouthW / 2) + 3; tx <= Math.floor(mouthW / 2) - 5; tx += 6) {
+        ctx.fillRect(fx + tx, fy + 8, 3, 3);
       }
     }
 
@@ -1128,6 +1540,8 @@
     drawPixelHeart: drawPixelHeart,
     drawBrokenHeartHalf: drawBrokenHeartHalf,
     drawSupernovaCore: drawSupernovaCore,
+    drawRaidBossCore: drawRaidBossCore,
+    drawPixelLightningArc: drawPixelLightningArc,
     setStarfieldMood: setStarfieldMood,
     initStarfield: initStarfield
   };

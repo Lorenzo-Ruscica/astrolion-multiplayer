@@ -900,10 +900,24 @@
     ghostBeams: [],
     bossBeams: [],
     bossHitUntil: 0,
+    bossHitAt: -99999,
+    bossHitDirX: 0,
+    bossHitDirY: 0,
+    lastRenderedBossPhase: 1,
     passBolt: null,
     flashColor: "#ffffff",
     flashAlpha: 0,
     explodingUntil: 0,
+    explodingAt: -99999,
+    explodingDuration: 0,
+    coreKickAt: -99999,
+    coreLookX: 0,
+    coreLookY: 0,
+    hitStopUntil: -99999,
+    coreFlares: [],
+    explosionDebris: [],
+    detonationArcs: [],
+    scheduledBursts: [],
     lastResultSummary: null,
     seatReactions: Object.create(null),
     heartPieces: [],
@@ -5177,7 +5191,23 @@
     });
 
     if (anyDamaged) {
-      arenaFx.explodingUntil = Date.now() + 900;
+      const tMega = fxNowMs();
+      arenaFx.explodingAt = tMega;
+      arenaFx.explodingDuration = 950;
+      arenaFx.explodingUntil = tMega + 950;
+      victims.forEach(function (v) {
+        if (v.shieldBlocked) return;
+        const vIdx = m.players.findIndex(function (pl) { return pl.id === v.id; });
+        if (vIdx !== -1) {
+          if (arenaFx.detonationArcs.length >= 6) arenaFx.detonationArcs.shift();
+          arenaFx.detonationArcs.push({
+            targetIdx: vIdx,
+            color: "#ffe45e",
+            startAt: tMega,
+            duration: 280
+          });
+        }
+      });
       if (profile.settings.shake) {
         const stage = $("orbital-stage-wrap");
         stage.classList.remove("screen-shake");
@@ -5186,6 +5216,7 @@
       }
     }
 
+    arenaFx.coreKickAt = fxNowMs();
     window.AstroAudio.playModifier("jackpot");
     if (myVictimInfo && myVictimInfo.eliminated) {
       window.AstroAudio.playEliminated();
@@ -5201,10 +5232,20 @@
     if (typeof ev.bossPhase === "number") m.bossPhase = ev.bossPhase;
 
     if (ev.raidBossDmg > 0) {
-      arenaFx.bossHitUntil = Date.now() + 450;
+      const tHit = fxNowMs();
+      arenaFx.bossHitAt = tHit;
+      arenaFx.bossHitUntil = tHit + 450;
+      if (winnerIdx !== -1) {
+        const wSeat = getSeatCoords(winnerIdx, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+        const hdx = geo.cx - wSeat.x;
+        const hdy = geo.cy - wSeat.y;
+        const hLen = Math.max(1, Math.hypot(hdx, hdy));
+        arenaFx.bossHitDirX = hdx / hLen;
+        arenaFx.bossHitDirY = hdy / hLen;
+      }
       triggerBossBarHitFlash();
       if (winnerIdx !== -1) {
-        arenaFx.bossBeams.push({ fromIdx: winnerIdx, color: "#ffe45e", life: 28, maxLife: 28 });
+        arenaFx.bossBeams.push({ fromIdx: winnerIdx, color: "#ffe45e", tier: 120, life: 28, maxLife: 28 });
         if (is3DRenderActive()) window.AstroVoxel3D.triggerBeam(winnerIdx, -1, "#ffe45e", 28);
       }
       arenaFx.floatingTexts.push({ x: geo.cx, y: geo.cy - 24, dy: 0, text: "🌟 -" + ev.raidBossDmg + " HP!", color: "#ffe45e", big: true, life: 64 });
@@ -5330,9 +5371,23 @@
     arenaFx.ghostBeams = [];
     arenaFx.bossBeams = [];
     arenaFx.bossHitUntil = 0;
+    arenaFx.bossHitAt = -99999;
+    arenaFx.bossHitDirX = 0;
+    arenaFx.bossHitDirY = 0;
+    arenaFx.lastRenderedBossPhase = (room && room.match && room.match.bossPhase) || 1;
     arenaFx.passBolt = null;
     arenaFx.flashAlpha = 0;
     arenaFx.explodingUntil = 0;
+    arenaFx.explodingAt = -99999;
+    arenaFx.explodingDuration = 0;
+    arenaFx.coreKickAt = -99999;
+    arenaFx.coreLookX = 0;
+    arenaFx.coreLookY = 0;
+    arenaFx.hitStopUntil = -99999;
+    arenaFx.coreFlares = [];
+    arenaFx.explosionDebris = [];
+    arenaFx.detonationArcs = [];
+    arenaFx.scheduledBursts = [];
     arenaFx.seatReactions = Object.create(null);
     arenaFx.heartPieces = [];
     arenaFx.shieldShards = [];
@@ -5814,6 +5869,7 @@
       tier: ev.tier || 10
     };
     arenaFx.passBolt = passBoltData;
+    arenaFx.coreKickAt = fxNowMs();
     if (is3DRenderActive()) window.AstroVoxel3D.triggerPassBolt(passBoltData);
 
     const popupTag = ev.tier >= 100
@@ -5936,9 +5992,17 @@
     }
 
     if (ev.bossDmg > 0) {
-      arenaFx.bossHitUntil = Date.now() + 340;
+      const tHit = fxNowMs();
+      const fromSeatB = getSeatCoords(ev.fromIndex, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+      const bdx = geo.cx - fromSeatB.x;
+      const bdy = geo.cy - fromSeatB.y;
+      const bLen = Math.max(1, Math.hypot(bdx, bdy));
+      arenaFx.bossHitAt = tHit;
+      arenaFx.bossHitUntil = tHit + 340;
+      arenaFx.bossHitDirX = bdx / bLen;
+      arenaFx.bossHitDirY = bdy / bLen;
       triggerBossBarHitFlash();
-      arenaFx.bossBeams.push({ fromIdx: ev.fromIndex, color: tierCol, life: 22, maxLife: 22 });
+      arenaFx.bossBeams.push({ fromIdx: ev.fromIndex, color: tierCol, tier: ev.tier || 10, life: 22, maxLife: 22 });
       if (is3DRenderActive()) {
         window.AstroVoxel3D.triggerBeam(ev.fromIndex, -1, tierCol, 22);
         window.AstroVoxel3D.spawnFloatingTextAtSeat(
@@ -5958,8 +6022,28 @@
         big: ev.tier >= 60,
         life: 52
       });
+
+      // Transizione di fase del Boss: esplosione di corazza spettacolare!
+      if (!ev.bossDefeated && (m.bossPhase || 1) > (arenaFx.lastRenderedBossPhase || 1)) {
+        const phaseCol = m.bossPhase >= 3 ? "#ff3370" : "#ff9f1c";
+        arenaFx.lastRenderedBossPhase = m.bossPhase;
+        triggerMultistageExplosion({ cx: geo.cx, cy: geo.cy, tint: phaseCol, isPhaseBreak: true });
+        spawnShockwave(geo.cx, geo.cy, "#ffffff", 190, 9.5, 4);
+        spawnShockwave(geo.cx, geo.cy, phaseCol, 310, 8.2, 5);
+        triggerArenaFlash(phaseCol, 0.26);
+      }
+
       if (ev.bossDefeated) {
-        arenaFx.explodingUntil = Date.now() + 2100;
+        const t0 = fxNowMs();
+        arenaFx.explodingAt = t0;
+        arenaFx.explodingDuration = 2200;
+        arenaFx.explodingUntil = t0 + 2200;
+        arenaFx.scheduledBursts.push(
+          { triggerAt: t0 + 110, ox: -22, oy: -16, tint: "#ff9f1c", isPhaseBreak: true },
+          { triggerAt: t0 + 250, ox: 24, oy: 14, tint: "#ff3370", isPhaseBreak: true },
+          { triggerAt: t0 + 400, ox: 0, oy: -18, tint: "#ffe45e", isBossDefeat: true }
+        );
+        triggerMultistageExplosion({ cx: geo.cx, cy: geo.cy, tint: "#ffe45e", isBossDefeat: true });
         spawnSupernovaParticles("#ffe45e");
         triggerArenaFlash("#ffe45e", 0.42);
         window.AstroAudio.playExplosion();
@@ -6125,9 +6209,19 @@
 
     const geo = getArenaGeometry();
     if (ev.shieldBlocked) {
-      arenaFx.explodingUntil = Date.now() + 700;
+      const tBlk = fxNowMs();
+      arenaFx.explodingAt = tBlk;
+      arenaFx.explodingDuration = 700;
+      arenaFx.explodingUntil = tBlk + 700;
       if (victimIdx !== -1) {
         const vSeat = getSeatCoords(victimIdx, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+        if (arenaFx.detonationArcs.length >= 6) arenaFx.detonationArcs.shift();
+        arenaFx.detonationArcs.push({
+          targetIdx: victimIdx,
+          color: "#12f29d",
+          startAt: tBlk,
+          duration: 260
+        });
         spawnShieldShatterFX(victimIdx);
         spawnShockwave(vSeat.x, vSeat.y, "#12f29d", 220, 8.5, 4);
         spawnShockwave(vSeat.x, vSeat.y, "#22e6ff", 150, 6.0, 4);
@@ -6137,8 +6231,19 @@
       triggerArenaFlash("#12f29d", 0.24);
       window.AstroAudio.playModifier("heal");
     } else {
-      arenaFx.explodingUntil = Date.now() + 1900;
+      const tPop = fxNowMs();
+      arenaFx.explodingAt = tPop;
+      arenaFx.explodingDuration = 1900;
+      arenaFx.explodingUntil = tPop + 1900;
+      triggerMultistageExplosion({
+        cx: geo.cx,
+        cy: geo.cy,
+        tint: dmg >= 2 ? "#ffe45e" : "#ff3370",
+        victimIdx: victimIdx,
+        isCritical: dmg >= 2
+      });
       spawnSupernovaParticles();
+      spawnShockwave(geo.cx, geo.cy, "#ffffff", 210, 14.0, 4);
       spawnShockwave(geo.cx, geo.cy, "#ff3370", 390, 11.0, 5);
       spawnShockwave(geo.cx, geo.cy, "#ffc425", 280, 7.8, 4);
       triggerArenaFlash("#ff3370", 0.36);
@@ -6883,6 +6988,90 @@
     return { w: w, h: h, cx: cx, cy: cy, rx: rx, ry: ry, scale: scale, gapHalf: gapHalf, compact: scale < 0.92 };
   }
 
+  function triggerMultistageExplosion(opts) {
+    if (is3DRenderActive()) return;
+    const o = opts || {};
+    const geo = getArenaGeometry();
+    const ox = typeof o.cx === "number" ? o.cx : geo.cx;
+    const oy = typeof o.cy === "number" ? o.cy : geo.cy;
+    const tint = o.tint || (o.isCritical ? "#ffe45e" : "#ff3370");
+    const tNow = fxNowMs();
+
+    // Micro Hit-Stop arcade (65ms) per dare vero peso all'impatto
+    if (!o.isPhaseBreak) {
+      arenaFx.hitStopUntil = Math.max(arenaFx.hitStopUntil || -99999, tNow + 65);
+    }
+
+    // Cross-flare centrale a 8 punte pixelate
+    if (arenaFx.coreFlares.length >= 12) arenaFx.coreFlares.shift();
+    arenaFx.coreFlares.push({
+      x: ox,
+      y: oy,
+      color: tint,
+      startAt: tNow,
+      duration: o.isBossDefeat ? 420 : (o.isPhaseBreak ? 300 : 280),
+      maxLen: o.isBossDefeat ? 135 : (o.isCritical ? 110 : 88)
+    });
+
+    // Detriti solidi rotanti con scia 2-step
+    const debrisCount = o.isBossDefeat ? 26 : (o.isPhaseBreak ? 16 : 20);
+    const dCols = [tint, "#ffe45e", "#ff9f1c", "#ff2a6d", "#94a3b8"];
+    for (let i = 0; i < debrisCount; i++) {
+      if (arenaFx.explosionDebris.length >= 40) arenaFx.explosionDebris.shift();
+      const ang = (i / debrisCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const spd = (o.isBossDefeat ? 3.2 : 2.5) + Math.random() * 5.2;
+      const life = 36 + Math.floor(Math.random() * 19);
+      arenaFx.explosionDebris.push({
+        x: ox,
+        y: oy,
+        prevX: ox,
+        prevY: oy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 0.8,
+        drag: 0.94,
+        grav: 0.06,
+        shape: i % 3,
+        rotStep: i % 4,
+        rotTimer: 0,
+        color: dCols[i % dCols.length],
+        coreColor: "#fff3b0",
+        life: life,
+        maxLife: life
+      });
+    }
+
+    // Sbuffi di fumo cosmico che salgono e svaniscono dolcemente
+    const smokeCols = ["#312e81", "#334155", "#4c1d95"];
+    for (let sm = 0; sm < 10; sm++) {
+      if (arenaFx.particles.length >= 165) arenaFx.particles.shift();
+      const sAng = Math.random() * Math.PI * 2;
+      const sDist = 6 + Math.random() * 24;
+      const sLife = 36 + Math.floor(Math.random() * 22);
+      arenaFx.particles.push({
+        x: ox + Math.cos(sAng) * sDist,
+        y: oy + Math.sin(sAng) * sDist,
+        vx: Math.cos(sAng) * (0.4 + Math.random() * 0.7),
+        vy: -(0.6 + Math.random() * 0.7),
+        size: 7 + (sm % 4),
+        color: smokeCols[sm % smokeCols.length],
+        isSmoke: true,
+        life: sLife,
+        maxLife: sLife
+      });
+    }
+
+    // Fulmine di detonazione direzionale dal centro verso il Pod della vittima
+    if (typeof o.victimIdx === "number" && o.victimIdx >= 0) {
+      if (arenaFx.detonationArcs.length >= 6) arenaFx.detonationArcs.shift();
+      arenaFx.detonationArcs.push({
+        targetIdx: o.victimIdx,
+        color: o.isCritical ? "#ffe45e" : "#ff3370",
+        startAt: tNow,
+        duration: 280
+      });
+    }
+  }
+
   function spawnSupernovaParticles(primaryTint) {
     if (is3DRenderActive()) {
       window.AstroVoxel3D.spawnSupernovaExplosion(primaryTint);
@@ -7286,6 +7475,23 @@
           }
         }
 
+        // Elabora eventuali scoppi a catena schedulati (es. sconfitta Raid Boss)
+        for (let sbi = arenaFx.scheduledBursts.length - 1; sbi >= 0; sbi--) {
+          const sb = arenaFx.scheduledBursts[sbi];
+          if (now >= sb.triggerAt) {
+            triggerMultistageExplosion({
+              cx: cx + (sb.ox || 0),
+              cy: cy + (sb.oy || 0),
+              tint: sb.tint || "#ffe45e",
+              isPhaseBreak: !!sb.isPhaseBreak,
+              isBossDefeat: !!sb.isBossDefeat
+            });
+            spawnShockwave(cx + (sb.ox || 0), cy + (sb.oy || 0), sb.tint || "#ffe45e", sb.isBossDefeat ? 360 : 210, 9.5, 4);
+            arenaFx.scheduledBursts.splice(sbi, 1);
+          }
+        }
+        const hitStopActive = now < (arenaFx.hitStopUntil || -99999);
+
         // ==================== 1. GRIGLIA TATTICA RADAR SPAZIALE PIXEL ====================
         const radarCol = coreMode === "mega"
           ? "rgba(255, 228, 94, 0.09)"
@@ -7561,11 +7767,12 @@
           if (bt.life <= 0) arenaFx.boltTrail.splice(bi, 1);
         }
 
-        // ==================== 6. ONDE D'URTO PIXELATE ====================
+        // ==================== 6. ONDE D'URTO STRATIFICATE ====================
         for (let si = arenaFx.shockwaves.length - 1; si >= 0; si--) {
           const sw = arenaFx.shockwaves[si];
-          sw.r += sw.speed;
-          const alpha = Math.max(0, 1 - sw.r / sw.maxR);
+          if (!hitStopActive) sw.r += sw.speed;
+          const progress = sw.r / Math.max(1, sw.maxR);
+          const alpha = Math.max(0, 1 - progress);
           const dots = 28;
           const bpx = sw.px || 4;
           ctx.fillStyle = sw.color;
@@ -7574,71 +7781,176 @@
             const a = (d / dots) * Math.PI * 2;
             const sx = Math.round((sw.x + Math.cos(a) * sw.r) / bpx) * bpx;
             const sy = Math.round((sw.y + Math.sin(a) * sw.r * 0.78) / bpx) * bpx;
+            ctx.fillStyle = (progress < 0.30 && d % 2 === 0) ? "#ffffff" : sw.color;
             ctx.fillRect(sx - Math.floor(bpx / 2), sy - Math.floor(bpx / 2), bpx, bpx);
+          }
+          // Cresta bianca interna nei primi 30% di espansione
+          if (progress < 0.30) {
+            ctx.fillStyle = "#ffffff";
+            ctx.globalAlpha = (1 - progress / 0.30) * 0.75;
+            const innerR = Math.max(10, sw.r * 0.84);
+            for (let d2 = 0; d2 < 20; d2++) {
+              const a2 = (d2 / 20) * Math.PI * 2;
+              const ix = Math.round((sw.x + Math.cos(a2) * innerR) / 3) * 3;
+              const iy = Math.round((sw.y + Math.sin(a2) * innerR * 0.78) / 3) * 3;
+              ctx.fillRect(ix - 1, iy - 1, 3, 3);
+            }
           }
           ctx.globalAlpha = 1;
           if (sw.r >= sw.maxR) arenaFx.shockwaves.splice(si, 1);
         }
 
-        // ==================== 7. NUCLEO SUPERNOVA CENTRALE REATTIVO ====================
-        const isExploding = Date.now() < arenaFx.explodingUntil;
+        // ==================== 6b. FULMINI DI DETONAZIONE CENTRO -> VITTIMA ====================
+        for (let dai = arenaFx.detonationArcs.length - 1; dai >= 0; dai--) {
+          const da = arenaFx.detonationArcs[dai];
+          const du = (now - da.startAt) / da.duration;
+          if (du >= 1) {
+            arenaFx.detonationArcs.splice(dai, 1);
+            continue;
+          }
+          if (da.targetIdx >= 0 && da.targetIdx < total) {
+            const vSeatD = getSeatCoords(da.targetIdx, total, cx, cy, rx, ry);
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, 1 - du);
+            window.AstroSprites.drawPixelLightningArc(
+              ctx,
+              cx,
+              cy,
+              vSeatD.x,
+              vSeatD.y,
+              4,
+              da.color || "#ff3370",
+              "#ffffff",
+              Math.floor(now / 45) * 19 + dai * 37
+            );
+            ctx.restore();
+          }
+        }
+
+        // ==================== 7. NUCLEO SUPERNOVA / RAID BOSS CENTRALE ====================
+        // Interpolazione morbida dello sguardo verso il giocatore attivo
+        let goalLX = 0;
+        let goalLY = 0;
+        if ((m.phase === "TURN" || m.phase === "MOD_INTRO") && total > 0) {
+          const lookDX = holderSeat.x - cx;
+          const lookDY = holderSeat.y - cy;
+          const lookLen = Math.max(1, Math.hypot(lookDX, lookDY));
+          goalLX = lookDX / lookLen;
+          goalLY = lookDY / lookLen;
+        } else if (m.phase === "MEGA_RACE") {
+          goalLX = Math.cos(now * 0.004);
+          goalLY = Math.sin(now * 0.004);
+        }
+        arenaFx.coreLookX = (arenaFx.coreLookX || 0) + (goalLX - (arenaFx.coreLookX || 0)) * 0.18;
+        arenaFx.coreLookY = (arenaFx.coreLookY || 0) + (goalLY - (arenaFx.coreLookY || 0)) * 0.18;
+
+        const explodeElapsed = now - (arenaFx.explodingAt || -99999);
+        const isExploding = explodeElapsed >= 0 && explodeElapsed < (arenaFx.explodingDuration || 0);
+        const kickElapsed = now - (arenaFx.coreKickAt || -99999);
         const coreScale = Math.max(0.56, Math.min(1.0, arenaScale));
+
         ctx.save();
-        if (coreScale < 0.98) {
-          ctx.translate(cx, cy);
-          ctx.scale(coreScale, coreScale);
+        ctx.translate(cx, cy);
+        if (coreScale < 0.98) ctx.scale(coreScale, coreScale);
+        if (m.gameMode === "raid") {
+          window.AstroSprites.drawRaidBossCore(ctx, 0, 0, now, {
+            phase: m.bossPhase || 1,
+            hpRatio: m.bossMaxHp > 0 ? (m.bossHp / m.bossMaxHp) : 1,
+            heat: displayHeat,
+            hitElapsedMs: now - (arenaFx.bossHitAt || -99999),
+            hitDirX: arenaFx.bossHitDirX || 0,
+            hitDirY: arenaFx.bossHitDirY || 0,
+            defeated: m.phase === "BOSS_DEFEATED" || (typeof m.bossHp === "number" && m.bossHp <= 0),
+            explodeElapsedMs: isExploding ? explodeElapsed : -1,
+            lookX: arenaFx.coreLookX,
+            lookY: arenaFx.coreLookY
+          });
+        } else {
           window.AstroSprites.drawSupernovaCore(ctx, 0, 0, displayHeat, now, isExploding, {
             mode: coreMode,
             direction: dir,
-            speedMult: effectiveSpd
-          });
-        } else {
-          window.AstroSprites.drawSupernovaCore(ctx, cx, cy, displayHeat, now, isExploding, {
-            mode: coreMode,
-            direction: dir,
-            speedMult: effectiveSpd
+            speedMult: effectiveSpd,
+            lookX: arenaFx.coreLookX,
+            lookY: arenaFx.coreLookY,
+            kickElapsedMs: kickElapsed,
+            explosionElapsedMs: isExploding ? explodeElapsed : -1
           });
         }
         ctx.restore();
 
-        // Volto & Aura Boss Supernova in modalità Raid Boss Co-op!
-        if (m.gameMode === "raid") {
-          const bossHit = now < (arenaFx.bossHitUntil || 0);
-          const bossShakeX = bossHit ? Math.round((Math.random() - 0.5) * 8) : 0;
-          const bossShakeY = bossHit ? Math.round((Math.random() - 0.5) * 8) : 0;
-          const bossSz = Math.round(52 * coreScale);
-          if (m.bossPhase >= 2) {
-            const auraR = Math.round((46 + Math.sin(now * 0.012) * 5) * coreScale);
-            ctx.strokeStyle = m.bossPhase >= 3 ? "#ff3370" : "#ff9f1c";
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.arc(cx, cy, auraR, 0, Math.PI * 2);
-            ctx.stroke();
+        // Cross-flare centrale di detonazione (8 punte pixelate bianco/oro)
+        for (let cfi = arenaFx.coreFlares.length - 1; cfi >= 0; cfi--) {
+          const cf = arenaFx.coreFlares[cfi];
+          const fu = (now - cf.startAt) / cf.duration;
+          if (fu >= 1) {
+            arenaFx.coreFlares.splice(cfi, 1);
+            continue;
           }
-          window.AstroIcons.drawCanvasIcon(ctx, "boss_core", cx + bossShakeX, cy + bossShakeY, bossSz);
-          if (bossHit) {
-            ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
-            ctx.fillRect(cx - Math.round(bossSz / 2), cy - Math.round(bossSz / 2), bossSz, bossSz);
+          const grow = fu < 0.28 ? (fu / 0.28) : (1 - (fu - 0.28) / 0.72);
+          const fLen = Math.round(cf.maxLen * Math.max(0.15, grow));
+          const fThick = Math.max(2, Math.round((fu < 0.3 ? 10 : 8 * (1 - fu))));
+          ctx.save();
+          ctx.translate(Math.round(cf.x), Math.round(cf.y));
+          ctx.globalAlpha = Math.max(0, fu < 0.3 ? 1 : (1 - (fu - 0.3) / 0.7));
+          // Punte cardinali
+          ctx.fillStyle = cf.color;
+          ctx.fillRect(-fLen, -Math.floor(fThick / 2), fLen * 2, fThick);
+          ctx.fillRect(-Math.floor(fThick / 2), -fLen, fThick, fLen * 2);
+          // Punte diagonali a blocchetti
+          const diagLen = Math.round(fLen * 0.62);
+          for (let ds = 8; ds <= diagLen; ds += 6) {
+            ctx.fillRect(ds - 2, ds - 2, 5, 5);
+            ctx.fillRect(-ds - 2, ds - 2, 5, 5);
+            ctx.fillRect(ds - 2, -ds - 2, 5, 5);
+            ctx.fillRect(-ds - 2, -ds - 2, 5, 5);
           }
+          // Nucleo bianco accecante
+          ctx.fillStyle = "#ffffff";
+          const iLen = Math.round(fLen * 0.55);
+          const iTh = Math.max(2, Math.floor(fThick * 0.55));
+          ctx.fillRect(-iLen, -Math.floor(iTh / 2), iLen * 2, iTh);
+          ctx.fillRect(-Math.floor(iTh / 2), -iLen, iTh, iLen * 2);
+          ctx.restore();
         }
 
-        // Raggi Laser Giocatore -> Boss Supernova (Raid Co-op)
+        // Raggi Laser Giocatore -> Boss Supernova potenziati (muzzle flash + onda + slash X d'impatto)
         for (let bbi = arenaFx.bossBeams.length - 1; bbi >= 0; bbi--) {
           const bb = arenaFx.bossBeams[bbi];
           bb.life--;
           const pFrom = getSeatCoords(bb.fromIdx, total, cx, cy, rx, ry);
           const alpha = Math.max(0, bb.life / bb.maxLife);
+          const dxB = cx - pFrom.x;
+          const dyB = cy - pFrom.y;
+          const lenB = Math.max(1, Math.hypot(dxB, dyB));
+          const perpBX = -dyB / lenB;
+          const perpBY = dxB / lenB;
           ctx.save();
           ctx.globalAlpha = alpha;
-          const bSteps = 14;
-          for (let s = 0; s <= bSteps; s++) {
+          // Muzzle flash a croce sul Pod di partenza
+          const mSize = Math.round(8 + alpha * 8);
+          ctx.fillStyle = bb.color;
+          ctx.fillRect(Math.round(pFrom.x) - mSize, Math.round(pFrom.y) - 3, mSize * 2, 6);
+          ctx.fillRect(Math.round(pFrom.x) - 3, Math.round(pFrom.y) - mSize, 6, mSize * 2);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(Math.round(pFrom.x) - 4, Math.round(pFrom.y) - 4, 8, 8);
+          // Fascio sinusoidale con anima bianca
+          const bSteps = 18;
+          for (let s = 1; s < bSteps; s++) {
             const u = s / bSteps;
-            const lx = Math.round(pFrom.x + (cx - pFrom.x) * u);
-            const ly = Math.round(pFrom.y + (cy - pFrom.y) * u);
+            const wave = Math.sin(u * Math.PI * 3 - now * 0.04) * 5 * Math.sin(u * Math.PI);
+            const lx = Math.round(pFrom.x + dxB * u + perpBX * wave);
+            const ly = Math.round(pFrom.y + dyB * u + perpBY * wave);
             ctx.fillStyle = bb.color;
             ctx.fillRect(lx - 4, ly - 4, 8, 8);
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(lx - 2, ly - 2, 4, 4);
+          }
+          // Slash d'impatto a X pixelata sulla corazza del Boss
+          const xSpan = Math.round(10 + (1 - alpha) * 14);
+          for (let xs = -xSpan; xs <= xSpan; xs += 4) {
+            ctx.fillStyle = xs === 0 ? "#ffffff" : bb.color;
+            ctx.fillRect(cx + xs - 2, cy + xs - 2, 5, 5);
+            ctx.fillRect(cx + xs - 2, cy - xs - 2, 5, 5);
           }
           ctx.restore();
           if (bb.life <= 0) arenaFx.bossBeams.splice(bbi, 1);
@@ -8390,18 +8702,74 @@
           }
         }
 
-        // ==================== 9. PARTICELLE ESPLOSIONI / SCINTILLE ====================
+        // ==================== 9. PARTICELLE ESPLOSIONI, DETRITI ROTANTI & FUMO ====================
+        for (let di = arenaFx.explosionDebris.length - 1; di >= 0; di--) {
+          const db = arenaFx.explosionDebris[di];
+          if (!hitStopActive) {
+            db.prevX = db.x;
+            db.prevY = db.y;
+            db.x += db.vx;
+            db.y += db.vy;
+            db.vx *= db.drag;
+            db.vy = db.vy * db.drag + db.grav;
+            db.rotTimer++;
+            if (db.rotTimer >= 4) {
+              db.rotTimer = 0;
+              db.rotStep = (db.rotStep + 1) % 4;
+            }
+            db.life--;
+          }
+          const dAlpha = db.life < 14 ? Math.max(0, db.life / 14) : 1;
+          ctx.save();
+          ctx.globalAlpha = dAlpha * 0.45;
+          ctx.fillStyle = db.coreColor;
+          ctx.fillRect(Math.round(db.prevX) - 1, Math.round(db.prevY) - 1, 3, 3);
+          ctx.globalAlpha = dAlpha;
+          ctx.translate(Math.round(db.x), Math.round(db.y));
+          ctx.rotate(db.rotStep * (Math.PI / 2));
+          ctx.fillStyle = "#04050e";
+          if (db.shape === 1) {
+            ctx.fillRect(-4, -2, 9, 5);
+            ctx.fillStyle = db.life > db.maxLife - 6 ? "#ffffff" : db.color;
+            ctx.fillRect(-4, -2, 8, 4);
+          } else if (db.shape === 2) {
+            ctx.fillRect(-3, -3, 7, 7);
+            ctx.fillStyle = db.life > db.maxLife - 6 ? "#ffffff" : db.color;
+            ctx.fillRect(-3, -3, 6, 3);
+            ctx.fillRect(-3, 0, 3, 3);
+          } else {
+            ctx.fillRect(-3, -3, 7, 7);
+            ctx.fillStyle = db.life > db.maxLife - 6 ? "#ffffff" : db.color;
+            ctx.fillRect(-3, -3, 6, 6);
+          }
+          ctx.restore();
+          if (db.life <= 0) arenaFx.explosionDebris.splice(di, 1);
+        }
+
         for (let i = arenaFx.particles.length - 1; i >= 0; i--) {
           const pt = arenaFx.particles[i];
-          pt.x += pt.vx;
-          pt.y += pt.vy;
-          pt.vx *= 0.95;
-          pt.vy *= 0.95;
-          pt.life--;
-          ctx.fillStyle = "#04050e";
-          ctx.fillRect(Math.round(pt.x) + 1, Math.round(pt.y) + 1, pt.size, pt.size);
-          ctx.fillStyle = pt.color;
-          ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+          if (!hitStopActive) {
+            pt.x += pt.vx;
+            pt.y += pt.vy;
+            if (!pt.isSmoke) {
+              pt.vx *= 0.95;
+              pt.vy *= 0.95;
+            }
+            pt.life--;
+          }
+          if (pt.isSmoke) {
+            const smAlpha = Math.max(0, (pt.life / (pt.maxLife || 40)) * 0.55);
+            ctx.save();
+            ctx.globalAlpha = smAlpha;
+            ctx.fillStyle = pt.color;
+            ctx.fillRect(Math.round(pt.x - pt.size / 2), Math.round(pt.y - pt.size / 2), pt.size, pt.size);
+            ctx.restore();
+          } else {
+            ctx.fillStyle = "#04050e";
+            ctx.fillRect(Math.round(pt.x) + 1, Math.round(pt.y) + 1, pt.size, pt.size);
+            ctx.fillStyle = pt.color;
+            ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+          }
           if (pt.life <= 0) arenaFx.particles.splice(i, 1);
         }
 
@@ -9670,11 +10038,13 @@
           if (tr.life <= 0) trail.splice(ti, 1);
         }
 
-        // Nucleo Supernova centrale vivo
+        // Nucleo Supernova centrale vivo (con sguardo verso il Pod attivo!)
         window.AstroSprites.drawSupernovaCore(ctx, cx, cy, demoHeat, now, false, {
           mode: demoMode,
           direction: 1,
-          speedMult: demoMode === "turbo" ? 1.55 : 1.0
+          speedMult: demoMode === "turbo" ? 1.55 : 1.0,
+          lookX: isPassing ? 0 : (activeSide === 0 ? -1 : 1),
+          lookY: 0
         });
 
         // Pod Sinistro (Il tuo Avatar attivo)
