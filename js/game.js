@@ -843,7 +843,7 @@
   const MOD_ROUND_INTRO_MS = 3000;
   const MOD_MID_INTRO_MS = 2200;
   const MEGA_INTRO_MS = 3500;
-  const MEGA_DURATION_MS = 22000;
+  const MEGA_DURATION_MS = 7000;
   const MEGA_CHANCE = 0.08; // raro: 8% a ogni round dal 2° in poi (max 1 a partita)
 
   function cancelMegaBots() {
@@ -2789,8 +2789,8 @@
       const knowChance = sk === "hard" ? 0.34 : (sk === "easy" ? 0.10 : 0.20);
       if (Math.random() > knowChance) return;
 
-      const minDelay = sk === "hard" ? 9500 : (sk === "easy" ? 14500 : 11500);
-      const maxDelay = sk === "hard" ? 17500 : (sk === "easy" ? 20500 : 19200);
+      const minDelay = sk === "hard" ? 3200 : (sk === "easy" ? 4800 : 4000);
+      const maxDelay = sk === "hard" ? 5800 : (sk === "easy" ? 6600 : 6300);
       const delayMs = Math.round(minDelay + Math.random() * (maxDelay - minDelay));
 
       const t = setTimeout(function () {
@@ -7121,7 +7121,7 @@
             const gx = Math.round((cx + Math.cos(ga) * 64) / 3) * 3;
             const gy = Math.round((cy + Math.sin(ga) * 56) / 3) * 3;
             if (gd < litDots) {
-              ctx.fillStyle = (m.megaRemainingSec <= 5) ? "#ff3370" : "#ffe45e";
+              ctx.fillStyle = (m.megaRemainingSec <= 3) ? "#ff3370" : "#ffe45e";
               ctx.fillRect(gx - 2, gy - 2, 4, 4);
             } else {
               ctx.fillStyle = "rgba(255, 228, 94, 0.16)";
@@ -7305,14 +7305,14 @@
         let hasPrimaryBottomBadge = false;
         if (m.phase === "MEGA_RACE") {
           hasPrimaryBottomBadge = true;
-          const secLeft = typeof m.megaRemainingSec === "number" ? m.megaRemainingSec : 22;
+          const secLeft = typeof m.megaRemainingSec === "number" ? m.megaRemainingSec : Math.ceil(MEGA_DURATION_MS / 1000);
           const megaText = "🌟 " + secLeft + "s";
           ctx.font = "bold 13px Silkscreen, monospace";
           const mw = Math.ceil(window.AstroIcons.measureCanvasTextWithIcons(ctx, megaText, 16)) + 20;
-          drawPixelPodBox(ctx, cx, cy + coreBadgeOff1, mw, 24, "rgba(18, 10, 36, 0.96)", secLeft <= 5 ? "#ff3370" : "#ffe45e", "#ffffff", 3);
+          drawPixelPodBox(ctx, cx, cy + coreBadgeOff1, mw, 24, "rgba(18, 10, 36, 0.96)", secLeft <= 3 ? "#ff3370" : "#ffe45e", "#ffffff", 3);
           window.AstroIcons.drawCanvasTextWithIcons(ctx, megaText, cx, cy + coreBadgeOff1 + 5, {
             iconSize: 16,
-            fillStyle: secLeft <= 5 ? "#ff7aa3" : "#ffe45e"
+            fillStyle: secLeft <= 3 ? "#ff7aa3" : "#ffe45e"
           });
         } else if (m.isEscalating || (m.modSpeedMult && m.modSpeedMult !== 1.0)) {
           hasPrimaryBottomBadge = true;

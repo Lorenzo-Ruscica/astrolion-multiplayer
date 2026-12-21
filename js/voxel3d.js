@@ -3377,8 +3377,12 @@
                       ? "#df57f7"
                       : "#4c6ef5")))))));
 
+      const megaTotalMs = (m._fuseTotalMs && m._fuseTotalMs > 0) ? m._fuseTotalMs : 7000;
+      const megaRemMs = (typeof m._fuseRemainingMs === "number" && m._fuseRemainingMs > 0)
+        ? m._fuseRemainingMs
+        : ((m.megaRemainingSec || 0) * 1000);
       const megaRatio = isMega
-        ? Math.max(0, Math.min(1, ((m.megaRemainingSec || 0) * 1000) / 22000))
+        ? Math.max(0, Math.min(1, megaRemMs / megaTotalMs))
         : 0;
 
       updateCoreVisuals(now, dispHeat, coreMode, dir, effSpd, isRaid, m.bossPhase || 1, megaRatio, isMega);
