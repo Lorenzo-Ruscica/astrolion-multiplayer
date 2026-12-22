@@ -1818,6 +1818,9 @@
       if (pkt.modSpeedMult) room.match.modSpeedMult = pkt.modSpeedMult;
       if (pkt.direction) room.match.direction = pkt.direction;
       if (typeof pkt.megaRemainingSec === "number") room.match.megaRemainingSec = pkt.megaRemainingSec;
+      if (typeof pkt.stasisMs === "number") {
+        room.match.stasisUntilLocal = pkt.stasisMs > 60 ? (Date.now() + pkt.stasisMs) : 0;
+      }
     } else if (pkt.type === "MODIFIER_SYNC" && room.match) {
       room.match.modifiersEnabled = !!pkt.modifiersEnabled;
       room.match.activeModifier = pkt.activeModifier || null;
@@ -3098,7 +3101,12 @@
       isEscalating: room.settings.fuse === "escalating",
       _fuseTotalMs: fuseMs,
       _fuseRemainingMs: fuseMs,
-      heat: 0.08
+      heat: 0.08,
+      lastSenderId: null,
+      radarJamTargetId: null,
+      stasisUntilMs: 0,
+      stasisUntilLocal: 0,
+      recycleActiveForId: null
     };
 
     // Assegna subito 1 potere casuale a ogni giocatore per il Round 1 (se Poteri attivi)
@@ -3395,7 +3403,11 @@
       activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
       ghostOffer: m.ghostOffer ? JSON.parse(JSON.stringify(m.ghostOffer)) : null,
       isEscalating: !!m.isEscalating,
-      heat: m.heat
+      heat: m.heat,
+      lastSenderId: m.lastSenderId || null,
+      radarJamTargetId: m.radarJamTargetId || null,
+      stasisUntilLocal: m.stasisUntilLocal || 0,
+      recycleActiveForId: m.recycleActiveForId || null
     };
   }
 
@@ -3444,9 +3456,18 @@
       const spd = m.speedMult || 1.0;
       const modSpd = m.modSpeedMult || 1.0;
       const bossSpd = m.gameMode === "raid" ? (m.bossPhase >= 3 ? 1.28 : (m.bossPhase === 2 ? 1.14 : 1.0)) : 1.0;
-      m._fuseRemainingMs -= dt * spd * modSpd * bossSpd;
-      const rawRatio = 1 - Math.max(0, m._fuseRemainingMs) / Math.max(6000, m._fuseTotalMs);
-      m.heat = Math.max(0.08, Math.min(0.98, rawRatio));
+      const stasisRem = Math.max(0, (m.stasisUntilMs || 0) - now);
+      if (stasisRem > 0) {
+        m.stasisUntilLocal = m.stasisUntilMs;
+      } else {
+        if (m.stasisUntilMs) {
+          m.stasisUntilMs = 0;
+          m.stasisUntilLocal = 0;
+        }
+        m._fuseRemainingMs -= dt * spd * modSpd * bossSpd;
+        const rawRatio = 1 - Math.max(0, m._fuseRemainingMs) / Math.max(6000, m._fuseTotalMs);
+        m.heat = Math.max(0.08, Math.min(0.98, rawRatio));
+      }
 
       netSyncAccum += dt;
       if (netSyncAccum >= 220) {
@@ -3457,7 +3478,8 @@
           holderId: m.holderId,
           speedMult: spd,
           modSpeedMult: modSpd,
-          direction: m.direction || 1
+          direction: m.direction || 1,
+          stasisMs: stasisRem
         });
       }
 
@@ -3466,20 +3488,37 @@
         return;
       }
 
-      // I Bot usano tatticamente il proprio Potere quando la miccia scotta (se Poteri attivi)
-      if (m.powersEnabled && m.heat >= 0.72) {
+      // I Bot usano tatticamente il proprio Potere quando la miccia scotta (o fuori turno per Disturbo Radar)
+      if (m.powersEnabled) {
         const holder = m.players[m.holderIndex];
         const turnKey = m.sequenceNum + ":" + m.passesInSeq;
-        if (holder && holder.isBot && holder.alive && !holder.powerUsed && m._botPowerCheckedKey !== turnKey) {
+        if (m.heat >= 0.72 && holder && holder.isBot && holder.alive && !holder.powerUsed && m._botPowerCheckedKey !== turnKey) {
           m._botPowerCheckedKey = turnKey;
           const pid = holder.powerId;
+          const aliveCntBot = m.players.filter(function (pl) { return pl.alive; }).length;
           const canBotUse =
             (pid === "shield_burst" && !holder.shield) ||
             pid === "time_boost" ||
             pid === "skip_turn" ||
-            pid === "flip_dir";
+            pid === "flip_dir" ||
+            pid === "bounce_back" ||
+            (pid === "glacial_stasis" && stasisRem <= 0) ||
+            pid === "reroll_question" ||
+            (pid === "orbital_chaos" && aliveCntBot >= 3);
           if (canBotUse && Math.random() < 0.45) {
             hostProcessPowerUse(holder.id);
+          }
+        } else if (m.heat >= 0.35 && m.heat <= 0.78 && holder && holder.alive && m.radarJamTargetId !== holder.id && m._botOffTurnPowerKey !== turnKey) {
+          m._botOffTurnPowerKey = turnKey;
+          const jammerBot = m.players.find(function (pl) {
+            if (!pl.isBot || !pl.alive || pl.powerUsed || pl.id === holder.id) return false;
+            if (pl.powerId !== "radar_jam") return false;
+            if (m.gameMode === "raid") return false;
+            if (m.gameMode === "teams" && pl.team === holder.team) return false;
+            return true;
+          });
+          if (jammerBot && Math.random() < 0.34) {
+            hostProcessPowerUse(jammerBot.id);
           }
         }
       }
@@ -3497,13 +3536,17 @@
       });
       return map;
     }
+    const aliveCountForRoll = m.players.filter(function (pl) { return pl.alive; }).length;
     m.players.forEach(function (p) {
       if (!p.alive) {
         p.powerId = null;
         p.powerUsed = true;
         return;
       }
-      const nextId = window.AstroExtras.pickRandomPowerId(p.powerId);
+      const nextId = window.AstroExtras.pickRandomPowerId(p.powerId, {
+        gameMode: m.gameMode || "ffa",
+        aliveCount: aliveCountForRoll
+      });
       p.powerId = nextId;
       p.powerUsed = false; // 1 solo utilizzo valido in questo round; se non usato viene sostituito al prossimo!
       map[p.id] = nextId;
@@ -3671,6 +3714,16 @@
       if (playerId === window.AstroNet.peerId) showToast("Usabile solo nel tuo turno!");
       return;
     }
+    if (pw.offTurnOnly && isHolder) {
+      if (playerId === window.AstroNet.peerId) showToast("Usabile solo quando la bomba è di un altro pilota!");
+      return;
+    }
+    if (pw.notInRaid && m.gameMode === "raid") return;
+    const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
+    if (pw.minAlive && aliveCount < pw.minAlive) {
+      if (playerId === window.AstroNet.peerId) showToast("Servono almeno " + pw.minAlive + " piloti in vita!");
+      return;
+    }
 
     if (pw.id === "shield_burst") {
       if (player.shield) {
@@ -3739,13 +3792,15 @@
     }
 
     if (pw.id === "skip_turn") {
-      const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
       if (aliveCount < 2) return;
       if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
       const useRand = !!(m.activeModifier && m.activeModifier.id === "random_target");
       const nextIdx = useRand
         ? pickRandomAliveIndex(pIdx)
         : getNextAliveIndex(pIdx, m.direction || 1, 1);
+      m.lastSenderId = player.id;
+      m.radarJamTargetId = null;
+      m.recycleActiveForId = null;
       m.holderIndex = nextIdx;
       m.holderId = m.players[nextIdx].id;
       m.liveTypingText = "";
@@ -3760,6 +3815,8 @@
         powerId: pw.id,
         nextHolderIndex: nextIdx,
         nextHolderId: m.holderId,
+        clearTurnStates: true,
+        passKind: "skip",
         trailId: player.trail || "classic",
         icon: pw.emoji,
         color: pw.color,
@@ -3802,6 +3859,231 @@
           hintText: hint
         });
       }
+      return;
+    }
+
+    if (pw.id === "radar_jam") {
+      const targetHolder = m.players[m.holderIndex];
+      if (!targetHolder || !targetHolder.alive || targetHolder.id === player.id) return;
+      if (m.gameMode === "teams" && targetHolder.team === player.team) {
+        if (playerId === window.AstroNet.peerId) showToast("Non puoi sabotare un compagno di squadra!");
+        return;
+      }
+      if (m.radarJamTargetId === targetHolder.id) {
+        if (playerId === window.AstroNet.peerId) showToast("Il radar di questo pilota è già disturbato!");
+        return;
+      }
+      m.radarJamTargetId = targetHolder.id;
+      player.powerUsed = true;
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        jamTargetId: targetHolder.id,
+        targetIndex: m.holderIndex,
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " DISTURBA il radar di " + escapeHtml(targetHolder.name) + "!",
+        floatText: "📡 DISTURBO!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+      return;
+    }
+
+    if (pw.id === "bounce_back") {
+      if (aliveCount < 2) return;
+      if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+      let targetIdx = -1;
+      if (m.lastSenderId && m.lastSenderId !== player.id) {
+        const sIdx = m.players.findIndex(function (pl) { return pl.id === m.lastSenderId && pl.alive; });
+        if (sIdx !== -1) targetIdx = sIdx;
+      }
+      if (targetIdx === -1) {
+        targetIdx = getNextAliveIndex(pIdx, -(m.direction || 1), 1);
+      }
+      if (targetIdx === pIdx) targetIdx = getNextAliveIndex(pIdx, m.direction || 1, 1);
+      const targetPlayer = m.players[targetIdx];
+      m.lastSenderId = player.id;
+      m.radarJamTargetId = null;
+      m.recycleActiveForId = null;
+      m.holderIndex = targetIdx;
+      m.holderId = targetPlayer.id;
+      m.liveTypingText = "";
+      m.passesInSeq = (m.passesInSeq || 0) + 1;
+      player.powerUsed = true;
+
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        nextHolderIndex: targetIdx,
+        nextHolderId: m.holderId,
+        clearTurnStates: true,
+        passKind: "boomerang",
+        trailId: player.trail || "classic",
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " RIMBALZA la bomba a " + escapeHtml(targetPlayer.name) + "!",
+        floatText: "🪃 RIMBALZO!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+      scheduleBotIfNeeded();
+      return;
+    }
+
+    if (pw.id === "reroll_question") {
+      if (cancelActiveBotFn) { cancelActiveBotFn(); cancelActiveBotFn = null; }
+      const newCat = pickNextCategory(m.categoryId);
+      if (!newCat) return;
+      m.categoryId = newCat.id;
+      m.prompt = newCat.prompt;
+      m.usedCanonicalMap = Object.create(null);
+      m.usedWordsList = [];
+      m.liveTypingText = "";
+      m.recycleActiveForId = null;
+      if (m._fuseRemainingMs < 3500) {
+        m._fuseRemainingMs = 3500;
+        const rawR = 1 - Math.max(0, m._fuseRemainingMs) / Math.max(6000, m._fuseTotalMs || 14000);
+        m.heat = Math.max(0.08, Math.min(0.98, rawR));
+      }
+      if (m.activeModifier) {
+        const nStats = getCategoryModifierStats(newCat.id);
+        if (m.activeModifier.id === "growing_len") {
+          m.activeModifier.minLen = 0;
+          m.activeModifier.lastLen = 0;
+          m.activeModifier.maxCap = Math.max(6, nStats.growingMaxLen || 8);
+          m.activeModifier.desc = "Ogni risposta deve essere lunga almeno quanto la precedente!";
+        } else if (m.activeModifier.id === "forbid_letter") {
+          const fl = nStats.forbidLetters && nStats.forbidLetters[0];
+          if (fl) {
+            m.activeModifier.letter = fl;
+            m.activeModifier.title = "VIETATA LA «" + fl.toUpperCase() + "»";
+            m.activeModifier.desc = "Nessuna risposta può iniziare con la lettera «" + fl.toUpperCase() + "»!";
+          } else {
+            m.activeModifier = null;
+          }
+        } else if (m.activeModifier.id === "must_contain_char") {
+          const rc = nStats.requiredChars && nStats.requiredChars[0];
+          if (rc) {
+            m.activeModifier.requiredChar = rc;
+            m.activeModifier.title = "DEVE CONTENERE «" + rc.toUpperCase() + "»";
+            m.activeModifier.desc = "Ogni risposta deve avere almeno una lettera «" + rc.toUpperCase() + "»!";
+          } else {
+            m.activeModifier = null;
+          }
+        }
+      }
+      player.powerUsed = true;
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        swappedCategory: { categoryId: newCat.id, prompt: newCat.prompt },
+        activeModifier: m.activeModifier ? Object.assign({}, m.activeModifier) : null,
+        heat: m.heat,
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " CAMBIA LA DOMANDA!",
+        floatText: "🔀 CAMBIA!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+      scheduleBotIfNeeded();
+      return;
+    }
+
+    if (pw.id === "glacial_stasis") {
+      if (m.stasisUntilMs && m.stasisUntilMs > Date.now()) {
+        if (playerId === window.AstroNet.peerId) showToast("La miccia è già in Stasi Glaciale!");
+        return;
+      }
+      const stasisDur = 4000;
+      m.stasisUntilMs = Date.now() + stasisDur;
+      m.stasisUntilLocal = m.stasisUntilMs;
+      player.powerUsed = true;
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        stasisMs: stasisDur,
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " CONGELA la miccia per 4 secondi!",
+        floatText: "🧊 STASI 4s!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+      return;
+    }
+
+    if (pw.id === "recycle_word") {
+      if (!m.usedWordsList || m.usedWordsList.length === 0) {
+        if (playerId === window.AstroNet.peerId) showToast("Nessuna parola usata da riciclare ancora!");
+        return;
+      }
+      if (m.recycleActiveForId === player.id) {
+        if (playerId === window.AstroNet.peerId) showToast("Parola Riciclata è già attiva per questo turno!");
+        return;
+      }
+      m.recycleActiveForId = player.id;
+      player.powerUsed = true;
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        recycleActiveForId: player.id,
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " attiva PAROLA RICICLATA (Jolly)!",
+        floatText: "★ RICICLO!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+      return;
+    }
+
+    if (pw.id === "orbital_chaos") {
+      if (aliveCount < 3) return;
+      const prevOrder = m.players.map(function (pl) { return pl.id; }).join(",");
+      const keepHolderId = m.holderId;
+      for (let tries = 0; tries < 6; tries++) {
+        shufflePlayersArray(m.players);
+        if (m.players.map(function (pl) { return pl.id; }).join(",") !== prevOrder) break;
+      }
+      const newHolderIdx = m.players.findIndex(function (pl) { return pl.id === keepHolderId; });
+      if (newHolderIdx !== -1) m.holderIndex = newHolderIdx;
+      const shuffledIds = m.players.map(function (pl) { return pl.id; });
+      const newCasterIdx = m.players.findIndex(function (pl) { return pl.id === player.id; });
+      player.powerUsed = true;
+      const ev = {
+        type: "POWER_USED",
+        playerId: player.id,
+        playerIndex: newCasterIdx !== -1 ? newCasterIdx : pIdx,
+        playerName: player.name,
+        powerId: pw.id,
+        shuffledPlayerIds: shuffledIds,
+        holderIndex: m.holderIndex,
+        holderId: m.holderId,
+        icon: pw.emoji,
+        color: pw.color,
+        bannerText: pw.emoji + " " + escapeHtml(player.name) + " scatena CAOS ORBITALE!",
+        floatText: "🌀 CAOS!"
+      };
+      applyPowerUsedEvent(ev);
+      broadcastRoomPacket(ev);
+      return;
     }
   }
 
@@ -3817,28 +4099,83 @@
   function applyPowerUsedEvent(ev) {
     if (!room || !room.match) return;
     const m = room.match;
-    const pIdx = typeof ev.playerIndex === "number"
-      ? ev.playerIndex
-      : m.players.findIndex(function (p) { return p.id === ev.playerId; });
-    const player = pIdx !== -1 ? m.players[pIdx] : null;
+
+    if (Array.isArray(ev.shuffledPlayerIds) && ev.shuffledPlayerIds.length === m.players.length) {
+      const byId = Object.create(null);
+      m.players.forEach(function (pl) { byId[pl.id] = pl; });
+      const reordered = [];
+      ev.shuffledPlayerIds.forEach(function (id) {
+        if (byId[id]) reordered.push(byId[id]);
+      });
+      if (reordered.length === m.players.length) {
+        m.players = reordered;
+      }
+      if (typeof ev.holderIndex === "number") m.holderIndex = ev.holderIndex;
+      if (ev.holderId) m.holderId = ev.holderId;
+    }
+
+    const pIdx = m.players.findIndex(function (p) { return p.id === ev.playerId; });
+    const resolvedIdx = pIdx !== -1 ? pIdx : (typeof ev.playerIndex === "number" ? ev.playerIndex : -1);
+    const player = resolvedIdx !== -1 ? m.players[resolvedIdx] : null;
     if (player) {
       player.powerUsed = true;
       if (ev.powerId === "shield_burst") player.shield = true;
     }
+    if (ev.clearTurnStates) {
+      m.radarJamTargetId = null;
+      m.recycleActiveForId = null;
+    }
+    if (ev.jamTargetId) {
+      m.radarJamTargetId = ev.jamTargetId;
+    }
+    if (typeof ev.stasisMs === "number" && ev.stasisMs > 0) {
+      m.stasisUntilLocal = Date.now() + ev.stasisMs;
+    }
+    if (ev.recycleActiveForId) {
+      m.recycleActiveForId = ev.recycleActiveForId;
+    }
+    if (ev.activeModifier !== undefined) {
+      m.activeModifier = ev.activeModifier;
+    }
+    if (ev.swappedCategory && ev.swappedCategory.categoryId) {
+      m.categoryId = ev.swappedCategory.categoryId;
+      m.prompt = ev.swappedCategory.prompt;
+      recordSeenCategoryId(ev.swappedCategory.categoryId);
+      m.usedCanonicalMap = Object.create(null);
+      m.usedWordsList = [];
+      m.liveTypingText = "";
+      m.recycleActiveForId = null;
+      lastRenderedUsedSig = "";
+      lastAnimatedPromptKey = "";
+      $("used-answers-list").innerHTML = "";
+      if ($("used-drawer-chips")) $("used-drawer-chips").innerHTML = "";
+      if ($("inline-used-chips")) $("inline-used-chips").innerHTML = "";
+      $("arena-answer-feed").innerHTML = "";
+      $("input-answer").value = "";
+      syncClearAnswerButton();
+      $("answer-feedback").textContent = "";
+      const pBox = $("arena-prompt-box");
+      if (pBox) {
+        pBox.classList.remove("prompt-reroll-pop");
+        void pBox.offsetWidth;
+        pBox.classList.add("prompt-reroll-pop");
+      }
+    }
     if (typeof ev.direction === "number") m.direction = ev.direction;
     if (typeof ev.heat === "number") m.heat = ev.heat;
     if (typeof ev.nextHolderIndex === "number") {
+      if (player) m.lastSenderId = player.id;
       m.holderIndex = ev.nextHolderIndex;
       m.holderId = ev.nextHolderId;
       m.liveTypingText = "";
-      if (pIdx !== -1) {
+      if (resolvedIdx !== -1) {
         launchArenaPassBolt({
-          fromIdx: pIdx,
+          fromIdx: resolvedIdx,
           toIdx: ev.nextHolderIndex,
           color: ev.color || "#22e6ff",
           trailId: ev.trailId || (player && player.trail) || "classic",
           tier: 60,
-          kind: "skip"
+          kind: ev.passKind || "skip"
         });
       }
       if (ev.nextHolderId === window.AstroNet.peerId) {
@@ -3847,13 +4184,14 @@
     }
 
     const col = ev.color || "#22e6ff";
+    const geo = getArenaGeometry();
     if (player) {
       const prx = getSeatReaction(player.id);
       if (prx) {
         prx.powerAt = fxNowMs();
         prx.powerId = ev.powerId || "";
         prx.powerColor = col;
-        if (ev.powerId === "skip_turn") {
+        if (ev.powerId === "skip_turn" || ev.powerId === "bounce_back") {
           prx.jumpAt = fxNowMs();
           prx.jumpTier = 70;
         }
@@ -3861,25 +4199,69 @@
       if (arenaFx.powerEffects.length >= 12) arenaFx.powerEffects.shift();
       arenaFx.powerEffects.push({
         playerId: player.id,
+        targetId: ev.jamTargetId || null,
         powerId: ev.powerId || "",
         color: col,
         startAt: fxNowMs(),
-        duration: 640
+        duration: ev.powerId === "orbital_chaos" ? 820 : (ev.powerId === "glacial_stasis" ? 780 : 660)
+      });
+    }
+    if (ev.powerId === "radar_jam" && ev.jamTargetId) {
+      const tIdx = m.players.findIndex(function (pl) { return pl.id === ev.jamTargetId; });
+      if (tIdx !== -1) {
+        const tSeat = getSeatCoords(tIdx, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+        spawnShockwave(tSeat.x, tSeat.y, "#df57f7", 150, 6.4, 3);
+        spawnSeatBurst(tIdx, "#df57f7", 14);
+        spawnFloatingCombatText(tIdx, "📡 JAM •••", "#df57f7", false);
+      }
+      if (ev.jamTargetId === window.AstroNet.peerId) {
+        const fb = $("answer-feedback");
+        if (fb) {
+          fb.innerHTML = window.AstroIcons.emojifyText("📡 RADAR DISTURBATO! Scrivi alla cieca questo turno!", "px-icon-xs");
+          fb.className = "answer-feedback err";
+        }
+      }
+    }
+    if (ev.powerId === "glacial_stasis") {
+      spawnShockwave(geo.cx, geo.cy, "#67e8f9", 260, 8.2, 4);
+      triggerArenaFlash("#67e8f9", 0.22);
+    }
+    if (ev.powerId === "recycle_word" && ev.recycleActiveForId === window.AstroNet.peerId) {
+      const fbR = $("answer-feedback");
+      if (fbR) {
+        fbR.innerHTML = window.AstroIcons.emojifyText("★ RICICLO ATTIVO: puoi ripetere una parola già usata (+10 pt)!", "px-icon-xs");
+        fbR.className = "answer-feedback ok";
+      }
+    }
+    if (ev.powerId === "orbital_chaos") {
+      spawnShockwave(geo.cx, geo.cy, "#a855f7", 360, 9.4, 4);
+      triggerArenaFlash("#a855f7", 0.20);
+      m.players.forEach(function (pl, idx) {
+        if (!pl.alive) return;
+        const sRx = getSeatReaction(pl.id);
+        if (sRx) {
+          sRx.jumpAt = fxNowMs();
+          sRx.jumpTier = 60;
+        }
+        spawnSeatBurst(idx, "#a855f7", 10);
       });
     }
     if (typeof ev.nextHolderIndex === "number" && ev.nextHolderId && !arenaFx.passBolt) {
       const nRx = getSeatReaction(ev.nextHolderId);
       if (nRx) nRx.catchAt = fxNowMs() + 140;
     }
-    if (pIdx !== -1) {
-      spawnSeatBurst(pIdx, col, 16);
-      spawnFloatingCombatText(pIdx, ev.floatText || "⚡ POTERE!", col, true);
-      const geo = getArenaGeometry();
-      const seat = getSeatCoords(pIdx, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
+    if (resolvedIdx !== -1) {
+      spawnSeatBurst(resolvedIdx, col, 16);
+      spawnFloatingCombatText(resolvedIdx, ev.floatText || "⚡ POTERE!", col, true);
+      const seat = getSeatCoords(resolvedIdx, m.players.length, geo.cx, geo.cy, geo.rx, geo.ry);
       spawnShockwave(seat.x, seat.y, col, 175, 6.8, 4);
     }
     if (ev.bannerText) showArenaFloatingBanner(ev.bannerText, col, 2200);
-    window.AstroAudio.playModifier(ev.powerId === "shield_burst" || ev.powerId === "time_boost" ? "freeze" : "default");
+    if (window.AstroAudio && window.AstroAudio.playPower) {
+      window.AstroAudio.playPower(ev.powerId);
+    } else {
+      window.AstroAudio.playModifier(ev.powerId === "shield_burst" || ev.powerId === "time_boost" ? "freeze" : "default");
+    }
     refreshArenaHUD();
     focusInputIfMyTurn();
   }
@@ -3904,11 +4286,26 @@
     }
     btn.classList.remove("hidden");
     const isMyTurn = m.phase === "TURN" && m.holderId === me.id;
+    const curHolder = m.players.find(function (p) { return p.id === m.holderId; });
+    const aliveCount = m.players.filter(function (p) { return p.alive; }).length;
+    const isStasisNow = !!(m.stasisUntilLocal && m.stasisUntilLocal > Date.now());
+    const radarFriendlyBlocked = pw.id === "radar_jam" && m.gameMode === "teams" && curHolder && curHolder.team === me.team;
+    const radarAlreadyJammed = pw.id === "radar_jam" && curHolder && m.radarJamTargetId === curHolder.id;
+    const recycleNoWords = pw.id === "recycle_word" && (!m.usedWordsList || m.usedWordsList.length === 0);
+    const minAliveBlocked = !!(pw.minAlive && aliveCount < pw.minAlive);
+
     const canActivate =
       !me.powerUsed &&
       m.phase === "TURN" &&
       (!pw.turnOnly || isMyTurn) &&
-      !(pw.id === "shield_burst" && me.shield);
+      (!pw.offTurnOnly || (!isMyTurn && !!curHolder && curHolder.alive)) &&
+      !(pw.id === "shield_burst" && me.shield) &&
+      !radarFriendlyBlocked &&
+      !radarAlreadyJammed &&
+      !(pw.id === "glacial_stasis" && isStasisNow) &&
+      !recycleNoWords &&
+      !(pw.id === "recycle_word" && m.recycleActiveForId === me.id) &&
+      !minAliveBlocked;
 
     btn.classList.remove("is-ready", "is-wait", "is-used");
     if (me.powerUsed) {
@@ -3925,9 +4322,23 @@
       btn.classList.add("is-wait");
       btn.disabled = true;
       btn.innerHTML = window.AstroIcons.imgHtml(pw.icon, "px-icon-xs", pw.name) + "<span>" + escapeHtml(pw.name) + "</span>";
-      btn.title = pw.id === "shield_burst" && me.shield
-        ? "Hai già uno Scudo attivo!"
-        : (pw.turnOnly ? "Usabile nel tuo turno (" + pw.fullName + " · 1 uso in questo round)" : "Attendi il turno attivo");
+      if (pw.id === "shield_burst" && me.shield) {
+        btn.title = "Hai già uno Scudo attivo!";
+      } else if (radarFriendlyBlocked) {
+        btn.title = "Non puoi sabotare un compagno di squadra!";
+      } else if (radarAlreadyJammed) {
+        btn.title = "Il radar di questo pilota è già disturbato!";
+      } else if (pw.offTurnOnly) {
+        btn.title = "Usabile quando la bomba è di un altro pilota (" + pw.fullName + ")";
+      } else if (recycleNoWords) {
+        btn.title = "Usabile appena c'è almeno 1 parola già detta in questo round!";
+      } else if (pw.id === "glacial_stasis" && isStasisNow) {
+        btn.title = "Miccia già congelata in Stasi Glaciale!";
+      } else if (minAliveBlocked) {
+        btn.title = "Servono almeno " + pw.minAlive + " piloti in vita (" + pw.fullName + ")";
+      } else {
+        btn.title = pw.turnOnly ? "Usabile nel tuo turno (" + pw.fullName + " · 1 uso in questo round)" : "Attendi il turno attivo";
+      }
     }
 
     if (triggerFreshAnim) {
@@ -4197,6 +4608,9 @@
     if (!player || !player.alive) return;
 
     const valOpts = getActiveValidationOptions(m);
+    if (m.recycleActiveForId === player.id) {
+      valOpts.allowDuplicate = true;
+    }
     const result = window.AstroValidator.validateAnswer(m.categoryId, rawText, m.usedCanonicalMap, valOpts);
 
     if (!result.ok) {
@@ -4365,8 +4779,8 @@
       }
     }
 
-    // Modificatore "PAROLA BANALE = TOCCA ANCORA A TE"
-    if (!holdSamePlayer && m.activeModifier && m.activeModifier.id === "common_boomerang" && result.tier <= 10) {
+    // Modificatore "PAROLA BANALE = TOCCA ANCORA A TE" (non punisce una Parola Riciclata!)
+    if (!holdSamePlayer && !result.recycled && m.activeModifier && m.activeModifier.id === "common_boomerang" && result.tier <= 10) {
       holdSamePlayer = true;
       commonBounceNotice = "⚠️ «" + result.canonical + "» è troppo banale! Tocca ancora a " + player.name + "!";
     }
@@ -4410,6 +4824,11 @@
       if (newIdx !== -1) nextIndex = newIdx;
     }
 
+    if (!holdSamePlayer && !midRes.forceSelf && m.players[nextIndex] && m.players[nextIndex].id !== player.id) {
+      m.lastSenderId = player.id;
+    }
+    m.radarJamTargetId = null;
+    m.recycleActiveForId = null;
     m.holderIndex = nextIndex;
     m.holderId = m.players[nextIndex].id;
     m.liveTypingText = "";
@@ -4432,6 +4851,7 @@
       points: earnedPoints,
       shards: earnedShards,
       cssClass: result.cssClass,
+      recycled: !!result.recycled,
       autocorrected: result.autocorrected,
       fromIndex: prevIndex,
       nextHolderIndex: nextIndex,
@@ -5112,6 +5532,12 @@
     m._fuseTotalMs = newFuse;
     m._fuseRemainingMs = newFuse;
     m.heat = 0.08;
+    m.lastSenderId = null;
+    m.radarJamTargetId = null;
+    m.stasisUntilMs = 0;
+    m.stasisUntilLocal = 0;
+    m.recycleActiveForId = null;
+    m._botOffTurnPowerKey = "";
 
     // 1. Assegna nuovi Poteri casuali per questo round (se non usati nel round prima, si perdono!)
     const roundPowers = hostRollRoundPowers(m);
@@ -5849,8 +6275,9 @@
       promptBox.classList.remove("mod-mega-prompt");
     }
     if (consoleEl) {
-      consoleEl.classList.remove("mod-password", "mod-mirror", "mod-no-bksp", "mod-growing", "mod-penalty");
+      consoleEl.classList.remove("mod-password", "mod-mirror", "mod-no-bksp", "mod-growing", "mod-penalty", "mod-radar-jam", "mod-recycle");
     }
+    usedWrap.classList.remove("mod-recycle-list");
 
     let wantPasswordFallback = false;
 
@@ -5971,6 +6398,25 @@
 
     if (m.direction === -1 && !stage.classList.contains("mod-reverse")) {
       stage.classList.add("mod-reverse");
+    }
+
+    // Poteri attivi sul turno locale: DISTURBO RADAR (••• + blackout parole) e PAROLA RICICLATA (evidenza smeraldo)
+    const myPeerId = window.AstroNet.peerId;
+    const isLocalJammed = m.phase === "TURN" && m.holderId === myPeerId && m.radarJamTargetId === myPeerId;
+    if (isLocalJammed) {
+      if (consoleEl) consoleEl.classList.add("mod-password", "mod-radar-jam");
+      if (!SUPPORTS_TEXT_SECURITY && !isTouchDevice()) {
+        wantPasswordFallback = true;
+      }
+      usedWrap.classList.add("mod-blackout");
+      if (usedDrawerChips) usedDrawerChips.classList.add("mod-blackout");
+      if (inlineChips) inlineChips.classList.add("mod-blackout");
+      if (feedWrap) feedWrap.classList.add("mod-blackout");
+    }
+    const isLocalRecycle = m.phase === "TURN" && m.holderId === myPeerId && m.recycleActiveForId === myPeerId;
+    if (isLocalRecycle) {
+      if (consoleEl) consoleEl.classList.add("mod-recycle");
+      usedWrap.classList.add("mod-recycle-list");
     }
 
     const curModBarSig = mod ? (mod.id + ":" + (mod.title || "")) : (m.direction === -1 ? "dir:-1" : "");
@@ -6156,7 +6602,7 @@
     const holder = m.players.find(function (p) { return p.id === m.holderId; });
     const isMyTurn = m.phase === "TURN" && m.holderId === window.AstroNet.peerId;
     const isBlackout = !!(m.activeModifier && m.activeModifier.id === "blackout");
-    const isPassword = !!(m.activeModifier && m.activeModifier.id === "password_input");
+    const isPassword = !!(m.activeModifier && m.activeModifier.id === "password_input") || !!(m.radarJamTargetId && m.radarJamTargetId === m.holderId);
     const isMirror = !!(m.activeModifier && m.activeModifier.id === "mirror_input");
 
     // Mostra la pillola sopra l'input SOLO quando un altro giocatore sta scrivendo in tempo reale
@@ -6279,6 +6725,11 @@
     }
     m.holderIndex = ev.nextHolderIndex;
     m.holderId = ev.nextHolderId;
+    if (ev.playerId && ev.nextHolderId && ev.playerId !== ev.nextHolderId) {
+      m.lastSenderId = ev.playerId;
+    }
+    m.radarJamTargetId = null;
+    m.recycleActiveForId = null;
     const prevModSpd = m.modSpeedMult || 1.0;
     const prevGrowMin = (m.activeModifier && m.activeModifier.id === "growing_len") ? (m.activeModifier.minLen || 0) : 0;
     if (ev.speedMult) m.speedMult = ev.speedMult;
@@ -6317,18 +6768,22 @@
     }
 
     const entryEl = document.createElement("div");
-    const highTierClass = ev.tier >= 100 ? " feed-quasar" : (ev.tier >= 85 ? " feed-deep" : (ev.tier >= 60 ? " feed-rare" : ""));
+    const highTierClass = ev.recycled ? " feed-recycle" : (ev.tier >= 100 ? " feed-quasar" : (ev.tier >= 85 ? " feed-deep" : (ev.tier >= 60 ? " feed-rare" : "")));
     entryEl.className = "feed-entry" + highTierClass;
+    const pillInner = ev.recycled
+      ? (window.AstroIcons.imgHtml("star_badge", "px-icon-xs") + " +" + ev.points)
+      : ("+" + ev.points);
     entryEl.innerHTML =
       '<div class="feed-entry-top">' +
         '<span class="feed-word">' + escapeHtml(ev.canonical) + '</span>' +
-        '<span class="tier-pill ' + ev.cssClass + '">+' + ev.points + '</span>' +
+        '<span class="tier-pill ' + (ev.recycled ? "t-recycle" : ev.cssClass) + '">' + pillInner + '</span>' +
       '</div>';
     $("arena-answer-feed").prepend(entryEl);
     trimFloatingAnswerFeed();
 
     const tierSpec = resolveTierVisualSpec(ev.tier, ev.points);
-    const tierCol = tierSpec.color;
+    const tierCol = ev.recycled ? "#12f29d" : tierSpec.color;
+    const combatTag = ev.recycled ? ("★ RICICLATA +" + ev.points) : tierSpec.tag;
     const thrower = m.players[ev.fromIndex];
     const passKind = ev.commonBounceNotice
       ? "boomerang"
@@ -6349,7 +6804,7 @@
     const canonEcho = (!isBlackoutMod && ev.tier >= 85 && ev.canonical)
       ? ("«" + String(ev.canonical).slice(0, 16) + (String(ev.canonical).length > 16 ? "…" : "") + "»")
       : "";
-    spawnFloatingCombatText(ev.fromIndex, tierSpec.tag, tierCol, ev.tier >= 60, {
+    spawnFloatingCombatText(ev.fromIndex, combatTag, tierCol, ev.tier >= 60 || !!ev.recycled, {
       tier: ev.tier || 10,
       subText: canonEcho,
       durationMs: ev.tier >= 100 ? 1500 : (ev.tier >= 85 ? 1280 : (ev.tier >= 60 ? 1080 : 880)),
@@ -6651,6 +7106,11 @@
     m.phase = "EXPLOSION";
     m.heat = 1.0;
     m.liveTypingText = "";
+    m.radarJamTargetId = null;
+    m.recycleActiveForId = null;
+    m.stasisUntilMs = 0;
+    m.stasisUntilLocal = 0;
+    m.lastSenderId = null;
 
     if (ev.teamHearts) {
       m.teamHearts = Object.assign({}, ev.teamHearts);
@@ -6820,6 +7280,11 @@
     m.usedCanonicalMap = Object.create(null);
     m.usedWordsList = [];
     m.heat = 0.08;
+    m.lastSenderId = null;
+    m.radarJamTargetId = null;
+    m.stasisUntilMs = 0;
+    m.stasisUntilLocal = 0;
+    m.recycleActiveForId = null;
 
     lastRenderedUsedSig = "";
     lastAnimatedPromptKey = "";
@@ -7997,6 +8462,7 @@
 
   function resolveCoreVisualMode(m) {
     if (m.isMegaRound || m.phase === "MEGA_RACE" || m.phase === "MEGA_SOLVED" || m.phase === "MEGA_WON") return "mega";
+    if (m.stasisUntilLocal && m.stasisUntilLocal > Date.now()) return "freeze";
     const modId = m.activeModifier ? m.activeModifier.id : "";
     if (modId === "freeze") return "freeze";
     if (modId === "turbo" || modId === "escalate_round") return "turbo";
@@ -8066,7 +8532,8 @@
           const mod3 = m3.activeModifier ? m3.activeModifier.id : "";
           const isHidden3 = mod3 === "hidden_fuse";
           const effSpd3 = (m3.speedMult || 1.0) * (m3.modSpeedMult || 1.0);
-          if (m3.phase === "TURN" || m3.phase === "MEGA_RACE") {
+          const isStasis3 = !!(m3.stasisUntilLocal && m3.stasisUntilLocal > Date.now());
+          if ((m3.phase === "TURN" || m3.phase === "MEGA_RACE") && !isStasis3) {
             if (isHidden3) {
               if (now - lastBeepAt >= 760) {
                 lastBeepAt = now;
@@ -8135,8 +8602,9 @@
           window.AstroSprites.setStarfieldMood(starMood);
         }
 
-        // Tick audio della miccia
-        if (m.phase === "TURN" || m.phase === "MEGA_RACE") {
+        // Tick audio della miccia (sospeso in silenzio glaciale durante STASI 4s!)
+        const isStasisNow = !!(m.stasisUntilLocal && m.stasisUntilLocal > Date.now());
+        if ((m.phase === "TURN" || m.phase === "MEGA_RACE") && !isStasisNow) {
           if (isHiddenFuse) {
             if (now - lastBeepAt >= 760) {
               lastBeepAt = now;
@@ -9111,6 +9579,34 @@
         }
         ctx.restore();
 
+        // Effetto visivo STASI GLACIALE (cristalli rotanti + timer ghiacciato sotto il Nucleo)
+        const stasisRemVis = (m.stasisUntilLocal || 0) - Date.now();
+        if (stasisRemVis > 0 && m.phase === "TURN") {
+          const stSec = (stasisRemVis / 1000).toFixed(1) + "s";
+          ctx.save();
+          for (let ic = 0; ic < 6; ic++) {
+            const ia = now * 0.0028 + (ic / 6) * Math.PI * 2;
+            const ix = Math.round(cx + Math.cos(ia) * 54 * coreScale);
+            const iy = Math.round(cy + Math.sin(ia) * 44 * coreScale);
+            ctx.fillStyle = "#040612";
+            ctx.fillRect(ix - 4, iy - 4, 8, 8);
+            ctx.fillStyle = ic % 2 === 0 ? "#67e8f9" : "#e0f2fe";
+            ctx.fillRect(ix - 3, iy - 1, 6, 2);
+            ctx.fillRect(ix - 1, iy - 3, 2, 6);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(ix - 1, iy - 1, 2, 2);
+          }
+          const badgeY = Math.round(cy + 58 * coreScale);
+          drawPixelPodBox(ctx, cx, badgeY, 84, 20, "rgba(8, 36, 58, 0.94)", "#67e8f9", "#e0f2fe", 3);
+          ctx.font = "bold 10px Silkscreen, monospace";
+          window.AstroIcons.drawCanvasTextWithIcons(ctx, "🧊 " + stSec, cx, badgeY + 4, {
+            iconSize: 12,
+            fillStyle: "#e0f2fe",
+            align: "center"
+          });
+          ctx.restore();
+        }
+
         // Corona prismatica attorno al Nucleo durante risposta "UNO SU UN QUASAR!"
         const quasarElapsed = now - (arenaFx.coreQuasarAt || -99999);
         if (quasarElapsed >= 0 && quasarElapsed < 740) {
@@ -9717,6 +10213,30 @@
             if (p.shield) {
               window.AstroSprites.drawPixelShieldBadge(ctx, drawX + 36, drawY - 28, 2, now);
             }
+            // Aura glitch viola per DISTURBO RADAR (•••) attiva sull'astronave bersaglio (fuori dal volto del pilota!)
+            if (isHolder && m.radarJamTargetId === p.id) {
+              ctx.save();
+              ctx.globalAlpha = 0.72;
+              const jSeed = Math.floor(now / 75);
+              ctx.fillStyle = "#df57f7";
+              ctx.fillRect(drawX - 46 + ((jSeed * 7) % 8), drawY - 24, 14, 2);
+              ctx.fillRect(drawX + 30 - ((jSeed * 5) % 8), drawY - 12, 16, 2);
+              ctx.fillStyle = "#f5d0fe";
+              ctx.fillRect(drawX - 42 + ((jSeed * 3) % 6), drawY + 2, 10, 2);
+              window.AstroIcons.drawCanvasIcon(ctx, "glitch_eye", drawX + 38, drawY - 30, 18);
+              ctx.restore();
+            }
+            // Scintille smeraldo attorno all'astronave con PAROLA RICICLATA (Jolly) attiva
+            if (isHolder && m.recycleActiveForId === p.id) {
+              ctx.save();
+              for (let rk = 0; rk < 4; rk++) {
+                const ra = now * 0.005 + (rk / 4) * Math.PI * 2;
+                const rxP = Math.round(drawX + Math.cos(ra) * 44);
+                const ryP = Math.round(drawY - 2 + Math.sin(ra) * 32);
+                window.AstroSprites.drawPixelStar4(ctx, rxP, ryP, 4, 2, "#12f29d", "#ffffff");
+              }
+              ctx.restore();
+            }
             if (isHolder && displayHeat > 0.65 && Math.floor(now / 140) % 2 === 0) {
               // Punto esclamativo pixel di pericolo imminente!
               ctx.fillStyle = "#04050e";
@@ -10052,6 +10572,71 @@
             for (let r = -1; r <= 1; r++) {
               ctx.fillStyle = "#ff9f1c";
               ctx.fillRect(r * 16 - 1, Math.round(-56 - u * 12), 3, 8);
+            }
+          } else if (ef.powerId === "radar_jam") {
+            // Onde radar viola concentriche emesse dal sabotatore
+            ctx.globalAlpha = 1 - u;
+            const rRad = 18 + u * 54;
+            for (let k = 0; k < 12; k++) {
+              const ka = (k / 12) * Math.PI * 2 + u * 2.6;
+              ctx.fillStyle = k % 2 === 0 ? "#df57f7" : "#f5d0fe";
+              ctx.fillRect(Math.round(Math.cos(ka) * rRad) - 3, Math.round(Math.sin(ka) * rRad * 0.72) - 2, 6, 4);
+            }
+            ctx.fillStyle = "#df57f7";
+            ctx.fillRect(-38, Math.round(-22 + u * 44), 76, 3);
+          } else if (ef.powerId === "bounce_back") {
+            // Scia ad arco dorata del Boomerang di ritorno al mittente
+            ctx.globalAlpha = 1 - u * 0.85;
+            for (let k = 0; k < 6; k++) {
+              const ka = (k / 6) * Math.PI * 2 + u * Math.PI * 5;
+              const bx = Math.round(Math.cos(ka) * (24 + u * 30));
+              const by = Math.round(Math.sin(ka) * (18 + u * 22));
+              ctx.fillStyle = k % 2 === 0 ? "#ffc425" : "#ffffff";
+              ctx.fillRect(bx - 4, by - 2, 8, 4);
+              ctx.fillRect(bx - 2, by - 4, 4, 8);
+            }
+          } else if (ef.powerId === "reroll_question") {
+            // Carte olografiche ciano che vorticando cambiano la categoria
+            ctx.globalAlpha = 1 - u;
+            for (let k = 0; k < 4; k++) {
+              const ka = (k / 4) * Math.PI * 2 + u * Math.PI * 3.5;
+              const cxR = Math.round(Math.cos(ka) * (18 + u * 38));
+              const cyR = Math.round(Math.sin(ka) * (14 + u * 28)) - Math.round(u * 20);
+              ctx.fillStyle = "#040612";
+              ctx.fillRect(cxR - 6, cyR - 8, 12, 16);
+              ctx.fillStyle = k % 2 === 0 ? "#38bdf8" : "#e0f2fe";
+              ctx.fillRect(cxR - 5, cyR - 7, 10, 14);
+              ctx.fillStyle = "#082f49";
+              ctx.fillRect(cxR - 3, cyR - 4, 6, 2);
+              ctx.fillRect(cxR - 3, cyR, 6, 2);
+            }
+          } else if (ef.powerId === "glacial_stasis") {
+            // Esplosione di cristalli di ghiaccio a stella sull'astronave
+            ctx.globalAlpha = 1 - u * 0.8;
+            const iceR = 22 + u * 44;
+            for (let k = 0; k < 8; k++) {
+              const ka = (k / 8) * Math.PI * 2 + u * 1.2;
+              const ix = Math.round(Math.cos(ka) * iceR);
+              const iy = Math.round(Math.sin(ka) * iceR * 0.8);
+              window.AstroSprites.drawPixelStar4(ctx, ix, iy, 5, 2, "#67e8f9", "#ffffff");
+            }
+          } else if (ef.powerId === "recycle_word") {
+            // Anello smeraldo Jolly ascendente attorno all'astronave
+            ctx.globalAlpha = 1 - u * 0.85;
+            for (let k = 0; k < 6; k++) {
+              const ka = (k / 6) * Math.PI * 2 - u * 3.2;
+              const rx = Math.round(Math.cos(ka) * (26 + u * 24));
+              const ry = Math.round(Math.sin(ka) * (20 + u * 18) - u * 14);
+              window.AstroSprites.drawPixelStar4(ctx, rx, ry, 5, 2, "#12f29d", "#ffffff");
+            }
+          } else if (ef.powerId === "orbital_chaos") {
+            // Spirale viola cosmica di rimescolamento orbitale
+            ctx.globalAlpha = 1 - u;
+            for (let k = 0; k < 10; k++) {
+              const ka = (k / 10) * Math.PI * 2 + u * Math.PI * 4.5;
+              const vr = 14 + u * 56;
+              ctx.fillStyle = k % 2 === 0 ? "#a855f7" : "#f5d0fe";
+              ctx.fillRect(Math.round(Math.cos(ka) * vr) - 3, Math.round(Math.sin(ka) * vr * 0.78) - 3, 6, 6);
             }
           }
           ctx.restore();
@@ -11255,6 +11840,13 @@
         }
         return true;
       }
+      if (lowerCmd === "/power" || lowerCmd.indexOf("/power ") === 0) {
+        $("input-answer").value = "";
+        syncClearAnswerButton();
+        const argP = rawCmd.slice(6).trim();
+        hostForcePower(argP || undefined);
+        return true;
+      }
       return false;
     }
 
@@ -12235,11 +12827,55 @@
     } catch (e) {}
   }
 
+  function hostForcePower(query) {
+    if (!window.AstroExtras || !Array.isArray(window.AstroExtras.POWERS)) return false;
+    const list = window.AstroExtras.POWERS;
+    if (typeof query === "string" && (query.trim().toLowerCase() === "list" || query.trim() === "?")) {
+      const rows = list.map(function (pw) {
+        return { id: pw.id, name: pw.fullName, turnOnly: !!pw.turnOnly, offTurnOnly: !!pw.offTurnOnly };
+      });
+      if (console.table) console.table(rows);
+      else console.log(rows);
+      showToast("Poteri: " + rows.map(function (r) { return r.id; }).join(", "));
+      return rows.map(function (r) { return r.id; });
+    }
+    if (!room || !room.isHost || room.state !== "PLAYING" || !room.match) {
+      console.warn("[ASTROLION] Avvia prima una partita da Host per assegnare un potere.");
+      return false;
+    }
+    const m = room.match;
+    const me = m.players.find(function (p) { return p.id === window.AstroNet.peerId; });
+    if (!me || !me.alive) return false;
+    let chosen = null;
+    if (query) {
+      const q = String(query).trim().toLowerCase();
+      chosen = list.find(function (pw) { return pw.id === q || pw.name.toLowerCase() === q; })
+        || list.find(function (pw) { return pw.id.indexOf(q) !== -1 || pw.fullName.toLowerCase().indexOf(q) !== -1; });
+    } else {
+      chosen = list[Math.floor(Math.random() * list.length)];
+    }
+    if (!chosen) {
+      showToast("Potere sconosciuto! Usa /power list");
+      return false;
+    }
+    m.powersEnabled = true;
+    me.powerId = chosen.id;
+    me.powerUsed = false;
+    const map = Object.create(null);
+    map[me.id] = chosen.id;
+    broadcastRoomPacket({ type: "POWERS_SYNC", powersEnabled: true, roundPowers: map });
+    updatePowerButtonUI(true);
+    showToast(chosen.emoji + " Potere assegnato: " + chosen.fullName);
+    return chosen.id;
+  }
+
   // Comandi segreti da console browser (F12 -> Console, solo Host in partita)
   window.forceMega = hostForceMegaQuestion;
   window.mega = hostForceMegaQuestion;
   window.forceMod = hostForceModifier;
   window.mod = hostForceModifier;
+  window.forcePower = hostForcePower;
+  window.power = hostForcePower;
   window.questionStats = getQuestionDeckStats;
   window.resetQuestions = resetQuestionHistory;
 

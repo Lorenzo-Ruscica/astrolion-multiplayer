@@ -191,6 +191,69 @@
       color: "#ff9f1c",
       turnOnly: true,
       desc: "Nel tuo turno ti svela in segreto iniziale, finale e lunghezza di una risposta valida."
+    },
+    {
+      id: "radar_jam",
+      name: "Disturbo",
+      fullName: "Disturbo Radar (•••)",
+      icon: "glitch_eye",
+      emoji: "📡",
+      color: "#df57f7",
+      turnOnly: false,
+      offTurnOnly: true,
+      notInRaid: true,
+      desc: "Fuori turno sabota per 1 turno chi ha la bomba: vede solo •••• mentre scrive e parole usate offuscate!"
+    },
+    {
+      id: "bounce_back",
+      name: "Rimbalzo",
+      fullName: "Rimbalzo al Mittente",
+      icon: "boomerang",
+      emoji: "🪃",
+      color: "#ffc425",
+      turnOnly: true,
+      desc: "Nel tuo turno rispedisce subito la bomba indietro al pilota che te l'ha appena lanciata, senza rispondere!"
+    },
+    {
+      id: "reroll_question",
+      name: "Cambia",
+      fullName: "Cambia Domanda",
+      icon: "shuffle",
+      emoji: "🔀",
+      color: "#38bdf8",
+      turnOnly: true,
+      desc: "Nel tuo turno sostituisce all'istante la domanda con una nuova categoria, mantenendo la miccia dov'è!"
+    },
+    {
+      id: "glacial_stasis",
+      name: "Stasi 4s",
+      fullName: "Stasi Glaciale (4s)",
+      icon: "ice",
+      emoji: "🧊",
+      color: "#67e8f9",
+      turnOnly: true,
+      desc: "Nel tuo turno blocca completamente la miccia per 4 secondi mentre scrivi con calma!"
+    },
+    {
+      id: "recycle_word",
+      name: "Ricicla",
+      fullName: "Parola Riciclata (Jolly)",
+      icon: "star_badge",
+      emoji: "★",
+      color: "#12f29d",
+      turnOnly: true,
+      desc: "Nel tuo turno ti permette di ripetere 1 parola già usata nel round come risposta valida (10 pt)!"
+    },
+    {
+      id: "orbital_chaos",
+      name: "Caos",
+      fullName: "Caos Orbitale",
+      icon: "vortex",
+      emoji: "🌀",
+      color: "#a855f7",
+      turnOnly: false,
+      minAlive: 3,
+      desc: "Rimescola all'istante la posizione di tutte le astronavi nell'orbita, cambiando subito il prossimo bersaglio!"
     }
   ];
 
@@ -363,10 +426,19 @@
     return null;
   }
 
-  function pickRandomPowerId(excludeId) {
-    const pool = (excludeId && POWERS.length > 1)
-      ? POWERS.filter(function (pw) { return pw.id !== excludeId; })
-      : POWERS;
+  function pickRandomPowerId(excludeId, opts) {
+    const o = opts || {};
+    const gameMode = o.gameMode || "ffa";
+    const aliveCount = typeof o.aliveCount === "number" ? o.aliveCount : 4;
+    let pool = POWERS.filter(function (pw) {
+      if (pw.notInRaid && gameMode === "raid") return false;
+      if (pw.minAlive && aliveCount < pw.minAlive) return false;
+      return true;
+    });
+    if (!pool.length) pool = POWERS.slice();
+    if (excludeId && pool.length > 1) {
+      pool = pool.filter(function (pw) { return pw.id !== excludeId; });
+    }
     return pool[Math.floor(Math.random() * pool.length)].id;
   }
 

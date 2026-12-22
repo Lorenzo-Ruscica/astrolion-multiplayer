@@ -2477,6 +2477,7 @@
   function resolveCoreVisualMode(m) {
     if (!m) return "normal";
     if (m.isMegaRound || m.phase === "MEGA_RACE" || m.phase === "MEGA_SOLVED" || m.phase === "MEGA_WON") return "mega";
+    if (m.stasisUntilLocal && m.stasisUntilLocal > Date.now()) return "freeze";
     const modId = m.activeModifier ? m.activeModifier.id : "";
     if (modId === "freeze") return "freeze";
     if (modId === "turbo" || modId === "escalate_round") return "turbo";

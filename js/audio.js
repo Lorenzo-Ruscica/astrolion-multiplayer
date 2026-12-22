@@ -190,6 +190,45 @@
       tone(740, 0.05, "triangle", 0.045, 980);
     },
 
+    playPower: function (powerId) {
+      if (powerId === "glacial_stasis") {
+        // Cristalli di ghiaccio & blocco temporale
+        [1318.5, 1046.5, 880, 659.25].forEach(function (f, i) {
+          tone(f, 0.11, "triangle", 0.085, f * 0.96, i * 0.045);
+        });
+        tone(1760, 0.18, "sine", 0.05, 1318.5, 0.06);
+      } else if (powerId === "radar_jam") {
+        // Glitch cyber statico + scarica radar
+        noiseBurst(0.14, 0.13, 2400);
+        tone(760, 0.06, "sawtooth", 0.075, 280, 0);
+        tone(520, 0.07, "square", 0.07, 190, 0.07);
+        tone(680, 0.09, "sawtooth", 0.065, 220, 0.14);
+      } else if (powerId === "bounce_back") {
+        // Boomerang arcade di ritorno
+        tone(320, 0.10, "sawtooth", 0.08, 880, 0);
+        tone(880, 0.14, "square", 0.085, 420, 0.085);
+      } else if (powerId === "reroll_question") {
+        // Mescolata rapida domanda
+        [440, 587.33, 523.25, 698.46, 880].forEach(function (f, i) {
+          tone(f, 0.07, "square", 0.065, null, i * 0.04);
+        });
+      } else if (powerId === "recycle_word") {
+        // Carillon smeraldo Jolly
+        [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+          tone(f, 0.10, "triangle", 0.085, null, i * 0.045);
+        });
+      } else if (powerId === "orbital_chaos") {
+        // Vortice spaziale che rimescola l'orbita
+        tone(220, 0.16, "sawtooth", 0.07, 880, 0);
+        tone(880, 0.19, "triangle", 0.085, 293.66, 0.11);
+        tone(587.33, 0.14, "square", 0.06, 783.99, 0.22);
+      } else if (powerId === "shield_burst" || powerId === "time_boost") {
+        this.playModifier("freeze");
+      } else {
+        this.playModifier("default");
+      }
+    },
+
     playModifier: function (kind) {
       if (kind === "jackpot") {
         // Fanfara epica Mega Domanda (Vittoria Istantanea!)

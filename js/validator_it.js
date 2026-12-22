@@ -362,6 +362,21 @@
     // 4. Controllo risposta già usata nel round corrente (anche tramite sinonimo/alias!)
     const usedMap = usedCanonicalMap || {};
     if (usedMap[matchedEntry.canonicalKey]) {
+      if (options && options.allowDuplicate) {
+        return {
+          ok: true,
+          recycled: true,
+          canonical: matchedEntry.canonical,
+          canonicalKey: matchedEntry.canonicalKey,
+          tier: 10,
+          tierKey: "plankton",
+          tierLabel: "Riciclata",
+          points: 10,
+          shards: 1,
+          cssClass: "t-plankton",
+          autocorrected: autocorrected
+        };
+      }
       const owner = usedMap[matchedEntry.canonicalKey];
       return {
         ok: false,

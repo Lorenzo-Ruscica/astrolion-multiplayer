@@ -2017,6 +2017,32 @@ body.in-arena .app-stage {
   border-color: #ff3370 !important;
   box-shadow: 0 0 18px rgba(255, 51, 112, 0.45), 0 12px 32px rgba(0, 0, 0, 0.65) !important;
 }
+.arena-console.mod-radar-jam {
+  border-color: rgba(223, 87, 247, 0.85);
+  box-shadow: 0 0 18px rgba(223, 87, 247, 0.38), 0 12px 32px rgba(0, 0, 0, 0.65);
+}
+.arena-console.mod-recycle {
+  border-color: rgba(18, 242, 157, 0.85);
+  box-shadow: 0 0 18px rgba(18, 242, 157, 0.34), 0 12px 32px rgba(0, 0, 0, 0.65);
+}
+.used-chips-wrap.mod-recycle-list .used-chip {
+  border-color: rgba(18, 242, 157, 0.55);
+  background: rgba(10, 48, 38, 0.72);
+  color: #a7f3d0;
+}
+.t-recycle {
+  background: rgba(18, 242, 157, 0.22);
+  color: #6ee7b7;
+  border: 1px solid rgba(18, 242, 157, 0.55);
+}
+.arena-prompt-box.prompt-reroll-pop {
+  animation: promptRerollPop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes promptRerollPop {
+  0% { transform: scale(0.92); border-color: #38bdf8; box-shadow: 0 0 24px rgba(56, 189, 248, 0.65); }
+  55% { transform: scale(1.03); border-color: #e0f2fe; }
+  100% { transform: scale(1); }
+}
 @keyframes bkspDeniedShake {
   0%, 100% { transform: translateX(0); }
   25% { transform: translateX(-5px); }
