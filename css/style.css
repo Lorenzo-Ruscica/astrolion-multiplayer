@@ -829,7 +829,7 @@ body.in-arena .app-stage {
   max-width: 1060px;
   max-height: 100%;
   display: grid;
-  grid-template-columns: 1.15fr 0.95fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
   gap: 14px;
 }
 
@@ -838,6 +838,8 @@ body.in-arena .app-stage {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   max-height: calc(100dvh - var(--topbar-h) - 28px);
 }
@@ -1025,17 +1027,24 @@ body.in-arena .app-stage {
 }
 .lobby-comms-bar {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  min-width: 0;
 }
 .emote-strip {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  overflow: visible;
 }
 .emote-btn {
   width: 30px;
   height: 30px;
+  flex: 0 0 auto;
   border-radius: 5px;
   border: 1px solid rgba(120, 152, 255, 0.2);
   background: rgba(14, 21, 46, 0.8);
@@ -1051,13 +1060,15 @@ body.in-arena .app-stage {
   border-color: var(--cyan);
 }
 .chat-inline {
-  flex: 1;
+  width: 100%;
   display: flex;
+  align-items: center;
   gap: 6px;
-  min-width: 170px;
+  min-width: 0;
 }
 .chat-inline .pixel-input {
   flex: 1;
+  min-width: 0;
   height: 30px;
   font-size: 13px;
 }
@@ -2102,10 +2113,14 @@ body.in-arena .app-stage {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   min-height: 24px;
+  min-width: 0;
 }
 .answer-feedback {
+  flex: 1 1 130px;
+  min-width: 0;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-muted);
@@ -2118,7 +2133,10 @@ body.in-arena .app-stage {
 
 .arena-emotes {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+  max-width: 100%;
   margin-left: auto;
 }
 .arena-emotes .emote-btn {
@@ -2797,30 +2815,61 @@ body:not(.in-arena) .global-toast {
   font-size: 9px;
 }
 
+.lobby-slots-grid.is-teams-split,
 .lobby-slots-grid.teams-split-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
+  align-items: start;
 }
 .lobby-team-col {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border-radius: 8px;
-  background: rgba(7, 11, 26, 0.55);
-  border: 1px solid rgba(120, 152, 255, 0.16);
+  gap: 7px;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 9px;
+  background: rgba(7, 11, 26, 0.62);
+  border: 1px solid rgba(120, 152, 255, 0.18);
 }
-.lobby-team-col.col-cyan { border-color: rgba(34, 230, 255, 0.3); }
-.lobby-team-col.col-red { border-color: rgba(255, 51, 112, 0.3); }
+.lobby-team-col.col-cyan {
+  border-color: rgba(34, 230, 255, 0.36);
+  background: linear-gradient(180deg, rgba(14, 68, 102, 0.28) 0%, rgba(7, 11, 26, 0.62) 56px);
+}
+.lobby-team-col.col-red {
+  border-color: rgba(255, 51, 112, 0.36);
+  background: linear-gradient(180deg, rgba(102, 16, 48, 0.28) 0%, rgba(7, 11, 26, 0.62) 56px);
+}
 .lobby-team-col-head {
   font-family: var(--font-pixel);
   font-size: 10px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
-  padding-bottom: 4px;
-  border-bottom: 1px solid rgba(120, 152, 255, 0.14);
+  white-space: nowrap;
+  padding-bottom: 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid rgba(120, 152, 255, 0.16);
+}
+.lobby-team-col.col-cyan .lobby-team-col-head strong { color: var(--cyan); }
+.lobby-team-col.col-red .lobby-team-col-head strong { color: #ff6b98; }
+.lobby-team-col-head > span:last-child {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(10, 16, 38, 0.82);
+  border: 1px solid rgba(120, 152, 255, 0.2);
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+.lobby-team-col .lobby-slot-card {
+  min-width: 0;
+}
+@media (max-width: 560px) {
+  .lobby-slots-grid.is-teams-split,
+  .lobby-slots-grid.teams-split-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Cuori Squadre HUD Arena */

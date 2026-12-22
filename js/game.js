@@ -1281,7 +1281,6 @@
 
     window.AstroAudio.setSfx(profile.settings.sfx);
     window.AstroAudio.setMusic(profile.settings.music);
-    updateSegmentedControl("home-qdiff", String(profile.preferredDiff || "all"), true);
     updateSegmentedControl("opt-keyboard-mode", String(profile.settings.keyboardMode || "auto"), true);
     const camMode = profile.settings.cameraMode === "fixed" ? "fixed" : "dynamic";
     updateSegmentedControl("opt-camera-mode", camMode, true);
@@ -1464,7 +1463,7 @@
       lives: 2,
       fuse: mode === "accel" ? "escalating" : "classic",
       minBuffer: 8, // Regola degli 8 secondi sempre attiva automaticamente
-      qDiff: profile.preferredDiff || "all",
+      qDiff: "all",
       pack: "all",
       botSkill: mode === "ranked" ? (profile.elo >= 1200 ? "hard" : "normal") : "normal",
       liveTyping: true,
@@ -10660,15 +10659,6 @@
       window.AstroAudio.playClick();
       if (room) teardownCurrentRoom();
       switchScreen("screen-home");
-    });
-
-    $("home-qdiff").addEventListener("click", function (ev) {
-      const btn = ev.target.closest(".seg-btn");
-      if (!btn) return;
-      window.AstroAudio.playClick();
-      profile.preferredDiff = btn.dataset.val;
-      saveProfile();
-      updateSegmentedControl("home-qdiff", profile.preferredDiff, true);
     });
 
     $("btn-mode-quick").addEventListener("click", function () {
