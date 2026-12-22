@@ -2479,8 +2479,8 @@
     if (m.isMegaRound || m.phase === "MEGA_RACE" || m.phase === "MEGA_SOLVED" || m.phase === "MEGA_WON") return "mega";
     const modId = m.activeModifier ? m.activeModifier.id : "";
     if (modId === "freeze") return "freeze";
-    if (modId === "turbo") return "turbo";
-    if (modId === "critical_bomb" || modId === "no_buffer") return "critical";
+    if (modId === "turbo" || modId === "escalate_round") return "turbo";
+    if (modId === "critical_bomb" || modId === "no_buffer" || modId === "mistake_penalty") return "critical";
     if (modId === "hidden_fuse" || modId === "blackout") return "stealth";
     if (modId === "heal_hunt") return "gold";
     return "normal";
@@ -2993,7 +2993,7 @@
           : em.emote;
       } else if (isHolder && liveTyping.length > 0) {
         lbl.speech.classList.remove("hidden");
-        lbl.speech.className = "pod-3d-speech is-typing";
+        lbl.speech.className = "pod-3d-speech is-typing" + (modId === "mirror_input" ? " is-mirrored" : "");
         const shownTxt = modId === "blackout"
           ? "???"
           : (modId === "password_input"
@@ -3363,19 +3363,23 @@
         ? "#ffe45e"
         : (modId === "freeze"
           ? "#67e8f9"
-          : (modId === "turbo"
+          : (modId === "turbo" || modId === "escalate_round"
             ? "#ff8c24"
-            : (modId === "critical_bomb" || modId === "no_buffer" || modId === "forbid_letter" || modId === "no_common"
+            : (modId === "critical_bomb" || modId === "no_buffer" || modId === "forbid_letter" || modId === "no_common" || modId === "mistake_penalty"
               ? "#ff3370"
-              : (modId === "hunt_leader"
-                ? "#ffe45e"
-                : (modId === "heal_hunt" || modId === "rare_shield"
-                  ? "#12f29d"
-                  : (isHidden || modId === "blackout"
-                    ? "#94a3b8"
-                    : (dir === -1 || modId === "must_contain_char" || modId === "password_input"
-                      ? "#df57f7"
-                      : "#4c6ef5")))))));
+              : (modId === "no_backspace"
+                ? "#ff5e9c"
+                : (modId === "growing_len"
+                  ? "#22e6ff"
+                  : (modId === "hunt_leader"
+                    ? "#ffe45e"
+                    : (modId === "heal_hunt" || modId === "rare_shield"
+                      ? "#12f29d"
+                      : (isHidden || modId === "blackout"
+                        ? "#94a3b8"
+                        : (dir === -1 || modId === "must_contain_char" || modId === "password_input" || modId === "mirror_input"
+                          ? "#df57f7"
+                          : "#4c6ef5")))))))));
 
       const megaTotalMs = (m._fuseTotalMs && m._fuseTotalMs > 0) ? m._fuseTotalMs : 7000;
       const megaRemMs = (typeof m._fuseRemainingMs === "number" && m._fuseRemainingMs > 0)

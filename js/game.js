@@ -531,12 +531,83 @@
     return isTouchDevice() && !hardwareKeyboardDetected;
   }
 
+  let lastAllowedInputVal = "";
+  let clearInputBypassFlag = false;
+
+  function isNoBackspaceActive() {
+    if (!room || room.state !== "PLAYING" || !room.match) return false;
+    const m = room.match;
+    return !!(m.activeModifier && m.activeModifier.id === "no_backspace" && (m.phase === "TURN" || m.phase === "MOD_INTRO"));
+  }
+
+  function triggerNoBackspaceBlockedFeedback() {
+    window.AstroAudio.playReject();
+    const consoleEl = $("arena-console");
+    if (consoleEl) {
+      consoleEl.classList.remove("bksp-denied-shake");
+      void consoleEl.offsetWidth;
+      consoleEl.classList.add("bksp-denied-shake");
+    }
+    const fb = $("answer-feedback");
+    if (fb) {
+      fb.innerHTML = window.AstroIcons.emojifyText("🚫 Backspace bloccato! Usa SVUOTA o Esc", "px-icon-xs");
+      fb.className = "answer-feedback err";
+    }
+  }
+
+  function updateConsoleLengthCounter() {
+    const pill = $("console-len-counter");
+    const inp = $("input-answer");
+    const clr = $("btn-clear-answer");
+    const consoleEl = $("arena-console");
+    if (!pill || !inp) return;
+    const m = room && room.match;
+    const mod = m && m.activeModifier;
+    let mode = "";
+    let target = 0;
+    if (mod && mod.id === "growing_len") {
+      mode = "min";
+      target = mod.minLen || 0;
+    } else if (mod && mod.id === "min_len_7") {
+      mode = "min";
+      target = 7;
+    } else if (mod && mod.id === "max_len_6") {
+      mode = "max";
+      target = 6;
+    }
+    if (!mode || !document.body.classList.contains("in-arena")) {
+      pill.classList.add("hidden");
+      pill.classList.remove("is-ok", "is-warn", "shift-right");
+      if (consoleEl) consoleEl.classList.remove("has-len-counter");
+      return;
+    }
+    const cleanLen = String(inp.value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "").length;
+    if (mode === "min") {
+      pill.textContent = target > 0 ? (cleanLen + "/" + target + (cleanLen >= target ? " ✓" : "")) : (cleanLen + "L");
+      pill.classList.toggle("is-ok", target === 0 ? cleanLen > 0 : cleanLen >= target);
+      pill.classList.toggle("is-warn", target > 0 && cleanLen > 0 && cleanLen < target);
+    } else {
+      pill.textContent = cleanLen + "/" + target;
+      pill.classList.toggle("is-ok", cleanLen > 0 && cleanLen <= target);
+      pill.classList.toggle("is-warn", cleanLen > target);
+    }
+    pill.classList.toggle("shift-right", !clr || clr.classList.contains("hidden"));
+    pill.classList.remove("hidden");
+    if (consoleEl) consoleEl.classList.add("has-len-counter");
+  }
+
   function syncClearAnswerButton() {
     const inp = $("input-answer");
     const clr = $("btn-clear-answer");
     if (!inp || !clr) return;
     const hasVal = !!inp.value && !inp.disabled;
+    const noBksp = isNoBackspaceActive();
     clr.classList.toggle("hidden", !hasVal);
+    clr.classList.toggle("is-wipe-mode", noBksp);
+    clr.textContent = noBksp ? "SVUOTA" : "✕";
+    clr.title = noBksp ? "Svuota tutto (Backspace bloccato)" : "Cancella";
+    if (!hasVal) lastAllowedInputVal = "";
+    updateConsoleLengthCounter();
   }
 
   function setPixelKbPage(page) {
@@ -566,6 +637,13 @@
       const ch = (k.dataset.key || "").toLowerCase();
       k.classList.toggle("pk-key-forbid", !!forbidLetter && ch === forbidLetter);
       k.classList.toggle("pk-key-required", !!reqChar && ch === reqChar);
+    }
+
+    const bkspLocked = isNoBackspaceActive();
+    const bkspKeys = kb.querySelectorAll('.pk-key[data-action="backspace"]');
+    for (let i = 0; i < bkspKeys.length; i++) {
+      bkspKeys[i].classList.toggle("pk-key-locked", bkspLocked);
+      bkspKeys[i].textContent = bkspLocked ? "🔒" : "⌫";
     }
 
     const enterBtn = $("pk-key-enter");
@@ -944,7 +1022,9 @@
     beamToIdx: -1,
     beamSwitchAt: -99999,
     beamSwitchDur: 260,
-    coreQuasarAt: -99999
+    coreQuasarAt: -99999,
+    diceRoll: null,
+    lenStepPulseAt: -99999
   };
 
   function getSeatReaction(playerId) {
@@ -1773,6 +1853,10 @@
       updateHolderStripUI();
     } else if (pkt.type === "ANSWER_REJECTED") {
       triggerPlayerRejectReaction(pkt.targetId, pkt.reason);
+      if (pkt.penaltyMs > 0 && room.match) {
+        if (typeof pkt.newHeat === "number") room.match.heat = pkt.newHeat;
+        applyMistakePenaltyFX(pkt.targetId, pkt.penaltyMs);
+      }
       if (pkt.targetId === window.AstroNet.peerId) {
         showLocalAnswerRejected(pkt.message, pkt.reason);
       }
@@ -2052,6 +2136,7 @@
     let len7Total = 0, len7Common = 0;
     let len6Total = 0, len6Common = 0;
     let tier30Plus = 0;
+    const lenBuckets = Object.create(null);
     const reqLetters = ["r", "t", "s", "n", "l", "c", "m", "p", "d", "v", "g", "b"];
     const charCounts = Object.create(null);
     reqLetters.forEach(function (ch) { charCounts[ch] = { total: 0, common: 0 }; });
@@ -2059,6 +2144,13 @@
     for (let i = 0; i < total; i++) {
       const e = cat.entries[i];
       const clean = String(e.canonicalKey || "").replace(/[^a-z0-9]/g, "");
+      for (let gL = 5; gL <= 11; gL++) {
+        if (clean.length >= gL) {
+          if (!lenBuckets[gL]) lenBuckets[gL] = { total: 0, common: 0 };
+          lenBuckets[gL].total++;
+          if (e.tier <= 30) lenBuckets[gL].common++;
+        }
+      }
       if (clean.length >= 7) {
         len7Total++;
         if (e.tier <= 30) len7Common++;
@@ -2081,6 +2173,13 @@
     res.minLen7Ok = len7Total >= 20 && len7Common >= 4;
     res.maxLen6Ok = len6Total >= 18 && len6Common >= 4;
     res.noCommonOk = tier30Plus >= 22;
+    res.growingMaxLen = 0;
+    for (let gL = 10; gL >= 6; gL--) {
+      if (lenBuckets[gL] && lenBuckets[gL].total >= 8 && lenBuckets[gL].common >= 3) {
+        res.growingMaxLen = gL;
+        break;
+      }
+    }
 
     const validReq = reqLetters.filter(function (ch) {
       return charCounts[ch].total >= 22 && charCounts[ch].common >= 6 && (total - charCounts[ch].total) >= Math.max(5, Math.floor(total * 0.2));
@@ -2091,12 +2190,35 @@
     return res;
   }
 
+  function computeSafeGrowingMinLen(categoryId, usedMap, desiredMin, maxCap) {
+    const cap = Math.max(5, Math.min(11, maxCap || 8));
+    let target = Math.min(cap, Math.max(0, desiredMin || 0));
+    if (target <= 0) return 0;
+    const cat = window.AstroDB && window.AstroDB.getCategoryById(categoryId);
+    if (!cat || !Array.isArray(cat.entries)) return target;
+    const used = usedMap || {};
+    while (target > 0) {
+      let avail = 0;
+      for (let i = 0; i < cat.entries.length; i++) {
+        const e = cat.entries[i];
+        if (used[e.canonicalKey]) continue;
+        const cleanLen = String(e.canonicalKey || "").replace(/[^a-z0-9]/g, "").length;
+        if (cleanLen >= target) {
+          avail++;
+          if (avail >= 2) return target;
+        }
+      }
+      target--;
+    }
+    return 0;
+  }
+
   function getActiveValidationOptions(m) {
     const mod = m && m.activeModifier;
     if (!mod) return {};
     return {
       forbiddenInitial: mod.id === "forbid_letter" ? mod.letter : null,
-      minLen: mod.id === "min_len_7" ? 7 : 0,
+      minLen: mod.id === "min_len_7" ? 7 : (mod.id === "growing_len" ? (mod.minLen || 0) : 0),
       maxLen: mod.id === "max_len_6" ? 6 : 0,
       requiredChar: mod.id === "must_contain_char" ? mod.requiredChar : null,
       minTier: mod.id === "no_common" ? 30 : 0,
@@ -2213,8 +2335,49 @@
         sound: "heal",
         stageClass: "",
         turnsLeft: 0
+      },
+      {
+        id: "mistake_penalty",
+        icon: "⏰",
+        title: "ERRORE = -2s MICCIA",
+        desc: "Ogni risposta sbagliata o già usata brucia 2 secondi di miccia!",
+        color: "#ff3370",
+        sound: "danger",
+        stageClass: "mod-danger-rule",
+        turnsLeft: 0
       }
     ];
+
+    if (catStats.growingMaxLen >= 6) {
+      pool.push({
+        id: "growing_len",
+        icon: "📏",
+        title: "SEMPRE PIÙ LUNGA",
+        desc: "Ogni risposta deve essere lunga almeno quanto la precedente!",
+        color: "#22e6ff",
+        sound: "default",
+        stageClass: "mod-tech-rule",
+        minLen: 0,
+        maxCap: catStats.growingMaxLen,
+        lastLen: 0,
+        turnsLeft: 0
+      });
+    }
+
+    if (!room || !room.settings || room.settings.fuse !== "escalating") {
+      pool.push({
+        id: "escalate_round",
+        icon: "🔥",
+        title: "TURBO CRESCENTE",
+        desc: "Ogni passaggio accelera la miccia di +0.25x fino a 3.0x!",
+        color: "#ff6b00",
+        sound: "danger",
+        stageClass: "mod-turbo",
+        step: 0.25,
+        maxMult: 3.0,
+        turnsLeft: 0
+      });
+    }
 
     if (forbiddenLetter) {
       const upper = forbiddenLetter.toUpperCase();
@@ -2326,6 +2489,32 @@
     return list[Math.floor(Math.random() * list.length)];
   }
 
+  function rollFuseDiceOutcome(m, forcedSign) {
+    const lucky = forcedSign === "+"
+      ? true
+      : (forcedSign === "-" ? false : (Math.random() < 0.5));
+    const deltaMs = lucky ? 5000 : -4000;
+    if (lucky) {
+      m._fuseRemainingMs = (m._fuseRemainingMs || 8000) + deltaMs;
+      m._fuseTotalMs = Math.max(m._fuseTotalMs || 14000, m._fuseRemainingMs);
+    } else {
+      m._fuseRemainingMs = Math.max(2600, (m._fuseRemainingMs || 8000) + deltaMs);
+    }
+    m.heat = Math.max(0.08, Math.min(0.98, 1 - Math.max(0, m._fuseRemainingMs) / Math.max(6000, m._fuseTotalMs || 14000)));
+    return {
+      lucky: lucky,
+      deltaSec: lucky ? 5 : -4,
+      face: lucky ? 6 : 1,
+      heat: m.heat,
+      color: lucky ? "#12f29d" : "#ff3370",
+      sound: lucky ? "heal" : "danger",
+      title: lucky ? "DADO DELLA MICCIA: +5s!" : "DADO DELLA MICCIA: -4s!",
+      desc: lucky
+        ? "Colpo di fortuna! Il dado aggiunge +5 secondi di respiro alla miccia!"
+        : "Tiro critico! Il dado taglia -4 secondi dalla miccia all'istante!"
+    };
+  }
+
   function maybeRollMidTurnModifier(m, prevIndex, player) {
     const out = {
       midEvent: null,
@@ -2333,6 +2522,7 @@
       forceSelf: false,
       doShuffle: false,
       swappedCategory: null,
+      fuseDice: null,
       introMs: MOD_MID_INTRO_MS
     };
     if (!m.modifiersEnabled) return out;
@@ -2349,7 +2539,8 @@
 
     const pool = [
       "turbo", "freeze", "zero_g", "blackout", "boomerang",
-      "swap_prompt", "double_answer", "password_input", "hidden_fuse"
+      "swap_prompt", "double_answer", "password_input", "hidden_fuse",
+      "no_backspace", "mirror_input", "fuse_dice"
     ];
     if (aliveCount >= 3) {
       pool.push("reverse", "hyper_skip", "random_target", "shuffle_seats", "hunt_leader");
@@ -2605,6 +2796,54 @@
         text: "MICCIA NASCOSTA! Nessun segnale per 3 turni!",
         color: "#94a3b8",
         sound: "danger"
+      };
+    } else if (chosen === "no_backspace") {
+      m.activeModifier = {
+        id: "no_backspace",
+        icon: "🚫",
+        title: "VIETATO CANCELLARE",
+        desc: "Tasto Backspace bloccato! Svuota tutto o invia così!",
+        color: "#ff5e9c",
+        sound: "danger",
+        stageClass: "mod-danger-rule",
+        turnsLeft: 3
+      };
+      out.midEvent = {
+        id: "no_backspace",
+        icon: "🚫",
+        text: "VIETATO CANCELLARE! Backspace bloccato per 3 turni!",
+        color: "#ff5e9c",
+        sound: "danger"
+      };
+    } else if (chosen === "mirror_input") {
+      m.activeModifier = {
+        id: "mirror_input",
+        icon: "🔮",
+        title: "SCRITTURA SPECCHIATA",
+        desc: "La casella di testo è allo specchio: scrivi normale e fidati!",
+        color: "#38bdf8",
+        sound: "default",
+        stageClass: "mod-mirror",
+        turnsLeft: 3
+      };
+      out.midEvent = {
+        id: "mirror_input",
+        icon: "🔮",
+        text: "SCRITTURA SPECCHIATA! Input allo specchio per 3 turni!",
+        color: "#38bdf8",
+        sound: "default"
+      };
+    } else if (chosen === "fuse_dice") {
+      const diceRes = rollFuseDiceOutcome(m);
+      out.fuseDice = diceRes;
+      out.introMs = 2300;
+      out.midEvent = {
+        id: "fuse_dice",
+        icon: "🎲",
+        text: diceRes.title + " " + diceRes.desc,
+        color: diceRes.color,
+        sound: diceRes.sound,
+        fuseDice: diceRes
       };
     }
 
@@ -3356,6 +3595,33 @@
         id: "critical_bomb", icon: "☠️", title: "BOMBA -2 VITE",
         desc: "Se esplode toglie 2 ♥ invece di 1!",
         color: "#ff3370", sound: "danger", stageClass: "mod-critical", turnsLeft: 0
+      },
+      mistake_penalty: {
+        id: "mistake_penalty", icon: "⏰", title: "ERRORE = -2s MICCIA",
+        desc: "Ogni risposta sbagliata o già usata brucia 2 secondi di miccia!",
+        color: "#ff3370", sound: "danger", stageClass: "mod-danger-rule", turnsLeft: 0
+      },
+      growing_len: {
+        id: "growing_len", icon: "📏", title: "SEMPRE PIÙ LUNGA",
+        desc: "Ogni risposta deve essere lunga almeno quanto la precedente!",
+        color: "#22e6ff", sound: "default", stageClass: "mod-tech-rule",
+        minLen: 0, maxCap: 9, lastLen: 0, turnsLeft: 0
+      },
+      escalate_round: {
+        id: "escalate_round", icon: "🔥", title: "TURBO CRESCENTE",
+        desc: "Ogni passaggio accelera la miccia di +0.25x fino a 3.0x!",
+        color: "#ff6b00", sound: "danger", stageClass: "mod-turbo",
+        step: 0.25, maxMult: 3.0, turnsLeft: 0
+      },
+      no_backspace: {
+        id: "no_backspace", icon: "🚫", title: "VIETATO CANCELLARE",
+        desc: "Tasto Backspace bloccato! Svuota tutto o invia così!",
+        color: "#ff5e9c", sound: "danger", stageClass: "mod-danger-rule", turnsLeft: 0
+      },
+      mirror_input: {
+        id: "mirror_input", icon: "🔮", title: "SCRITTURA SPECCHIATA",
+        desc: "La casella di testo è allo specchio: scrivi normale e fidati!",
+        color: "#38bdf8", sound: "default", stageClass: "mod-mirror", turnsLeft: 0
       }
     };
     return map[modId] ? Object.assign({}, map[modId]) : null;
@@ -3935,17 +4201,34 @@
     const result = window.AstroValidator.validateAnswer(m.categoryId, rawText, m.usedCanonicalMap, valOpts);
 
     if (!result.ok) {
+      let penaltyMs = 0;
+      let errMessage = result.message;
+      if (m.activeModifier && m.activeModifier.id === "mistake_penalty" && result.reason !== "empty") {
+        penaltyMs = 2000;
+        m._fuseRemainingMs = Math.max(0, (m._fuseRemainingMs || 0) - penaltyMs);
+        m.heat = Math.max(0.08, Math.min(0.98, 1 - Math.max(0, m._fuseRemainingMs) / Math.max(6000, m._fuseTotalMs || 14000)));
+        errMessage = result.message + " · ⏰ -2s MICCIA!";
+      }
+
       triggerPlayerRejectReaction(playerId, result.reason);
+      if (penaltyMs > 0) {
+        applyMistakePenaltyFX(playerId, penaltyMs);
+      }
       if (playerId === window.AstroNet.peerId) {
-        showLocalAnswerRejected(result.message, result.reason);
+        showLocalAnswerRejected(errMessage, result.reason);
       }
       if (!player.isBot) {
         broadcastRoomPacket({
           type: "ANSWER_REJECTED",
           targetId: playerId,
           reason: result.reason,
-          message: result.message
+          message: errMessage,
+          penaltyMs: penaltyMs,
+          newHeat: penaltyMs > 0 ? m.heat : undefined
         });
+      }
+      if (penaltyMs > 0 && m._fuseRemainingMs <= 0) {
+        hostTriggerSupernovaExplosion();
       }
       return;
     }
@@ -3999,6 +4282,25 @@
 
     m.passesInSeq = (m.passesInSeq || 0) + 1;
     m.speedMult = computeEscalationSpeed(room.settings.fuse, m.sequenceNum, m.passesInSeq);
+
+    // Modificatore "SEMPRE PIÙ LUNGA": alza la lunghezza minima in modo sicuro (anti-softlock!)
+    if (m.activeModifier && m.activeModifier.id === "growing_len") {
+      const ansCleanLen = String(result.canonicalKey || "").replace(/[^a-z0-9]/g, "").length;
+      const desiredMin = Math.max(m.activeModifier.minLen || 0, ansCleanLen);
+      const safeMin = computeSafeGrowingMinLen(m.categoryId, m.usedCanonicalMap, desiredMin, m.activeModifier.maxCap || 9);
+      m.activeModifier.lastLen = ansCleanLen;
+      m.activeModifier.minLen = safeMin;
+      m.activeModifier.desc = safeMin > 0
+        ? ("Almeno " + safeMin + " lettere! (tetto " + (m.activeModifier.maxCap || 9) + ")")
+        : "Qualsiasi lunghezza (poche parole lunghe rimaste)!";
+    }
+
+    // Modificatore "TURBO CRESCENTE": ogni passaggio accelera la miccia di +0.25x fino a 3.0x
+    if (m.activeModifier && m.activeModifier.id === "escalate_round") {
+      const stepV = m.activeModifier.step || 0.25;
+      const maxV = m.activeModifier.maxMult || 3.0;
+      m.modSpeedMult = Math.min(maxV, Number(((m.modSpeedMult || 1.0) + stepV).toFixed(2)));
+    }
 
     const prevIndex = m.holderIndex;
     let commonBounceNotice = null;
@@ -4072,17 +4374,17 @@
 
     // Possibile imprevisto casuale durante la partita (solo se il turno sta passando)
     const midRes = holdSamePlayer
-      ? { midEvent: null, skipSteps: 1, forceSelf: false, doShuffle: false, swappedCategory: null, introMs: 0 }
+      ? { midEvent: null, skipSteps: 1, forceSelf: false, doShuffle: false, swappedCategory: null, fuseDice: null, introMs: 0 }
       : maybeRollMidTurnModifier(m, prevIndex, player);
 
-    // Regola degli 8 secondi (disattivata con "NIENTE SCUDO 8 SECONDI", tranne piccolo margine su Boomerang/Cambio domanda)
+    // Regola degli 8 secondi (disattivata con "NIENTE SCUDO 8 SECONDI" o nel turno del "DADO DELLA MICCIA")
     const isNoBuffer = !!(m.activeModifier && m.activeModifier.id === "no_buffer");
-    if (!isNoBuffer) {
+    if (!isNoBuffer && !midRes.fuseDice) {
       const minBufferMs = (Number(room.settings.minBuffer) || 8) * 1000;
       if (m._fuseRemainingMs < minBufferMs) {
         m._fuseRemainingMs = minBufferMs;
       }
-    } else if (midRes.forceSelf || midRes.swappedCategory) {
+    } else if (isNoBuffer && (midRes.forceSelf || midRes.swappedCategory)) {
       if (m._fuseRemainingMs < 3500) m._fuseRemainingMs = 3500;
     }
 
@@ -4142,6 +4444,7 @@
       midEvent: bossDefeated ? null : midRes.midEvent,
       swappedCategory: bossDefeated ? null : midRes.swappedCategory,
       shuffledPlayerIds: bossDefeated ? null : shuffledPlayerIds,
+      fuseDice: bossDefeated ? null : midRes.fuseDice,
       comboHoldNotice: comboHoldNotice,
       commonBounceNotice: commonBounceNotice,
       isRandomJump: !holdSamePlayer && !midRes.forceSelf && !!(m.activeModifier && m.activeModifier.id === "random_target"),
@@ -4446,16 +4749,22 @@
     { id: "random_target",     kind: "round",   icon: "🎲", title: "TURNI A CASO",                      desc: "La bomba salta su un giocatore casuale!" },
     { id: "reverse",           kind: "round",   icon: "🔄", title: "GIRO AL CONTRARIO",                 desc: "Inverte il senso di rotazione della bomba!" },
     { id: "critical_bomb",     kind: "round",   icon: "☠️", title: "BOMBA -2 VITE",                     desc: "Se esplode toglie 2 ♥ invece di 1!" },
+    { id: "mistake_penalty",   kind: "round",   icon: "⏰", title: "ERRORE = -2s MICCIA",               desc: "Ogni risposta sbagliata o già usata brucia 2 secondi di miccia!" },
+    { id: "growing_len",       kind: "round",   icon: "📏", title: "SEMPRE PIÙ LUNGA",                  desc: "Ogni risposta deve essere lunga almeno quanto la precedente!" },
+    { id: "escalate_round",    kind: "round",   icon: "🔥", title: "TURBO CRESCENTE",                   desc: "Ogni passaggio accelera la miccia di +0.25x fino a 3.0x!" },
     { id: "turbo",             kind: "temp",    icon: "⚡", title: "BOMBA VELOCE 1.55x",                desc: "La miccia corre molto più veloce (3 turni)!" },
     { id: "freeze",            kind: "temp",    icon: "🧊", title: "BOMBA LENTA 0.55x",                 desc: "La miccia rallenta quasi a metà (3 turni)!" },
     { id: "zero_g",            kind: "temp",    icon: "🙃", title: "ARENA CAPOVOLTA",                   desc: "Schermo a testa in giù a 180° (3 turni)!" },
     { id: "double_answer",     kind: "temp",    icon: "⚡", title: "2 RISPOSTE PER PASSARE",            desc: "Servono 2 parole valide di fila per passare la bomba (3 turni)!" },
     { id: "password_input",    kind: "temp",    icon: "🔒", title: "SCRITTURA NASCOSTA (••••)",         desc: "Mentre scrivi vedi solo pallini (3 turni)!" },
+    { id: "no_backspace",      kind: "temp",    icon: "🚫", title: "VIETATO CANCELLARE",                desc: "Tasto Backspace bloccato: svuota tutto o invia così (3 turni)!" },
+    { id: "mirror_input",      kind: "temp",    icon: "🔮", title: "SCRITTURA SPECCHIATA",              desc: "Casella di testo allo specchio orizzontale (3 turni)!" },
     { id: "hunt_leader",       kind: "temp",    icon: "👑", title: "TUTTI CONTRO IL LEADER",            desc: "La bomba rimbalza sempre verso il primo in classifica (4 turni)!" },
     { id: "swap_prompt",       kind: "instant", icon: "🌀", title: "CAMBIO DOMANDA AL VOLO",            desc: "Cambia subito la domanda del round azzerando le parole usate!" },
     { id: "shuffle_seats",     kind: "instant", icon: "🔀", title: "TUTTI MESCOLATI",                   desc: "Rimescola subito le posizioni dei giocatori sul cerchio (3+ giocatori)!" },
     { id: "hyper_skip",        kind: "instant", icon: "🦘", title: "SALTA UN GIOCATORE",                desc: "Sposta subito la bomba saltando un giocatore!" },
-    { id: "boomerang",         kind: "instant", icon: "🪃", title: "TOCCA ANCORA A TE",                 desc: "Rimbalza la bomba sul giocatore attuale!" }
+    { id: "boomerang",         kind: "instant", icon: "🪃", title: "TOCCA ANCORA A TE",                 desc: "Rimbalza la bomba sul giocatore attuale!" },
+    { id: "fuse_dice",         kind: "instant", icon: "🎲", title: "DADO DELLA MICCIA",                 desc: "Tira un dado cosmico: 50% +5s di respiro, 50% -4s (opz: '+' o '-')!" }
   ];
 
   function hostForceModifier(query, extraArg) {
@@ -4527,7 +4836,7 @@
           return x.id.indexOf(qStr) !== -1 || x.title.toLowerCase().indexOf(qStr) !== -1;
         }) || null;
       if (!chosenMeta) {
-        console.warn("[ASTROLION] Modificatore non trovato per «" + query + "». Usa forceMod('list') per vedere i 24 ID.");
+        console.warn("[ASTROLION] Modificatore non trovato per «" + query + "». Usa forceMod('list') per vedere i " + ALL_MODIFIERS_META.length + " ID.");
         return false;
       }
     } else {
@@ -4567,6 +4876,7 @@
     let introMs = MOD_MID_INTRO_MS;
     let swappedCategory = null;
     let shuffledPlayerIds = null;
+    let fuseDice = null;
 
     if (chosen === "blackout") {
       m.activeModifier = { id: "blackout", icon: "🙈", title: "PAROLE NASCOSTE", desc: "Risposte già usate oscurate: vai a memoria!", color: "#5b7aff", sound: "default", stageClass: "", turnsLeft: 0 };
@@ -4655,6 +4965,28 @@
       overlayDesc = "La bomba torna su " + curName + "! Rispondi ancora!";
       overlayColor = "#ffc425";
       overlaySound = "danger";
+    } else if (chosen === "mistake_penalty") {
+      m.activeModifier = { id: "mistake_penalty", icon: "⏰", title: "ERRORE = -2s MICCIA", desc: "Ogni risposta sbagliata o già usata brucia 2 secondi di miccia!", color: "#ff3370", sound: "danger", stageClass: "mod-danger-rule", turnsLeft: 0 };
+    } else if (chosen === "growing_len") {
+      const gStats = getCategoryModifierStats(m.categoryId);
+      const gCap = Math.max(6, gStats.growingMaxLen || 8);
+      m.activeModifier = { id: "growing_len", icon: "📏", title: "SEMPRE PIÙ LUNGA", desc: "Ogni risposta deve essere lunga almeno quanto la precedente!", color: "#22e6ff", sound: "default", stageClass: "mod-tech-rule", minLen: 0, maxCap: gCap, lastLen: 0, turnsLeft: 0 };
+    } else if (chosen === "escalate_round") {
+      m.activeModifier = { id: "escalate_round", icon: "🔥", title: "TURBO CRESCENTE", desc: "Ogni passaggio accelera la miccia di +0.25x fino a 3.0x!", color: "#ff6b00", sound: "danger", stageClass: "mod-turbo", step: 0.25, maxMult: 3.0, turnsLeft: 0 };
+    } else if (chosen === "no_backspace") {
+      m.activeModifier = { id: "no_backspace", icon: "🚫", title: "VIETATO CANCELLARE", desc: "Tasto Backspace bloccato! Svuota tutto o invia così!", color: "#ff5e9c", sound: "danger", stageClass: "mod-danger-rule", turnsLeft: 3 };
+    } else if (chosen === "mirror_input") {
+      m.activeModifier = { id: "mirror_input", icon: "🔮", title: "SCRITTURA SPECCHIATA", desc: "La casella di testo è allo specchio: scrivi normale e fidati!", color: "#38bdf8", sound: "default", stageClass: "mod-mirror", turnsLeft: 3 };
+    } else if (chosen === "fuse_dice") {
+      m.activeModifier = null;
+      const signArg = (extraArg === "+" || extraArg === "-") ? extraArg : null;
+      fuseDice = rollFuseDiceOutcome(m, signArg);
+      overlayIcon = "🎲";
+      overlayTitle = fuseDice.title;
+      overlayDesc = fuseDice.desc;
+      overlayColor = fuseDice.color;
+      overlaySound = fuseDice.sound;
+      introMs = 2300;
     }
 
     if (m.activeModifier) {
@@ -4665,7 +4997,7 @@
       overlaySound = m.activeModifier.sound;
     }
 
-    if (m._fuseRemainingMs < 6000) m._fuseRemainingMs = 6000;
+    if (!fuseDice && m._fuseRemainingMs < 6000) m._fuseRemainingMs = 6000;
     m.phase = "MOD_INTRO";
     m.liveTypingText = "";
     m._lastModId = chosen;
@@ -4686,7 +5018,8 @@
       holderIndex: m.holderIndex,
       holderId: m.holderId,
       swappedCategory: swappedCategory,
-      shuffledPlayerIds: shuffledPlayerIds
+      shuffledPlayerIds: shuffledPlayerIds,
+      fuseDice: fuseDice
     };
 
     applyForcedModifierEvent(forcedPkt);
@@ -4736,6 +5069,10 @@
     if (prevGhostPick && m.modifiersEnabled) {
       nextMod = buildGhostModifierById(prevGhostPick.modId);
       if (nextMod) {
+        if (nextMod.id === "growing_len") {
+          const gStats = getCategoryModifierStats(cat.id);
+          nextMod.maxCap = Math.max(6, gStats.growingMaxLen || 8);
+        }
         nextMod.chosenByGhosts = true;
         nextMod.ghostVoterName = prevGhostPick.voterName || "Fantasmi";
       }
@@ -5380,10 +5717,16 @@
     m.direction = ev.direction || 1;
     m.modSpeedMult = typeof ev.modSpeedMult === "number" ? ev.modSpeedMult : 1.0;
     m.activeModifier = ev.activeModifier || null;
+    if (ev.fuseDice && typeof ev.fuseDice.heat === "number") {
+      m.heat = ev.fuseDice.heat;
+    }
     m.liveTypingText = "";
     m.phase = "MOD_INTRO";
 
     refreshArenaHUD();
+    if (ev.fuseDice) {
+      triggerFuseDiceFX(ev.fuseDice);
+    }
     showModIntroOverlay({
       kicker: "IMPREVISTO IN ARRIVO!",
       icon: ev.icon || "⚡",
@@ -5437,6 +5780,9 @@
     arenaFx.beamSwitchAt = -99999;
     arenaFx.beamSwitchDur = 260;
     arenaFx.coreQuasarAt = -99999;
+    arenaFx.diceRoll = null;
+    arenaFx.lenStepPulseAt = -99999;
+    lastAllowedInputVal = "";
     lastRenderedUsedSig = "";
     lastAnimatedPromptKey = "";
     lastAnimatedModBarSig = "";
@@ -5493,7 +5839,7 @@
     const modClasses = [
       "mod-zero-g", "mod-turbo", "mod-freeze", "mod-critical", "mod-reverse",
       "mod-hidden-fuse", "mod-no-buffer", "mod-leader", "mod-mega",
-      "mod-danger-rule", "mod-tech-rule", "mod-heal-aura", "mod-combo-stage"
+      "mod-danger-rule", "mod-tech-rule", "mod-heal-aura", "mod-combo-stage", "mod-mirror"
     ];
     modClasses.forEach(function (c) { stage.classList.remove(c); });
     usedWrap.classList.remove("mod-blackout");
@@ -5503,7 +5849,9 @@
     if (promptBox) {
       promptBox.classList.remove("mod-mega-prompt");
     }
-    if (consoleEl) consoleEl.classList.remove("mod-password");
+    if (consoleEl) {
+      consoleEl.classList.remove("mod-password", "mod-mirror", "mod-no-bksp", "mod-growing", "mod-penalty");
+    }
 
     let wantPasswordFallback = false;
 
@@ -5530,6 +5878,19 @@
         turnsEl.textContent = mod.turnsLeft + "t" + stepTag;
         turnsEl.style.color = mod.color || "#ffc425";
         turnsEl.classList.remove("hidden");
+      } else if (mod.id === "growing_len") {
+        turnsEl.textContent = (mod.minLen && mod.minLen > 0) ? ("≥ " + mod.minLen + " LETT") : "LIBERA";
+        turnsEl.style.color = (mod.minLen && mod.minLen >= 7) ? "#12f29d" : "#22e6ff";
+        turnsEl.classList.remove("hidden");
+      } else if (mod.id === "escalate_round") {
+        const curEffSpd = (m.speedMult || 1.0) * (m.modSpeedMult || 1.0);
+        turnsEl.textContent = curEffSpd.toFixed(2) + "x";
+        turnsEl.style.color = curEffSpd >= 2.2 ? "#ff3370" : (curEffSpd >= 1.5 ? "#ff8c24" : "#ffe45e");
+        turnsEl.classList.remove("hidden");
+      } else if (mod.id === "mistake_penalty") {
+        turnsEl.textContent = "-2s";
+        turnsEl.style.color = "#ff3370";
+        turnsEl.classList.remove("hidden");
       } else if (mod.turnsLeft && mod.turnsLeft > 0) {
         turnsEl.textContent = mod.turnsLeft + "t";
         turnsEl.style.color = mod.color || "#df57f7";
@@ -5546,10 +5907,15 @@
       const fallbackStageMap = {
         forbid_letter: "mod-danger-rule",
         no_common: "mod-danger-rule",
+        mistake_penalty: "mod-danger-rule",
+        no_backspace: "mod-danger-rule",
         common_boomerang: "mod-combo-stage",
         double_answer: "mod-combo-stage",
         min_len_7: "mod-tech-rule",
         max_len_6: "mod-tech-rule",
+        growing_len: "mod-tech-rule",
+        escalate_round: "mod-turbo",
+        mirror_input: "mod-mirror",
         must_contain_char: "mod-reverse",
         random_target: "mod-tech-rule",
         heal_hunt: "mod-heal-aura",
@@ -5578,6 +5944,18 @@
         if (!SUPPORTS_TEXT_SECURITY && !isTouchDevice()) {
           wantPasswordFallback = true;
         }
+      }
+      if (mod.id === "mirror_input" && consoleEl) {
+        consoleEl.classList.add("mod-mirror");
+      }
+      if (mod.id === "no_backspace" && consoleEl) {
+        consoleEl.classList.add("mod-no-bksp");
+      }
+      if (mod.id === "growing_len" && consoleEl) {
+        consoleEl.classList.add("mod-growing");
+      }
+      if (mod.id === "mistake_penalty" && consoleEl) {
+        consoleEl.classList.add("mod-penalty");
       }
     } else if (m.direction === -1) {
       $("arena-modifier-icon").innerHTML = window.AstroIcons.imgHtml("reverse", "px-icon-mod");
@@ -5611,6 +5989,7 @@
       const targetType = wantPasswordFallback ? "password" : "text";
       if (inputEl.type !== targetType) inputEl.type = targetType;
     }
+    syncClearAnswerButton();
     updatePixelKeyboardHints();
   }
 
@@ -5779,17 +6158,22 @@
     const isMyTurn = m.phase === "TURN" && m.holderId === window.AstroNet.peerId;
     const isBlackout = !!(m.activeModifier && m.activeModifier.id === "blackout");
     const isPassword = !!(m.activeModifier && m.activeModifier.id === "password_input");
+    const isMirror = !!(m.activeModifier && m.activeModifier.id === "mirror_input");
 
     // Mostra la pillola sopra l'input SOLO quando un altro giocatore sta scrivendo in tempo reale
+    const previewEl = $("holder-typing-preview");
+    if (previewEl) previewEl.classList.toggle("is-mirrored", isMirror && !isBlackout && !isPassword);
     if (m.phase === "TURN" && !isMyTurn && holder && m.liveTypingText) {
       $("holder-name-label").textContent = holder.name + ":";
-      $("holder-typing-preview").textContent = isBlackout
-        ? "???"
-        : (isPassword ? "•".repeat(m.liveTypingText.length) : m.liveTypingText + "▌");
+      if (previewEl) {
+        previewEl.textContent = isBlackout
+          ? "???"
+          : (isPassword ? "•".repeat(m.liveTypingText.length) : m.liveTypingText + "▌");
+      }
       strip.classList.remove("hidden");
     } else {
       $("holder-name-label").textContent = "";
-      $("holder-typing-preview").textContent = "";
+      if (previewEl) previewEl.textContent = "";
       strip.classList.add("hidden");
     }
   }
@@ -5896,10 +6280,23 @@
     }
     m.holderIndex = ev.nextHolderIndex;
     m.holderId = ev.nextHolderId;
+    const prevModSpd = m.modSpeedMult || 1.0;
+    const prevGrowMin = (m.activeModifier && m.activeModifier.id === "growing_len") ? (m.activeModifier.minLen || 0) : 0;
     if (ev.speedMult) m.speedMult = ev.speedMult;
     if (typeof ev.modSpeedMult === "number") m.modSpeedMult = ev.modSpeedMult;
     if (ev.direction) m.direction = ev.direction;
     if (ev.activeModifier !== undefined) m.activeModifier = ev.activeModifier;
+    const activeDice = ev.fuseDice || (ev.midEvent && ev.midEvent.fuseDice) || null;
+    if (activeDice && typeof activeDice.heat === "number") {
+      m.heat = activeDice.heat;
+    }
+    if (m.activeModifier && m.activeModifier.id === "growing_len" && (m.activeModifier.minLen || 0) > prevGrowMin) {
+      arenaFx.lenStepPulseAt = fxNowMs();
+    }
+    if (m.activeModifier && m.activeModifier.id === "escalate_round" && (m.modSpeedMult || 1.0) > prevModSpd + 0.01) {
+      const geoSpd = getArenaGeometry();
+      spawnShockwave(geoSpd.cx, geoSpd.cy, (m.modSpeedMult || 1.0) >= 2.2 ? "#ff3370" : "#ff9f1c", 165, 8.6, 3);
+    }
     m.liveTypingText = "";
     m.rarestInMatch = ev.rarestInMatch;
 
@@ -6169,6 +6566,10 @@
       showArenaFloatingBanner(escapeHtml(ev.comboHoldNotice), "#ffc425", 1800);
     }
 
+    if (activeDice) {
+      triggerFuseDiceFX(activeDice);
+    }
+
     if (ev.pauseForMod && ev.midEvent) {
       const mod = m.activeModifier;
       let introTitle = "";
@@ -6207,7 +6608,10 @@
     }
 
     if (ev.playerId === window.AstroNet.peerId) {
+      clearInputBypassFlag = true;
       $("input-answer").value = "";
+      lastAllowedInputVal = "";
+      clearInputBypassFlag = false;
       syncClearAnswerButton();
       const fb = $("answer-feedback");
       if (ev.commonBounceNotice) {
@@ -7441,6 +7845,54 @@
     }
   }
 
+  function applyMistakePenaltyFX(playerId, penaltyMs) {
+    if (!room || !room.match || !playerId) return;
+    const pIdx = room.match.players.findIndex(function (p) { return p.id === playerId; });
+    const geo = getArenaGeometry();
+    const secLabel = "-" + Math.max(1, Math.round((penaltyMs || 2000) / 1000)) + "s";
+    arenaFx.coreKickAt = fxNowMs();
+    spawnShockwave(geo.cx, geo.cy, "#ff3370", 185, 8.8, 4);
+    triggerArenaFlash("#ff3370", 0.16);
+    if (pIdx !== -1) {
+      if (arenaFx.detonationArcs.length >= 6) arenaFx.detonationArcs.shift();
+      arenaFx.detonationArcs.push({
+        targetIdx: pIdx,
+        color: "#ff9f1c",
+        startAt: fxNowMs(),
+        duration: 240
+      });
+      spawnFloatingCombatText(pIdx, "⏰ " + secLabel + "!", "#ff3370", true, {
+        durationMs: 920,
+        maxRise: 40
+      });
+      if (is3DRenderActive()) {
+        window.AstroVoxel3D.triggerBeam(pIdx, -1, "#ff3370", 16);
+        window.AstroVoxel3D.spawnShockwaveCenter("#ff3370", 3.6);
+      }
+    }
+  }
+
+  function triggerFuseDiceFX(diceData) {
+    if (!diceData) return;
+    const tNow = fxNowMs();
+    arenaFx.diceRoll = {
+      startAt: tNow,
+      rollDuration: 880,
+      totalDuration: 2250,
+      revealed: false,
+      lucky: !!diceData.lucky,
+      deltaSec: diceData.deltaSec || (diceData.lucky ? 5 : -4),
+      face: diceData.face || (diceData.lucky ? 6 : 1),
+      color: diceData.color || (diceData.lucky ? "#12f29d" : "#ff3370")
+    };
+    if (is3DRenderActive()) {
+      const col = diceData.lucky ? "#12f29d" : "#ff3370";
+      window.AstroVoxel3D.spawnShockwaveCenter(col, 5.2);
+      window.AstroVoxel3D.triggerFlash(col, 0.22);
+      window.AstroVoxel3D.spawnFloatingTextAtSeat(-1, "🎲 " + (diceData.lucky ? "+5s!" : "-4s!"), col, true);
+    }
+  }
+
   function spawnFloatingCombatText(playerIdx, text, color, big, extraOpts) {
     if (!room || !room.match) return;
     if (is3DRenderActive()) {
@@ -7548,8 +8000,8 @@
     if (m.isMegaRound || m.phase === "MEGA_RACE" || m.phase === "MEGA_SOLVED" || m.phase === "MEGA_WON") return "mega";
     const modId = m.activeModifier ? m.activeModifier.id : "";
     if (modId === "freeze") return "freeze";
-    if (modId === "turbo") return "turbo";
-    if (modId === "critical_bomb" || modId === "no_buffer") return "critical";
+    if (modId === "turbo" || modId === "escalate_round") return "turbo";
+    if (modId === "critical_bomb" || modId === "no_buffer" || modId === "mistake_penalty") return "critical";
     if (modId === "hidden_fuse" || modId === "blackout") return "stealth";
     if (modId === "heal_hunt") return "gold";
     return "normal";
@@ -7668,7 +8120,7 @@
                 ? "stealth"
                 : ((coreMode === "critical" || displayHeat > 0.72)
                   ? "danger"
-                  : (dir === -1 ? "reverse" : "normal")))));
+                  : ((dir === -1 || modId === "mirror_input") ? "reverse" : "normal")))));
         if (window.AstroSprites && window.AstroSprites.setStarfieldTelemetry) {
           window.AstroSprites.setStarfieldTelemetry({
             mood: starMood,
@@ -7720,20 +8172,23 @@
 
         // ==================== 1. GRIGLIA TATTICA RADAR SPAZIALE PIXEL ====================
         const isFreezeAtmos = modId === "freeze" || coreMode === "freeze";
-        const isTurboAtmos = modId === "turbo" || coreMode === "turbo";
-        const isCritAtmos = modId === "critical_bomb";
+        const isTurboAtmos = modId === "turbo" || modId === "escalate_round" || coreMode === "turbo";
+        const isCritAtmos = modId === "critical_bomb" || modId === "mistake_penalty";
         const isMegaAtmos = coreMode === "mega" || m.phase === "MEGA_RACE";
         const isReverseAtmos = dir === -1 || modId === "reverse";
+        const isGrowingAtmos = modId === "growing_len";
+        const isMirrorAtmos = modId === "mirror_input";
+        const isNoBkspAtmos = modId === "no_backspace";
 
         const radarCol = isMegaAtmos
           ? "rgba(255, 228, 94, 0.11)"
-          : (isFreezeAtmos
+          : (isFreezeAtmos || isGrowingAtmos
             ? "rgba(103, 232, 249, 0.12)"
             : (isTurboAtmos
               ? "rgba(255, 140, 36, 0.12)"
-              : (isCritAtmos || coreMode === "critical" || displayHeat > 0.74
+              : (isCritAtmos || isNoBkspAtmos || coreMode === "critical" || displayHeat > 0.74
                 ? "rgba(255, 51, 112, 0.13)"
-                : (isReverseAtmos
+                : (isReverseAtmos || isMirrorAtmos
                   ? "rgba(223, 87, 247, 0.12)"
                   : "rgba(91, 122, 255, 0.08)"))));
         ctx.fillStyle = radarCol;
@@ -7744,11 +8199,48 @@
           ctx.fillRect(cx, gy, 2, 4);
         }
         // Anello radar interno tratteggiato a pixel (aperto nello spazio, nessun riquadro esterno!)
+        const lenPulseElapsed = now - (arenaFx.lenStepPulseAt || -99999);
+        const lenPulseFrac = (lenPulseElapsed >= 0 && lenPulseElapsed < 520) ? (1 - lenPulseElapsed / 520) : 0;
         for (let rStep = 0; rStep < 36; rStep++) {
           const ra = (rStep / 36) * Math.PI * 2 - now * 0.00018 * dir;
-          const ix = Math.round((cx + Math.cos(ra) * (rx * 0.52)) / 3) * 3;
-          const iy = Math.round((cy + Math.sin(ra) * (ry * 0.52)) / 3) * 3;
-          ctx.fillRect(ix, iy, 3, 3);
+          const rScaleBoost = isGrowingAtmos ? (0.52 + lenPulseFrac * 0.07) : 0.52;
+          const ix = Math.round((cx + Math.cos(ra) * (rx * rScaleBoost)) / 3) * 3;
+          const iy = Math.round((cy + Math.sin(ra) * (ry * rScaleBoost)) / 3) * 3;
+          if (isGrowingAtmos && lenPulseFrac > 0.05 && rStep % 3 === 0) {
+            ctx.fillStyle = rStep % 6 === 0 ? "#ffffff" : "#12f29d";
+            ctx.fillRect(ix, iy, 4, 4);
+            ctx.fillStyle = radarCol;
+          } else {
+            ctx.fillRect(ix, iy, 3, 3);
+          }
+        }
+        // Asse speculare olografico leggero per "SCRITTURA SPECCHIATA" (lascia pulita la domanda)
+        if (isMirrorAtmos) {
+          const mShim = 0.20 + Math.sin(now * 0.005) * 0.08;
+          ctx.save();
+          ctx.globalAlpha = mShim;
+          for (let my = Math.round(cy + 62 * arenaScale); my < Math.round(cy + ry + 32); my += 10) {
+            ctx.fillStyle = (my % 20 === 0) ? "#38bdf8" : "#df57f7";
+            ctx.fillRect(Math.round(cx) - 1, my, 2, 5);
+          }
+          ctx.restore();
+        }
+        // Tacche di misura ascendenti leggere per "SEMPRE PIÙ LUNGA"
+        if (isGrowingAtmos && m.activeModifier) {
+          const gTarget = m.activeModifier.minLen || 0;
+          const gCap = Math.max(6, m.activeModifier.maxCap || 9);
+          const notches = Math.min(10, gCap);
+          ctx.save();
+          for (let nIdx = 0; nIdx < notches; nIdx++) {
+            const na = Math.PI * 0.16 + (nIdx / Math.max(1, notches - 1)) * (Math.PI * 0.68);
+            const lit = nIdx < gTarget;
+            const nx = Math.round((cx + Math.cos(na) * (rx * 0.60)) / 3) * 3;
+            const ny = Math.round((cy + Math.sin(na) * (ry * 0.60)) / 3) * 3;
+            ctx.globalAlpha = lit ? 0.85 : 0.22;
+            ctx.fillStyle = lit ? (nIdx >= gTarget - 1 ? "#12f29d" : "#22e6ff") : "#64748b";
+            ctx.fillRect(nx - 2, ny - 2, lit ? 4 : 3, lit ? 4 : 3);
+          }
+          ctx.restore();
         }
         // Secondo anello radar pulsante cremisi per Bomba -2 Vite
         if (isCritAtmos) {
@@ -7837,7 +8329,7 @@
               life: 240 + Math.floor(Math.random() * 140),
               maxLife: 380
             });
-          } else if (isTurboAtmos && arenaFx.ambientSparks.length < 30 && Math.random() < 0.58) {
+          } else if (isTurboAtmos && arenaFx.ambientSparks.length < 30 && Math.random() < Math.min(0.82, 0.36 + Math.max(0, effectiveSpd - 1.0) * 0.32)) {
             if (Math.random() < 0.72) {
               // Scia arancione tangenziale lungo la fascia orbitale
               const tAng = Math.random() * Math.PI * 2;
@@ -7924,6 +8416,57 @@
               color: Math.random() < 0.6 ? "#df57f7" : "#c084fc",
               life: 32 + Math.floor(Math.random() * 18),
               maxLife: 50
+            });
+          } else if (isMirrorAtmos && arenaFx.ambientSparks.length < 22 && Math.random() < 0.24) {
+            const offX = 48 + Math.random() * Math.max(60, rx * 0.9);
+            const offY = (Math.random() - 0.35) * ry * 1.1;
+            const driftY = -(0.35 + Math.random() * 0.45);
+            arenaFx.ambientSparks.push({
+              kind: "mirror_twin",
+              x: cx - offX,
+              y: cy + offY,
+              vx: -0.2,
+              vy: driftY,
+              size: 3,
+              color: "#38bdf8",
+              life: 48,
+              maxLife: 48
+            });
+            arenaFx.ambientSparks.push({
+              kind: "mirror_twin",
+              x: cx + offX,
+              y: cy + offY,
+              vx: 0.2,
+              vy: driftY,
+              size: 3,
+              color: "#df57f7",
+              life: 48,
+              maxLife: 48
+            });
+          } else if (isGrowingAtmos && arenaFx.ambientSparks.length < 16 && Math.random() < 0.20) {
+            arenaFx.ambientSparks.push({
+              kind: "ruler_step",
+              x: cx + (Math.random() - 0.5) * rx * 1.5,
+              y: cy + ry * 0.85,
+              vx: 0,
+              vy: -(0.65 + Math.random() * 0.55),
+              size: 3,
+              color: Math.random() < 0.5 ? "#22e6ff" : "#12f29d",
+              life: 52,
+              maxLife: 52
+            });
+          } else if (isNoBkspAtmos && arenaFx.ambientSparks.length < 16 && Math.random() < 0.22) {
+            const bAng = Math.random() * Math.PI * 2;
+            arenaFx.ambientSparks.push({
+              kind: "bksp_lock",
+              x: cx + Math.cos(bAng) * rx * 0.54,
+              y: cy + Math.sin(bAng) * ry * 0.54,
+              vx: Math.cos(bAng) * 0.5,
+              vy: Math.sin(bAng) * 0.5,
+              size: 3,
+              color: Math.random() < 0.5 ? "#ff5e9c" : "#ffe45e",
+              life: 32,
+              maxLife: 32
             });
           } else if ((modId === "heal_hunt" || modId === "rare_shield") && arenaFx.ambientSparks.length < 18 && Math.random() < 0.25) {
             arenaFx.ambientSparks.push({
@@ -8038,19 +8581,23 @@
           ? "#ffe45e"
           : (modId === "freeze"
             ? "#67e8f9"
-            : (modId === "turbo"
+            : (modId === "turbo" || modId === "escalate_round"
               ? "#ff8c24"
-              : (modId === "critical_bomb" || modId === "no_buffer" || modId === "forbid_letter" || modId === "no_common"
+              : (modId === "critical_bomb" || modId === "no_buffer" || modId === "forbid_letter" || modId === "no_common" || modId === "mistake_penalty"
                 ? "#ff3370"
-                : (modId === "hunt_leader"
-                  ? "#ffe45e"
-                  : (modId === "heal_hunt" || modId === "rare_shield"
-                    ? "#12f29d"
-                    : (isHiddenFuse || modId === "blackout"
-                      ? "#94a3b8"
-                      : (dir === -1 || modId === "must_contain_char" || modId === "password_input"
-                        ? "#df57f7"
-                        : "#5271ff")))))));
+                : (modId === "no_backspace"
+                  ? "#ff5e9c"
+                  : (modId === "growing_len"
+                    ? "#22e6ff"
+                    : (modId === "hunt_leader"
+                      ? "#ffe45e"
+                      : (modId === "heal_hunt" || modId === "rare_shield"
+                        ? "#12f29d"
+                        : (isHiddenFuse || modId === "blackout"
+                          ? "#94a3b8"
+                          : (dir === -1 || modId === "must_contain_char" || modId === "password_input" || modId === "mirror_input"
+                            ? "#df57f7"
+                            : "#5271ff")))))))));
 
         // Rileva inversione di direzione per l'onda luminosa sull'anello orbitale
         if (dir !== arenaFx.lastOrbitDir) {
@@ -8076,14 +8623,16 @@
             Math.abs(flipMirror - orbitFlipU) < 0.08
           );
           const frostGlint = isFreezeAtmos && !inTopArch && ((d + Math.floor(now / 260)) % 8 === 0);
-          // In Squadre l'anello orbitale si colora Ciano a sinistra e Cremisi a destra (se non in Mega Domanda)
+          // In Squadre l'anello orbitale si colora Ciano a sinistra e Cremisi a destra; in Specchio bicolore Ciano/Viola
           const dotColor = flipHit
             ? (d % 2 === 0 ? "#ffffff" : "#df57f7")
             : (frostGlint
               ? "#e0f2fe"
               : ((isTeamsArena && m.phase !== "MEGA_RACE")
                 ? (Math.cos(a) < 0 ? "#22e6ff" : "#ff3370")
-                : orbitColor));
+                : (isMirrorAtmos && m.phase !== "MEGA_RACE"
+                  ? (Math.cos(a) < 0 ? "#38bdf8" : "#df57f7")
+                  : orbitColor)));
           ctx.fillStyle = dotColor;
           ctx.globalAlpha = inTopArch ? 0.08 : (flipHit ? 0.98 : (frostGlint ? 0.95 : ((d % 4 === 0) ? 0.85 : 0.36)));
           const dotSz = flipHit ? 5 : (frostGlint ? 5 : (d % 4 === 0 ? 4 : 3));
@@ -8579,6 +9128,58 @@
             window.AstroSprites.drawPixelStar4(ctx, qx, qy, 8, 2, qPal[qk % qPal.length], "#ffffff");
           }
           ctx.restore();
+        }
+
+        // Animazione 2D Dado Cosmico per "DADO DELLA MICCIA" (rotolamento + rivelazione + scarica al Nucleo)
+        if (arenaFx.diceRoll) {
+          const dr = arenaFx.diceRoll;
+          const elapsed = now - dr.startAt;
+          if (elapsed >= dr.totalDuration) {
+            arenaFx.diceRoll = null;
+          } else if (elapsed >= 0) {
+            const isRolling = elapsed < dr.rollDuration;
+            if (!isRolling && !dr.revealed) {
+              dr.revealed = true;
+              spawnShockwave(cx, cy, dr.color, 250, 9.2, 4);
+              triggerArenaFlash(dr.color, dr.lucky ? 0.18 : 0.24);
+              if (!dr.lucky) arenaFx.coreKickAt = now;
+              arenaFx.floatingTexts.push({
+                x: cx,
+                y: cy - Math.round(52 * coreScale),
+                dy: 0,
+                maxRise: 34,
+                startAt: now,
+                durationMs: 1250,
+                text: "🎲 " + (dr.lucky ? "+5s MICCIA!" : "-4s MICCIA!"),
+                subText: "",
+                tier: 85,
+                color: dr.color,
+                big: true,
+                life: 60,
+                maxLife: 60
+              });
+            }
+            const dieX = cx + Math.round((isRolling ? Math.sin(elapsed * 0.015) * 18 : 0) * coreScale);
+            const bounceY = isRolling
+              ? Math.abs(Math.sin(elapsed * 0.014)) * 24
+              : Math.sin(Math.min(1, (elapsed - dr.rollDuration) / 260) * Math.PI) * 10;
+            const dieY = cy + Math.round((46 - bounceY) * coreScale);
+            const showFace = isRolling ? ((Math.floor(elapsed / 75) % 6) + 1) : dr.face;
+            const rot = isRolling ? (elapsed * 0.016) : 0;
+            const popS = isRolling
+              ? 1.0
+              : (elapsed - dr.rollDuration < 240 ? (1 + Math.sin(((elapsed - dr.rollDuration) / 240) * Math.PI) * 0.34) : 1.0);
+            const dieAlpha = elapsed > dr.totalDuration - 320 ? Math.max(0, (dr.totalDuration - elapsed) / 320) : 1;
+            if (window.AstroSprites && window.AstroSprites.drawPixelCosmicDie) {
+              window.AstroSprites.drawPixelCosmicDie(ctx, dieX, dieY, Math.round(34 * coreScale), showFace, {
+                rolling: isRolling,
+                lucky: dr.lucky,
+                rotRad: rot,
+                scale: popS,
+                alpha: dieAlpha
+              });
+            }
+          }
         }
 
         // Cross-flare centrale di detonazione (8 punte pixelate bianco/oro)
@@ -10360,11 +10961,15 @@
       }
     }
 
-    function applyAnswerInputChange(newVal, playSfx) {
+    function applyAnswerInputChange(newVal, playSfx, isExplicitClear) {
       const inp = $("input-answer");
       if (!inp || inp.disabled) return;
       const maxLen = Number(inp.getAttribute("maxlength")) || 64;
-      inp.value = String(newVal || "").slice(0, maxLen);
+      const clamped = String(newVal || "").slice(0, maxLen);
+      if (isExplicitClear) clearInputBypassFlag = true;
+      inp.value = clamped;
+      lastAllowedInputVal = clamped;
+      if (isExplicitClear) clearInputBypassFlag = false;
       if (playSfx !== false) window.AstroAudio.playKey();
       emitLiveTypingSync();
     }
@@ -10388,7 +10993,38 @@
       $("arena-emote-strip").addEventListener("mousedown", keepSystemKeyboardAlive);
     }
 
+    $("input-answer").addEventListener("keydown", function (ev) {
+      if (!isNoBackspaceActive()) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        window.AstroAudio.playClick();
+        applyAnswerInputChange("", false, true);
+        return;
+      }
+      if (ev.key === "Backspace" || ev.key === "Delete" || ((ev.ctrlKey || ev.metaKey) && String(ev.key || "").toLowerCase() === "x")) {
+        ev.preventDefault();
+        triggerNoBackspaceBlockedFeedback();
+      }
+    });
+
+    $("input-answer").addEventListener("beforeinput", function (ev) {
+      if (!isNoBackspaceActive() || clearInputBypassFlag) return;
+      const it = String(ev.inputType || "");
+      if (it.indexOf("delete") === 0) {
+        ev.preventDefault();
+        triggerNoBackspaceBlockedFeedback();
+      }
+    });
+
     $("input-answer").addEventListener("input", function () {
+      const inp = $("input-answer");
+      if (isNoBackspaceActive() && !clearInputBypassFlag && inp && inp.value.length < lastAllowedInputVal.length) {
+        inp.value = lastAllowedInputVal;
+        triggerNoBackspaceBlockedFeedback();
+        syncClearAnswerButton();
+        return;
+      }
+      if (inp) lastAllowedInputVal = inp.value;
       window.AstroAudio.playKey();
       emitLiveTypingSync();
     });
@@ -10404,7 +11040,7 @@
     if ($("btn-clear-answer")) {
       $("btn-clear-answer").addEventListener("click", function () {
         window.AstroAudio.playClick();
-        applyAnswerInputChange("", false);
+        applyAnswerInputChange("", false, true);
         if (!shouldUsePixelKeyboard()) {
           const inp = $("input-answer");
           if (inp && !inp.disabled && !inp.readOnly) {
@@ -10492,6 +11128,11 @@
     const pixelKbEl = $("pixel-keyboard");
     if (pixelKbEl) {
       function deleteOneChar() {
+        if (isNoBackspaceActive()) {
+          stopBackspaceRepeat();
+          triggerNoBackspaceBlockedFeedback();
+          return;
+        }
         const inp = $("input-answer");
         if (!inp || inp.disabled || !inp.value) return;
         applyAnswerInputChange(inp.value.slice(0, -1), true);
@@ -10523,7 +11164,7 @@
           }, 340);
         } else if (action === "clear") {
           window.AstroAudio.playClick();
-          applyAnswerInputChange("", false);
+          applyAnswerInputChange("", false, true);
         } else if (action === "num") {
           window.AstroAudio.playClick();
           setPixelKbPage("num");
@@ -10586,7 +11227,11 @@
       if (isPrintable) {
         applyAnswerInputChange(inp.value + ev.key, true);
       } else if (ev.key === "Backspace") {
-        applyAnswerInputChange(inp.value.slice(0, -1), true);
+        if (isNoBackspaceActive()) {
+          triggerNoBackspaceBlockedFeedback();
+        } else {
+          applyAnswerInputChange(inp.value.slice(0, -1), true);
+        }
       } else if (ev.key === "Enter") {
         submitAnswerFromUI();
       }

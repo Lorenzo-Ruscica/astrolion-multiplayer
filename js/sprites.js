@@ -2314,6 +2314,78 @@
     ctx.restore();
   }
 
+  // Dado cosmico pixel-art 3D-arcade per "DADO DELLA MICCIA" (+5s verde/oro, -4s cremisi)
+  function drawPixelCosmicDie(ctx, cx, cy, size, faceVal, opts) {
+    const o = opts || {};
+    const sz = Math.max(18, Math.round(size || 32));
+    const half = Math.floor(sz / 2);
+    const face = Math.max(1, Math.min(6, Math.round(faceVal || 1)));
+    const rolling = !!o.rolling;
+    const lucky = o.lucky === true;
+    const rotRad = typeof o.rotRad === "number" ? o.rotRad : 0;
+    const scale = typeof o.scale === "number" ? o.scale : 1;
+    const alpha = typeof o.alpha === "number" ? Math.max(0, Math.min(1, o.alpha)) : 1;
+    const borderCol = rolling ? "#ffe45e" : (lucky ? "#12f29d" : "#ff3370");
+    const faceBg = rolling ? "#191c3a" : (lucky ? "#082f27" : "#3a0b1d");
+    const pipCol = rolling ? "#ffe45e" : (lucky ? "#6ee7b7" : "#ff7aa3");
+    const shineCol = rolling ? "#ffffff" : (lucky ? "#d1fae5" : "#ffd6e4");
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(Math.round(cx), Math.round(cy));
+    if (rotRad) ctx.rotate(rotRad);
+    if (scale !== 1) ctx.scale(scale, scale);
+
+    // Ombra pixelata netta
+    ctx.fillStyle = "rgba(2, 3, 12, 0.88)";
+    ctx.fillRect(-half + 3, -half + 5, sz - 4, sz);
+    ctx.fillRect(-half + 1, -half + 7, sz, sz - 4);
+
+    // Cornice esterna smussata pixel
+    ctx.fillStyle = borderCol;
+    ctx.fillRect(-half + 2, -half, sz - 4, sz);
+    ctx.fillRect(-half, -half + 2, sz, sz - 4);
+
+    // Interno scuro del dado
+    const inset = 3;
+    ctx.fillStyle = faceBg;
+    ctx.fillRect(-half + inset, -half + 2, sz - inset * 2, sz - 4);
+    ctx.fillRect(-half + 2, -half + inset, sz - 4, sz - inset * 2);
+
+    // Riflesso superiore arcade
+    ctx.fillStyle = shineCol;
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.fillRect(-half + 5, -half + 3, sz - 10, 2);
+    ctx.globalAlpha = alpha;
+
+    // Coordinate pip (normalizzate -1..1) per facce 1..6
+    const pipMap = {
+      1: [[0, 0]],
+      2: [[-0.48, -0.48], [0.48, 0.48]],
+      3: [[-0.5, -0.5], [0, 0], [0.5, 0.5]],
+      4: [[-0.48, -0.48], [0.48, -0.48], [-0.48, 0.48], [0.48, 0.48]],
+      5: [[-0.5, -0.5], [0.5, -0.5], [0, 0], [-0.5, 0.5], [0.5, 0.5]],
+      6: [[-0.48, -0.52], [0.48, -0.52], [-0.48, 0], [0.48, 0], [-0.48, 0.52], [0.48, 0.52]]
+    };
+    const pips = pipMap[face] || pipMap[1];
+    const spread = Math.max(6, Math.round(half * 0.72));
+    const pSz = face === 1 ? Math.max(6, Math.round(sz * 0.24)) : Math.max(4, Math.round(sz * 0.16));
+    const pHalf = Math.floor(pSz / 2);
+
+    for (let i = 0; i < pips.length; i++) {
+      const px = Math.round(pips[i][0] * spread);
+      const py = Math.round(pips[i][1] * spread);
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(px - pHalf + 1, py - pHalf + 1, pSz, pSz);
+      ctx.fillStyle = pipCol;
+      ctx.fillRect(px - pHalf, py - pHalf, pSz, pSz);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(px - pHalf, py - pHalf, Math.max(2, Math.floor(pSz * 0.45)), Math.max(2, Math.floor(pSz * 0.45)));
+    }
+
+    ctx.restore();
+  }
+
   window.AstroSprites = {
     AVATARS: AVATARS,
     getAvatarById: getAvatarById,
@@ -2332,6 +2404,7 @@
     drawPixelSnowflake: drawPixelSnowflake,
     drawPixelTurboStreak: drawPixelTurboStreak,
     drawPixelConfettiPiece: drawPixelConfettiPiece,
+    drawPixelCosmicDie: drawPixelCosmicDie,
     drawTrailParticle: drawTrailParticle,
     drawPassBombProjectile: drawPassBombProjectile,
     drawTrailPreviewCanvas: drawTrailPreviewCanvas,

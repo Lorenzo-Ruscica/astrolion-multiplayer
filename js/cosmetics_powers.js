@@ -297,6 +297,46 @@
       shortDesc: "Se esplode toglie 2 ♥ invece di 1!",
       color: "#ff3370",
       needMultiHeart: true
+    },
+    {
+      id: "mistake_penalty",
+      icon: "alarm",
+      emoji: "⏰",
+      title: "ERRORE = -2s MICCIA",
+      shortDesc: "Ogni sbaglio brucia 2s di miccia!",
+      color: "#ff3370"
+    },
+    {
+      id: "growing_len",
+      icon: "ruler",
+      emoji: "📏",
+      title: "SEMPRE PIÙ LUNGA",
+      shortDesc: "Ogni parola lunga almeno quanto la prima",
+      color: "#22e6ff"
+    },
+    {
+      id: "escalate_round",
+      icon: "fire",
+      emoji: "🔥",
+      title: "TURBO CRESCENTE",
+      shortDesc: "Ogni passaggio accelera la miccia!",
+      color: "#ff6b00"
+    },
+    {
+      id: "no_backspace",
+      icon: "forbidden",
+      emoji: "🚫",
+      title: "VIETATO CANCELLARE",
+      shortDesc: "Backspace bloccato: svuota tutto o invia!",
+      color: "#ff5e9c"
+    },
+    {
+      id: "mirror_input",
+      icon: "curse_orb",
+      emoji: "🔮",
+      title: "SCRITTURA SPECCHIATA",
+      shortDesc: "Scrivi allo specchio orizzontale!",
+      color: "#38bdf8"
     }
   ];
 
