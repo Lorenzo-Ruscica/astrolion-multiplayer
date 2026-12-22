@@ -3099,6 +3099,18 @@ body:not(.in-arena) .global-toast {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
+.cosmetic-frame-canvas {
+  display: block;
+  width: 128px;
+  max-width: 100%;
+  height: 82px;
+  margin: 0 auto;
+  border-radius: 6px;
+  border: 1px solid rgba(120, 165, 255, 0.35);
+  background: #050716;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
 .cosmetic-frame-preview {
   width: 54px;
   height: 42px;

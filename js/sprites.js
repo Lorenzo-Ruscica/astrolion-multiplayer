@@ -2386,6 +2386,413 @@
     ctx.restore();
   }
 
+  // ==================== ASTRONAVI PIXEL-ART 2D (CON CABINA APERTA AD ALTA LEGGIBILITÀ) ====================
+  function drawPixelSpaceshipPod(ctx, cx, cy, opts) {
+    const o = opts || {};
+    const timeMs = typeof o.timeMs === "number" ? o.timeMs : 0;
+    const scale = typeof o.scale === "number" ? o.scale : 1;
+    const alive = o.alive !== false;
+    const frameId = o.frameId || "classic";
+    const bgCol = o.bgCol || "rgba(12, 30, 62, 0.94)";
+    const borderCol = o.borderCol || "#384ea8";
+    const accentCol = o.accentCol || "#22e6ff";
+    const flameCol = o.flameCol || "#22e6ff";
+    const isHolder = !!o.isHolder;
+    const isMega = !!o.isMega;
+    const isAfterburner = !!o.isAfterburner;
+    const panicLevel = Math.max(0, Math.min(1, o.panicLevel || 0));
+    const seed = o.seed || 0;
+
+    // Palette scafo metallico scuro + riflesso (mantiene contrasto netto con l'interno cabina)
+    const hullOuter = !alive
+      ? "#1b1033"
+      : (isMega
+        ? "#4a2c0a"
+        : (frameId === "gold"
+          ? "#4b360c"
+          : (frameId === "crimson"
+            ? "#441028"
+            : (frameId === "emerald"
+              ? "#0b3b32"
+              : (frameId === "prism" ? "#2a134d" : "#152148")))));
+    const hullShade = !alive ? "#110a24" : "#0b122b";
+    const navBlink = Math.floor(timeMs / (isHolder && panicLevel > 0.45 ? 110 : 380) + seed) % 2 === 0;
+    const tipLightL = !alive ? "#4c2b7a" : (isHolder ? (navBlink ? "#ffe45e" : "#ff3370") : (navBlink ? accentCol : borderCol));
+    const tipLightR = !alive ? "#4c2b7a" : (isHolder ? (navBlink ? "#ff3370" : "#ffe45e") : (navBlink ? borderCol : accentCol));
+
+    ctx.save();
+    ctx.translate(Math.round(cx), Math.round(cy));
+    if (scale !== 1) ctx.scale(scale, scale);
+    if (!alive) ctx.globalAlpha = 0.78;
+
+    // 1. OMBRA SAGOMATA PIXEL SOTTO L'ASTRONAVE (silhouette a caccia spaziale)
+    ctx.fillStyle = "rgba(2, 3, 12, 0.78)";
+    ctx.fillRect(-55, 6, 110, 17);
+    ctx.fillRect(-44, -2, 88, 25);
+    ctx.fillRect(-25, -24, 50, 52);
+    ctx.fillRect(-13, -36, 26, 14);
+
+    // 2. FIAMME PROPULSORI + STABILIZZATORI DI CODA (2 centrali + 2 gondole alari)
+    if (alive) {
+      const flick = Math.floor(timeMs / 75 + seed) % 2;
+      const baseLen = isAfterburner
+        ? 14
+        : ((isHolder || panicLevel > 0.2) ? 8 + Math.round(panicLevel * 4) : 6);
+      const lenL = baseLen + flick * (isAfterburner ? 3 : 2);
+      const lenR = baseLen + (1 - flick) * (isAfterburner ? 3 : 2);
+      const wingLenL = Math.max(4, Math.round(baseLen * 0.6)) + (1 - flick);
+      const wingLenR = Math.max(4, Math.round(baseLen * 0.6)) + flick;
+
+      // Pinne stabilizzatrici posteriori accanto agli ugelli centrali
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(-24, 23, 8, 9);
+      ctx.fillRect(16, 23, 8, 9);
+      ctx.fillStyle = borderCol;
+      ctx.fillRect(-23, 24, 6, 7);
+      ctx.fillRect(17, 24, 6, 7);
+      ctx.fillStyle = accentCol;
+      ctx.fillRect(-22, 27, 2, 3);
+      ctx.fillRect(20, 27, 2, 3);
+
+      // Ugelli principali centrali
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(-13, 26, 8, 4);
+      ctx.fillRect(5, 26, 8, 4);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(-12, 26, 6, 2);
+      ctx.fillRect(6, 26, 6, 2);
+      // Fiamme centrali a doppio strato
+      ctx.fillStyle = flameCol;
+      ctx.fillRect(-12, 30, 6, lenL);
+      ctx.fillRect(6, 30, 6, lenR);
+      ctx.fillRect(-11, 30 + lenL, 4, 2);
+      ctx.fillRect(7, 30 + lenR, 4, 2);
+      ctx.fillStyle = isAfterburner ? "#ffffff" : "#fef08a";
+      ctx.fillRect(-10, 30, 2, Math.max(2, lenL - 2));
+      ctx.fillRect(8, 30, 2, Math.max(2, lenR - 2));
+
+      // Micro-ugelli sotto le gondole motore alari
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(-37, 24, 6, 3);
+      ctx.fillRect(31, 24, 6, 3);
+      ctx.fillStyle = flameCol;
+      ctx.fillRect(-36, 27, 4, wingLenL);
+      ctx.fillRect(32, 27, 4, wingLenR);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-35, 27, 2, Math.max(1, wingLenL - 2));
+      ctx.fillRect(33, 27, 2, Math.max(1, wingLenR - 2));
+    }
+
+    // 3. ALI DELTA DA CACCIA SPAZIALE + CANNONI LASER ALARI (con varianti per ogni Astronave!)
+    function drawWing(side) {
+      const s = side; // -1 sinistra, +1 destra
+      // Contorno scuro esterno dell'ala a freccia ampia (±55px)
+      ctx.fillStyle = "#04050e";
+      if (s < 0) {
+        ctx.fillRect(-55, 5, 30, 17);
+        ctx.fillRect(-46, -2, 22, 22);
+        ctx.fillRect(-36, -11, 13, 29);
+      } else {
+        ctx.fillRect(25, 5, 30, 17);
+        ctx.fillRect(24, -2, 22, 22);
+        ctx.fillRect(23, -11, 13, 29);
+      }
+
+      // Corpo corazzato principale dell'ala a gradini
+      ctx.fillStyle = borderCol;
+      if (s < 0) {
+        ctx.fillRect(-54, 6, 29, 15);
+        ctx.fillRect(-45, -1, 21, 20);
+        ctx.fillRect(-35, -10, 12, 27);
+      } else {
+        ctx.fillRect(25, 6, 29, 15);
+        ctx.fillRect(24, -1, 21, 20);
+        ctx.fillRect(23, -10, 12, 27);
+      }
+
+      // Pannelli interni scuri + nervatura metallica
+      ctx.fillStyle = hullOuter;
+      if (s < 0) {
+        ctx.fillRect(-51, 9, 25, 9);
+        ctx.fillRect(-43, 2, 19, 14);
+        ctx.fillRect(-33, -6, 9, 20);
+      } else {
+        ctx.fillRect(26, 9, 25, 9);
+        ctx.fillRect(24, 2, 19, 14);
+        ctx.fillRect(24, -6, 9, 20);
+      }
+
+      // Intaglio posteriore aerodinamico sull'ala
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(s < 0 ? -48 : 40, 19, 8, 3);
+
+      // Striscia luminosa da corsa sul bordo d'attacco dell'ala
+      ctx.fillStyle = accentCol;
+      if (s < 0) {
+        ctx.fillRect(-34, -8, 6, 2);
+        ctx.fillRect(-43, 0, 10, 2);
+        ctx.fillRect(-51, 7, 10, 2);
+      } else {
+        ctx.fillRect(28, -8, 6, 2);
+        ctx.fillRect(33, 0, 10, 2);
+        ctx.fillRect(41, 7, 10, 2);
+      }
+
+      // Cannone laser anteriore sulla punta alare (tratto iconico da caccia spaziale!)
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(s < 0 ? -56 : 50, -10, 6, 30);
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(s < 0 ? -55 : 51, -7, 4, 25);
+      ctx.fillStyle = borderCol;
+      ctx.fillRect(s < 0 ? -55 : 51, 2, 4, 15);
+      ctx.fillStyle = hullShade;
+      ctx.fillRect(s < 0 ? -54 : 52, 5, 2, 9);
+      // Bocca energetica pulsante del cannone
+      ctx.fillStyle = s < 0 ? tipLightL : tipLightR;
+      ctx.fillRect(s < 0 ? -55 : 51, -10, 4, 4);
+      if (alive) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(s < 0 ? -54 : 52, -10, 2, 2);
+      }
+
+      // Dettagli cosmetici distintivi per ciascuna Astronave sbloccabile!
+      if (alive) {
+        if (frameId === "crimson") {
+          // Lame intercettore sporgenti in avanti sulle punte alari
+          ctx.fillStyle = "#04050e";
+          ctx.fillRect(s < 0 ? -56 : 50, -16, 6, 8);
+          ctx.fillStyle = borderCol;
+          ctx.fillRect(s < 0 ? -55 : 51, -15, 4, 7);
+          ctx.fillStyle = accentCol;
+          ctx.fillRect(s < 0 ? -54 : 52, -16, 2, 5);
+        } else if (frameId === "cyber") {
+          // Doppio rail-cannon olografico parallelo
+          ctx.fillStyle = "#04050e";
+          ctx.fillRect(s < 0 ? -48 : 42, -11, 5, 13);
+          ctx.fillStyle = accentCol;
+          ctx.fillRect(s < 0 ? -47 : 43, -10, 3, 10);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(s < 0 ? -46 : 44, -10, 1, 3);
+        } else if (frameId === "gold") {
+          // Creste dorate reali con riflessi bianchi sulle ali
+          ctx.fillStyle = "#ffe45e";
+          ctx.fillRect(s < 0 ? -46 : 41, -7, 5, 6);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(s < 0 ? -54 : 51, 5, 3, 7);
+        } else if (frameId === "emerald") {
+          // Vene bioluminescenti smeraldo lungo il pannello alare
+          ctx.fillStyle = "#a7f3d0";
+          ctx.fillRect(s < 0 ? -47 : 41, 11, 6, 3);
+          ctx.fillRect(s < 0 ? -39 : 34, 4, 5, 2);
+        } else if (frameId === "prism") {
+          // Cristalli prismatici a chevron sulle punte alari
+          ctx.fillStyle = accentCol;
+          ctx.fillRect(s < 0 ? -57 : 52, -13, 5, 4);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(s < 0 ? -48 : 43, 11, 5, 3);
+        }
+      }
+
+      // Gondola motore laterale integrata nell'ala con presa d'aria anteriore
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(s < 0 ? -39 : 29, 4, 10, 21);
+      ctx.fillStyle = borderCol;
+      ctx.fillRect(s < 0 ? -38 : 30, 5, 8, 19);
+      ctx.fillStyle = hullShade;
+      ctx.fillRect(s < 0 ? -36 : 32, 8, 4, 14);
+      ctx.fillStyle = accentCol;
+      ctx.fillRect(s < 0 ? -36 : 32, 6, 4, 3);
+    }
+
+    drawWing(-1);
+    drawWing(1);
+
+    // 4. PRUA SLANCIATA DA CACCIA STELLARE (punta netta fino a y = -40, sempre sotto il nome!)
+    ctx.fillStyle = "#04050e";
+    ctx.fillRect(-21, -29, 42, 7);
+    ctx.fillRect(-15, -33, 30, 5);
+    ctx.fillRect(-10, -37, 20, 5);
+    ctx.fillRect(-5, -40, 10, 4);
+    ctx.fillRect(-2, -42, 4, 3);
+
+    ctx.fillStyle = borderCol;
+    ctx.fillRect(-20, -28, 40, 6);
+    ctx.fillRect(-14, -32, 28, 5);
+    ctx.fillRect(-9, -36, 18, 5);
+    ctx.fillRect(-4, -39, 8, 4);
+
+    ctx.fillStyle = hullOuter;
+    ctx.fillRect(-16, -27, 32, 4);
+    ctx.fillRect(-11, -31, 22, 4);
+    ctx.fillRect(-6, -35, 12, 4);
+
+    // Prese d'aria anteriori gemelle ai lati della prua
+    ctx.fillStyle = hullShade;
+    ctx.fillRect(-18, -27, 5, 4);
+    ctx.fillRect(13, -27, 5, 4);
+    ctx.fillStyle = accentCol;
+    ctx.fillRect(-17, -27, 3, 2);
+    ctx.fillRect(14, -27, 3, 2);
+
+    // Costola energetica centrale + punta luminosa della prua
+    ctx.fillStyle = alive ? (isHolder ? "#ffe45e" : accentCol) : "#4c2b7a";
+    ctx.fillRect(-2, -41, 4, 12);
+    if (alive) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-1, -41, 2, 5);
+    }
+
+    // 5. FUSOLIERA CENTRALE & CUPOLA CABINA PANORAMICA (alta visibilità del pilota!)
+    // Contorno esterno scuro nitido sagomato a cupola
+    ctx.fillStyle = "#04050e";
+    ctx.fillRect(-23, -26, 46, 54);
+    ctx.fillRect(-27, -22, 54, 46);
+    ctx.fillRect(-29, -17, 58, 37);
+
+    // Cornice corazzata esterna sagomata
+    ctx.fillStyle = borderCol;
+    ctx.fillRect(-22, -25, 44, 52);
+    ctx.fillRect(-26, -21, 52, 44);
+    ctx.fillRect(-28, -16, 56, 35);
+
+    // Plancia/scafo inferiore metallico (dove siedono i cuori / barra squadre)
+    ctx.fillStyle = hullOuter;
+    ctx.fillRect(-25, 13, 50, 12);
+    ctx.fillRect(-21, 23, 42, 3);
+    ctx.fillStyle = hullShade;
+    ctx.fillRect(-22, 15, 44, 9);
+    // Bulloni / LED di plancia laterali
+    ctx.fillStyle = accentCol;
+    ctx.fillRect(-24, 15, 2, 2);
+    ctx.fillRect(22, 15, 2, 2);
+
+    // INTERNO CABINA SCURO AD ALTO CONTRASTO (il pilota qui dentro risalta al 100%!)
+    ctx.fillStyle = "#050918";
+    ctx.fillRect(-21, -22, 42, 36);
+    ctx.fillRect(-24, -19, 48, 30);
+
+    // Tinta morbida di sfondo cabina (mantenuta scura per non confondere MAI i colori dell'avatar!)
+    ctx.save();
+    ctx.globalAlpha = alive ? 0.56 : 0.42;
+    ctx.fillStyle = bgCol;
+    ctx.fillRect(-20, -21, 40, 34);
+    ctx.fillRect(-23, -18, 46, 28);
+    ctx.restore();
+
+    // Sottile luce ambientale interna sul fondo della cupola (stacca anche gli avatar scuri come Krill Oscuro e Spettro Vuoto!)
+    ctx.save();
+    ctx.globalAlpha = alive ? 0.22 : 0.10;
+    ctx.fillStyle = isMega ? "#ffe45e" : (isHolder ? "#ff5e9c" : "#67e8f9");
+    ctx.fillRect(-16, -18, 32, 28);
+    ctx.globalAlpha = alive ? 0.14 : 0.06;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(-12, -14, 24, 20);
+    ctx.restore();
+
+    // Sagoma sottile del sedile pilota dietro all'avatar
+    ctx.fillStyle = "rgba(148, 163, 184, 0.16)";
+    ctx.fillRect(-10, -10, 20, 22);
+    ctx.fillRect(-7, -14, 14, 4);
+
+    ctx.restore();
+  }
+
+  // Bordo frontale della cupola vetro + mini riflesso angolare (disegnato DOPO l'avatar, MAI sopra al volto!)
+  function drawPixelSpaceshipCanopyRim(ctx, cx, cy, opts) {
+    const o = opts || {};
+    const scale = typeof o.scale === "number" ? o.scale : 1;
+    const alive = o.alive !== false;
+    const borderCol = o.borderCol || "#384ea8";
+    const accentCol = o.accentCol || "#22e6ff";
+
+    ctx.save();
+    ctx.translate(Math.round(cx), Math.round(cy));
+    if (scale !== 1) ctx.scale(scale, scale);
+
+    // Bordo inferiore del cruscotto davanti ai piedi del pilota (effetto "seduto dentro")
+    ctx.fillStyle = borderCol;
+    ctx.fillRect(-23, 12, 46, 2);
+    ctx.fillStyle = alive ? accentCol : "#4c2b7a";
+    ctx.globalAlpha = alive ? 0.72 : 0.35;
+    ctx.fillRect(-17, 12, 34, 1);
+
+    // Mini riflesso vetro SOLO nell'angolo alto-sinistra della cupola (fuori dalla sagoma del personaggio!)
+    if (alive) {
+      ctx.globalAlpha = 0.65;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(-20, -20, 6, 2);
+      ctx.fillRect(-22, -18, 2, 5);
+      ctx.globalAlpha = 0.38;
+      ctx.fillStyle = "#bae6fd";
+      ctx.fillRect(16, -20, 4, 2);
+    }
+
+    ctx.restore();
+  }
+
+  // Anteprima astronave 128x82 nell'Hangar (tab Astronavi) con il tuo avatar vero seduto dentro!
+  function drawSpaceshipFramePreview(canvas, frameObj, avatarId, timeMs) {
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const w = canvas.width || 128;
+    const h = canvas.height || 82;
+    const t = typeof timeMs === "number" ? timeMs : 0;
+    const f = frameObj || { id: "classic", border: "#384ea8", accent: "#22e6ff", thruster: "#22e6ff", bgTint: null };
+
+    let borderCol = f.border || "#384ea8";
+    let accentCol = f.accent || "#22e6ff";
+    let thrustCol = f.thruster || "#22e6ff";
+    if (f.animatedPrism) {
+      const pal = ["#ff3370", "#ff9f1c", "#ffe45e", "#12f29d", "#22e6ff", "#df57f7"];
+      const idx = Math.floor(t / 220) % pal.length;
+      borderCol = pal[idx];
+      accentCol = pal[(idx + 2) % pal.length];
+      thrustCol = pal[idx];
+    }
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, w, h);
+
+    // Fondale spaziale scuro con 4 stelline pixel
+    ctx.fillStyle = "#050716";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(191, 219, 254, 0.55)";
+    ctx.fillRect(10, 9, 2, 2);
+    ctx.fillRect(w - 14, 12, 2, 2);
+    ctx.fillRect(14, h - 14, 2, 2);
+    ctx.fillRect(w - 18, h - 16, 2, 2);
+
+    const cx = Math.floor(w / 2);
+    const cy = Math.floor(h / 2) + 3 + Math.round(Math.sin(t * 0.004) * 1.5);
+    const sc = 0.84;
+
+    drawPixelSpaceshipPod(ctx, cx, cy, {
+      timeMs: t,
+      scale: sc,
+      alive: true,
+      frameId: f.id || "classic",
+      bgCol: f.bgTint || "rgba(12, 36, 68, 0.92)",
+      borderCol: borderCol,
+      accentCol: accentCol,
+      flameCol: thrustCol,
+      seed: 3
+    });
+
+    drawAvatar(ctx, avatarId || "astro_krill", cx, cy - Math.round(4 * sc), Math.round(36 * sc), {
+      anchorBottom: true,
+      animTimeMs: t,
+      seed: 5
+    });
+
+    drawPixelSpaceshipCanopyRim(ctx, cx, cy, {
+      scale: sc,
+      alive: true,
+      borderCol: borderCol,
+      accentCol: accentCol
+    });
+  }
+
   window.AstroSprites = {
     AVATARS: AVATARS,
     getAvatarById: getAvatarById,
@@ -2405,6 +2812,9 @@
     drawPixelTurboStreak: drawPixelTurboStreak,
     drawPixelConfettiPiece: drawPixelConfettiPiece,
     drawPixelCosmicDie: drawPixelCosmicDie,
+    drawPixelSpaceshipPod: drawPixelSpaceshipPod,
+    drawPixelSpaceshipCanopyRim: drawPixelSpaceshipCanopyRim,
+    drawSpaceshipFramePreview: drawSpaceshipFramePreview,
     drawTrailParticle: drawTrailParticle,
     drawPassBombProjectile: drawPassBombProjectile,
     drawTrailPreviewCanvas: drawTrailPreviewCanvas,

@@ -7570,8 +7570,8 @@
     const cy = Math.floor(topSafe + freeH * 0.5);
 
     const scale = Math.max(0.55, Math.min(1.0, Math.min(freeH / 410, freeW / 760)));
-    const podHalfW = Math.round(52 * scale);
-    const podHalfH = Math.round(58 * scale);
+    const podHalfW = Math.round(58 * scale);
+    const podHalfH = Math.round(62 * scale);
 
     const rx = Math.max(92, Math.min(430, Math.floor(halfAvailW - podHalfW - 10)));
     const ry = Math.max(46, Math.min(235, Math.floor(freeH * 0.5 - podHalfH - 8)));
@@ -9556,54 +9556,35 @@
             podBorder = "#ffffff";
           }
 
-          const podShine = !p.alive
-            ? "rgba(168, 85, 247, 0.25)"
+          const shipAccent = !p.alive
+            ? "#6d28d9"
             : (isMegaActive
-              ? "rgba(255, 228, 94, 0.55)"
-              : (isTeamMatch
-                ? (isRedTeam ? "rgba(255, 130, 168, 0.55)" : "rgba(120, 238, 255, 0.55)")
-                : (isHolder ? "rgba(255, 122, 163, 0.55)" : (frameVis ? frameVis.accent : "rgba(140, 185, 255, 0.25)"))));
-
-          // Ugelli meccanici e fiamma al plasma a doppio strato sotto ai pod vivi
-          if (p.alive) {
-            const thrustFlicker = Math.floor(now / 75 + i) % 2;
-            const flameCol = isMegaActive
               ? "#ffe45e"
               : (isTeamMatch
-                ? (isRedTeam ? "#ff5e9c" : "#22e6ff")
-                : (isHolder ? (displayHeat > 0.7 ? "#ff9f1c" : "#ff3370") : (frameVis ? frameVis.thruster : "#22e6ff")));
+                ? (isRedTeam ? "#ff7aa3" : "#67e8f9")
+                : (isHolder ? "#ffe45e" : (frameVis ? frameVis.accent : (isMe ? "#67e8f9" : "#7dd3fc")))));
+
+          const flameCol = isMegaActive
+            ? "#ffe45e"
+            : (isTeamMatch
+              ? (isRedTeam ? "#ff5e9c" : "#22e6ff")
+              : (isHolder ? (displayHeat > 0.7 ? "#ff9f1c" : "#ff3370") : (frameVis ? frameVis.thruster : "#22e6ff")));
+
+          // Micro-scintille di scarico occasionali sotto gli ugelli centrali e alari
+          if (p.alive) {
             const baseLen = isAfterburner
               ? 13
-              : ((isHolder || panicLevel > 0.2) ? 7 + Math.round(panicLevel * 4) : 4);
-            const lenL = baseLen + thrustFlicker * (isAfterburner ? 3 : 2);
-            const lenR = baseLen + (1 - thrustFlicker) * (isAfterburner ? 3 : 2);
-
-            // Ugelli scuri con bordo metallico
-            ctx.fillStyle = "#475569";
-            ctx.fillRect(drawX - 11, drawY + 27, 6, 3);
-            ctx.fillRect(drawX + 5, drawY + 27, 6, 3);
-            ctx.fillStyle = "#0f172a";
-            ctx.fillRect(drawX - 10, drawY + 27, 4, 2);
-            ctx.fillRect(drawX + 6, drawY + 27, 4, 2);
-
-            // Mantello plasma esterno
-            ctx.fillStyle = flameCol;
-            ctx.fillRect(drawX - 10, drawY + 30, 4, lenL);
-            ctx.fillRect(drawX + 6, drawY + 30, 4, lenR);
-            // Nucleo interno caldo
-            ctx.fillStyle = isAfterburner ? "#ffffff" : "#fef08a";
-            ctx.fillRect(drawX - 9, drawY + 30, 2, Math.max(2, lenL - 3));
-            ctx.fillRect(drawX + 7, drawY + 30, 2, Math.max(2, lenR - 3));
-
-            // Micro-scintille di scarico occasionali
+              : ((isHolder || panicLevel > 0.2) ? 7 + Math.round(panicLevel * 4) : 5);
             const sparkCooldown = isAfterburner ? 45 : (panicLevel > 0.35 ? 110 : 320);
             if (rxState && now - (rxState.lastThrustSparkAt || 0) > sparkCooldown && Math.random() < (isAfterburner ? 0.9 : 0.45)) {
               rxState.lastThrustSparkAt = now;
               if (arenaFx.thrusterSparks.length >= 32) arenaFx.thrusterSparks.shift();
-              const spSide = Math.random() < 0.5 ? -8 : 8;
+              const spSideChoices = [-34, -9, 9, 34];
+              const spSide = spSideChoices[Math.floor(Math.random() * spSideChoices.length)];
+              const isWingSp = Math.abs(spSide) > 15;
               arenaFx.thrusterSparks.push({
                 x: seat.x + (podOffX + spSide) * podScale,
-                y: seat.y + (podOffY + 32 + baseLen * 0.6) * podScale,
+                y: seat.y + (podOffY + (isWingSp ? 30 : 32) + baseLen * 0.55) * podScale,
                 vx: (Math.random() - 0.5) * 0.5,
                 vy: 1.0 + Math.random() * 1.1,
                 size: isAfterburner ? 3 : 2,
@@ -9614,26 +9595,28 @@
             }
           }
 
-          drawPixelPodBox(ctx, drawX, drawY, podW, podH, podBg, podBorder, podShine, 4);
+          // Astronave Pixel-Art 2D con ali a freccia, gondole motore, prua e cabina panoramica
+          window.AstroSprites.drawPixelSpaceshipPod(ctx, drawX, drawY, {
+            timeMs: now,
+            scale: 1,
+            alive: p.alive,
+            frameId: p.frame || "classic",
+            bgCol: podBg,
+            borderCol: podBorder,
+            accentCol: shipAccent,
+            flameCol: flameCol,
+            isHolder: isHolder,
+            isMega: isMegaActive,
+            isAfterburner: isAfterburner,
+            panicLevel: panicLevel,
+            seed: i + 1
+          });
 
-          // Dettagli angolari cosmetici sempre visibili per le Cornici Pod sbloccate
-          if (frameVis && p.alive) {
-            const fx0 = drawX - Math.floor(podW / 2);
-            const fy0 = drawY - Math.floor(podH / 2);
-            ctx.fillStyle = frameVis.accent;
-            ctx.fillRect(fx0 - 2, fy0 - 2, 7, 3);
-            ctx.fillRect(fx0 - 2, fy0 - 2, 3, 7);
-            ctx.fillRect(fx0 + podW - 5, fy0 - 2, 7, 3);
-            ctx.fillRect(fx0 + podW - 1, fy0 - 2, 3, 7);
-            ctx.fillRect(fx0 - 2, fy0 + podH - 1, 7, 3);
-            ctx.fillRect(fx0 - 2, fy0 + podH - 5, 3, 7);
-            ctx.fillRect(fx0 + podW - 5, fy0 + podH - 1, 7, 3);
-            ctx.fillRect(fx0 + podW - 1, fy0 + podH - 5, 3, 7);
-          }
-
-          // Mirino TARGET LOCK pulsante sul giocatore che ha la bomba (oro brillante in Squadre per staccare da Ciano/Rosso!)
+          // Mirino TARGET LOCK pulsante attorno all'astronave che ha la bomba (oro brillante in Squadre!)
           if (isHolder || isMegaActive) {
-            const expand = Math.floor(Math.sin(now * 0.014) * 3) + 5;
+            const expand = Math.floor(Math.sin(now * 0.014) * 2) + 3;
+            const lockW = 114;
+            const lockH = 68;
             const lockCol = isMegaActive
               ? "#ffe45e"
               : (isTeamMatch
@@ -9641,22 +9624,22 @@
                 : (displayHeat > 0.7 ? "#ffe45e" : "#ff3370"));
             drawPixelCornerBrackets(
               ctx,
-              drawX - Math.floor(podW / 2) - expand,
-              drawY - Math.floor(podH / 2) - expand,
-              podW + expand * 2,
-              podH + expand * 2,
-              9,
+              drawX - Math.floor(lockW / 2) - expand,
+              drawY - Math.floor(lockH / 2) - 2 - expand,
+              lockW + expand * 2,
+              lockH + expand * 2,
+              10,
               3,
               lockCol
             );
           }
 
-          // Cupola energetica pixelata rotante attorno ai piloti con SCUDO attivo
+          // Cupola energetica pixelata rotante attorno alle astronavi con SCUDO attivo
           if (p.shield && p.alive) {
-            for (let sd = 0; sd < 14; sd++) {
-              const sa = (sd / 14) * Math.PI * 2 + now * 0.003;
-              const sx = Math.round((drawX + Math.cos(sa) * 44) / 2) * 2;
-              const sy = Math.round((drawY + Math.sin(sa) * 35) / 2) * 2;
+            for (let sd = 0; sd < 18; sd++) {
+              const sa = (sd / 18) * Math.PI * 2 + now * 0.003;
+              const sx = Math.round((drawX + Math.cos(sa) * 58) / 2) * 2;
+              const sy = Math.round((drawY - 2 + Math.sin(sa) * 42) / 2) * 2;
               ctx.fillStyle = sd % 2 === 0 ? "#12f29d" : "#22e6ff";
               ctx.fillRect(sx - 2, sy - 2, 3, 3);
             }
@@ -9695,15 +9678,23 @@
             ghostMode: !p.alive,
             grayscale: !p.alive,
             highlightColor: isMegaActive ? "#ffe45e" : (isHolder ? "#ff3370" : null),
-            auraAlpha: isMegaActive ? 0.28 : 0.24,
+            auraAlpha: isMegaActive ? 0.28 : 0.22,
             crown: isHuntedLeader
+          });
+
+          // Bordo frontale della cabina + mini riflesso d'angolo (mai sopra il personaggio!)
+          window.AstroSprites.drawPixelSpaceshipCanopyRim(ctx, drawX, drawY, {
+            scale: 1,
+            alive: p.alive,
+            borderCol: podBorder,
+            accentCol: shipAccent
           });
 
           // Badge errore visibile a tutti durante lo shake di risposta rifiutata
           if (rxState && now - rxState.rejectAt >= 0 && now - rxState.rejectAt < 360) {
             const isDup = rxState.rejectReason === "duplicate";
-            const bx = drawX + 23;
-            const by = drawY - 28;
+            const bx = drawX + 30;
+            const by = drawY - 34;
             ctx.fillStyle = "#04050e";
             ctx.fillRect(bx - 1, by - 1, 14, 14);
             ctx.fillStyle = isDup ? "#ffc425" : "#ff3370";
@@ -9714,39 +9705,39 @@
             ctx.fillText(isDup ? "≠" : "✕", bx + 6, by + 10);
           }
 
-          // Stemma fazione pulito nell'angolo superiore sinistro del Pod in modalità Squadre
+          // Stemma fazione pulito accanto alla prua in modalità Squadre
           if (isTeamMatch) {
-            window.AstroIcons.drawCanvasIcon(ctx, isRedTeam ? "team_red" : "team_cyan", drawX - 28, drawY - 18, 20);
+            window.AstroIcons.drawCanvasIcon(ctx, isRedTeam ? "team_red" : "team_cyan", drawX - 36, drawY - 28, 20);
           }
           if (!p.alive) {
             const gBob = Math.floor(Math.sin(now * 0.006 + i) * 3);
-            if (!window.AstroIcons.drawCanvasIcon(ctx, "ghost", drawX + 28, drawY - 16 + gBob, 22)) {
-              window.AstroSprites.drawPixelSkull(ctx, drawX + 25, drawY - 16, 2);
+            if (!window.AstroIcons.drawCanvasIcon(ctx, "ghost", drawX + 34, drawY - 28 + gBob, 22)) {
+              window.AstroSprites.drawPixelSkull(ctx, drawX + 32, drawY - 26, 2);
             }
           } else {
             if (p.shield) {
-              window.AstroSprites.drawPixelShieldBadge(ctx, drawX + 29, drawY - 18, 2, now);
+              window.AstroSprites.drawPixelShieldBadge(ctx, drawX + 36, drawY - 28, 2, now);
             }
             if (isHolder && displayHeat > 0.65 && Math.floor(now / 140) % 2 === 0) {
               // Punto esclamativo pixel di pericolo imminente!
               ctx.fillStyle = "#04050e";
-              ctx.fillRect(drawX - 33, drawY - 24, 8, 16);
+              ctx.fillRect(drawX - 42, drawY - 30, 8, 16);
               ctx.fillStyle = "#ffe45e";
-              ctx.fillRect(drawX - 31, drawY - 22, 4, 8);
-              ctx.fillRect(drawX - 31, drawY - 12, 4, 3);
+              ctx.fillRect(drawX - 40, drawY - 28, 4, 8);
+              ctx.fillRect(drawX - 40, drawY - 18, 4, 3);
             }
             // Fumetto pixel "..." quando il giocatore di turno sta digitando
             if (isHolder && m.liveTypingText && m.liveTypingText.length > 0) {
               const dotsAnim = (Math.floor(now / 180) % 3) + 1;
               ctx.fillStyle = "#040612";
-              ctx.fillRect(drawX + 20, drawY + 1, 20, 11);
+              ctx.fillRect(drawX + 24, drawY - 2, 20, 11);
               ctx.fillStyle = "#22e6ff";
-              ctx.fillRect(drawX + 19, drawY, 20, 11);
+              ctx.fillRect(drawX + 23, drawY - 3, 20, 11);
               ctx.fillStyle = "#040612";
-              ctx.fillRect(drawX + 21, drawY + 2, 16, 7);
+              ctx.fillRect(drawX + 25, drawY - 1, 16, 7);
               ctx.fillStyle = "#ffffff";
               for (let dt = 0; dt < dotsAnim; dt++) {
-                ctx.fillRect(drawX + 23 + dt * 5, drawY + 4, 3, 3);
+                ctx.fillRect(drawX + 27 + dt * 5, drawY + 1, 3, 3);
               }
             }
           }
@@ -9794,7 +9785,7 @@
           ctx.font = "bold 12px Silkscreen, monospace";
           const textW = Math.ceil(window.AstroIcons.measureCanvasTextWithIcons(ctx, displayName, 13)) + 14;
           const tagX = Math.round(drawX - textW / 2);
-          const tagY = drawY - 48;
+          const tagY = drawY - 62;
           ctx.fillStyle = "rgba(4, 6, 16, 0.94)";
           ctx.fillRect(tagX, tagY, textW, 18);
           ctx.fillStyle = !p.alive
@@ -9826,7 +9817,7 @@
               ctx.font = "bold 9px Silkscreen, monospace";
               const tw = Math.ceil(ctx.measureText(tObj.label).width) + 10;
               const tx = Math.round(drawX - tw / 2);
-              const ty = drawY + 33;
+              const ty = drawY + 36;
               ctx.fillStyle = "rgba(4, 6, 18, 0.88)";
               ctx.fillRect(tx, ty, tw, 13);
               ctx.fillStyle = tObj.color;
@@ -9849,14 +9840,14 @@
           if (cl.playerIdx >= 0 && cl.playerIdx < total) {
             const cSeat = getSeatCoords(cl.playerIdx, total, cx, cy, rx, ry);
             const pad = Math.round((20 - 16 * cu) * podScale);
-            const wB = Math.round(74 * podScale) + pad * 2;
-            const hB = Math.round(56 * podScale) + pad * 2;
+            const wB = Math.round(114 * podScale) + pad * 2;
+            const hB = Math.round(68 * podScale) + pad * 2;
             ctx.save();
             ctx.globalAlpha = Math.max(0, 1 - cu * 0.85);
             drawPixelCornerBrackets(
               ctx,
               Math.round(cSeat.x - wB / 2),
-              Math.round(cSeat.y - hB / 2),
+              Math.round(cSeat.y - hB / 2 - 2 * podScale),
               wB,
               hB,
               Math.round(10 * podScale),
@@ -10366,15 +10357,26 @@
     if (hangarTrailPreviewRaf !== null) return;
     function tick(now) {
       const modal = $("modal-hangar");
-      if (!modal || modal.classList.contains("hidden") || activeHangarTab !== "trails") {
+      if (!modal || modal.classList.contains("hidden") || (activeHangarTab !== "trails" && activeHangarTab !== "frames")) {
         hangarTrailPreviewRaf = null;
         return;
       }
-      const canvases = modal.querySelectorAll(".cosmetic-trail-canvas[data-trail-id]");
-      if (canvases.length && window.AstroSprites && window.AstroSprites.drawTrailPreviewCanvas) {
-        for (let i = 0; i < canvases.length; i++) {
-          const cv = canvases[i];
-          window.AstroSprites.drawTrailPreviewCanvas(cv, cv.dataset.trailId || "classic", now + i * 240);
+      if (activeHangarTab === "trails") {
+        const canvases = modal.querySelectorAll(".cosmetic-trail-canvas[data-trail-id]");
+        if (canvases.length && window.AstroSprites && window.AstroSprites.drawTrailPreviewCanvas) {
+          for (let i = 0; i < canvases.length; i++) {
+            const cv = canvases[i];
+            window.AstroSprites.drawTrailPreviewCanvas(cv, cv.dataset.trailId || "classic", now + i * 240);
+          }
+        }
+      } else if (activeHangarTab === "frames" && window.AstroExtras) {
+        const fCanvases = modal.querySelectorAll(".cosmetic-frame-canvas[data-frame-id]");
+        if (fCanvases.length && window.AstroSprites && window.AstroSprites.drawSpaceshipFramePreview) {
+          for (let i = 0; i < fCanvases.length; i++) {
+            const cv = fCanvases[i];
+            const frObj = window.AstroExtras.getFrameById(cv.dataset.frameId || "classic");
+            window.AstroSprites.drawSpaceshipFramePreview(cv, frObj, profile.avatar, now + i * 210);
+          }
         }
       }
       hangarTrailPreviewRaf = requestAnimationFrame(tick);
@@ -10384,7 +10386,7 @@
 
   function openHangarModal(tabOverride) {
     if (tabOverride) activeHangarTab = tabOverride;
-    if (activeHangarTab !== "trails") stopHangarTrailPreviewLoop();
+    if (activeHangarTab !== "trails" && activeHangarTab !== "frames") stopHangarTrailPreviewLoop();
     $("hangar-shards").textContent = profile.shards;
 
     const stats = [
@@ -10514,12 +10516,15 @@
         const selected = (profile.frame || "classic") === fr.id;
         const card = document.createElement("div");
         card.className = "avatar-card" + (selected ? " selected" : "");
-        const prev = document.createElement("div");
-        prev.className = "cosmetic-frame-preview";
-        prev.style.borderColor = fr.border;
-        if (fr.bgTint) prev.style.background = fr.bgTint;
-        prev.innerHTML = window.AstroIcons.imgHtml("frame_badge", "px-icon-md", fr.name);
-        card.appendChild(prev);
+        const prevCv = document.createElement("canvas");
+        prevCv.className = "cosmetic-frame-canvas";
+        prevCv.width = 128;
+        prevCv.height = 82;
+        prevCv.dataset.frameId = fr.id;
+        if (window.AstroSprites && window.AstroSprites.drawSpaceshipFramePreview) {
+          window.AstroSprites.drawSpaceshipFramePreview(prevCv, fr, profile.avatar, fxNowMs());
+        }
+        card.appendChild(prevCv);
         const title = document.createElement("strong");
         title.textContent = fr.name;
         card.appendChild(title);
@@ -10604,7 +10609,7 @@
     }
 
     $("modal-hangar").classList.remove("hidden");
-    if (activeHangarTab === "trails") startHangarTrailPreviewLoop();
+    if (activeHangarTab === "trails" || activeHangarTab === "frames") startHangarTrailPreviewLoop();
   }
 
   function escapeHtml(str) {
@@ -12068,31 +12073,19 @@
           const baseBg = isPlayerPod
             ? (frameVis && frameVis.bgTint ? frameVis.bgTint : "rgba(12, 36, 68, 0.92)")
             : "rgba(24, 18, 56, 0.92)";
-          const baseShine = isPlayerPod
-            ? (frameVis ? frameVis.accent : "rgba(140, 210, 255, 0.35)")
-            : "rgba(235, 160, 255, 0.30)";
+          const baseAccent = isPlayerPod
+            ? (frameVis ? frameVis.accent : "#67e8f9")
+            : "#f5d0fe";
           const flameCol = isHolder
             ? (demoMode === "mega" ? "#ffe45e" : (liveHeat > 0.68 ? "#ff9f1c" : "#ff3370"))
             : (frameVis ? frameVis.thruster : (isPlayerPod ? "#22e6ff" : "#df57f7"));
+          const shipScale = 0.78;
+          const activeShipBorder = isHolder
+            ? (demoMode === "mega" ? "#ffe45e" : (liveHeat > 0.7 && Math.floor(now / 120) % 2 === 0 ? "#ffe45e" : "#ff3370"))
+            : baseBorder;
+          const activeShipAccent = isHolder ? "#ffe45e" : baseAccent;
 
-          // Ugelli meccanici e fiamme a doppio strato
-          const flick = Math.floor(now / 80 + side) % 2;
           const baseLen = isAfterburner ? 11 : (isHolder ? 6 + Math.round(panicLevel * 3) : 4);
-          const lenL = baseLen + flick * 2;
-          const lenR = baseLen + (1 - flick) * 2;
-          ctx.fillStyle = "#475569";
-          ctx.fillRect(drawPodX - 10, drawPodY + 23, 6, 3);
-          ctx.fillRect(drawPodX + 4, drawPodY + 23, 6, 3);
-          ctx.fillStyle = "#0f172a";
-          ctx.fillRect(drawPodX - 9, drawPodY + 23, 4, 2);
-          ctx.fillRect(drawPodX + 5, drawPodY + 23, 4, 2);
-          ctx.fillStyle = flameCol;
-          ctx.fillRect(drawPodX - 9, drawPodY + 26, 4, lenL);
-          ctx.fillRect(drawPodX + 5, drawPodY + 26, 4, lenR);
-          ctx.fillStyle = isAfterburner ? "#ffffff" : "#fef08a";
-          ctx.fillRect(drawPodX - 8, drawPodY + 26, 2, Math.max(2, lenL - 2));
-          ctx.fillRect(drawPodX + 6, drawPodY + 26, 2, Math.max(2, lenR - 2));
-
           const lastEmit = side === 0 ? lastThrustEmitL : lastThrustEmitR;
           const emitCooldown = isAfterburner ? 55 : (panicLevel > 0.3 ? 130 : 280);
           if (now - lastEmit > emitCooldown && Math.random() < (isAfterburner ? 0.9 : 0.5)) {
@@ -12100,8 +12093,8 @@
             else lastThrustEmitR = now;
             if (thrustSparks.length >= 24) thrustSparks.shift();
             thrustSparks.push({
-              x: drawPodX + (Math.random() < 0.5 ? -7 : 7),
-              y: drawPodY + 27 + baseLen * 0.5,
+              x: drawPodX + (Math.random() < 0.5 ? -8 : 8) * shipScale,
+              y: drawPodY + (28 + baseLen * 0.5) * shipScale,
               vx: (Math.random() - 0.5) * 0.45,
               vy: 0.9 + Math.random() * 0.85,
               size: isAfterburner ? 3 : 2,
@@ -12111,44 +12104,36 @@
             });
           }
 
-          drawPixelPodBox(
-            ctx,
-            drawPodX,
-            drawPodY,
-            64,
-            48,
-            isHolder ? (demoMode === "mega" ? "rgba(58, 36, 10, 0.92)" : "rgba(54, 16, 44, 0.92)") : baseBg,
-            isHolder ? (demoMode === "mega" ? "#ffe45e" : (liveHeat > 0.7 && Math.floor(now / 120) % 2 === 0 ? "#ffe45e" : "#ff3370")) : baseBorder,
-            isHolder ? (demoMode === "mega" ? "rgba(255, 228, 94, 0.55)" : "rgba(255, 122, 163, 0.55)") : baseShine,
-            4
-          );
+          window.AstroSprites.drawPixelSpaceshipPod(ctx, drawPodX, drawPodY, {
+            timeMs: now,
+            scale: shipScale,
+            alive: true,
+            frameId: isPlayerPod ? (profile.frame || "classic") : "cyber",
+            bgCol: isHolder ? (demoMode === "mega" ? "rgba(58, 36, 10, 0.92)" : "rgba(54, 16, 44, 0.92)") : baseBg,
+            borderCol: activeShipBorder,
+            accentCol: activeShipAccent,
+            flameCol: flameCol,
+            isHolder: isHolder,
+            isMega: demoMode === "mega",
+            isAfterburner: isAfterburner,
+            panicLevel: panicLevel,
+            seed: side + 1
+          });
 
-          // Accenti cosmetici ad angolo per cornice sbloccata sul pod del giocatore
-          if (frameVis) {
-            const fx0 = drawPodX - 32;
-            const fy0 = drawPodY - 24;
-            ctx.fillStyle = frameVis.accent;
-            ctx.fillRect(fx0 - 2, fy0 - 2, 6, 3);
-            ctx.fillRect(fx0 - 2, fy0 - 2, 3, 6);
-            ctx.fillRect(fx0 + 60, fy0 - 2, 6, 3);
-            ctx.fillRect(fx0 + 63, fy0 - 2, 3, 6);
-            ctx.fillRect(fx0 - 2, fy0 + 47, 6, 3);
-            ctx.fillRect(fx0 - 2, fy0 + 44, 3, 6);
-            ctx.fillRect(fx0 + 60, fy0 + 47, 6, 3);
-            ctx.fillRect(fx0 + 63, fy0 + 44, 3, 6);
-          }
-
-          // Mirino catch-lock convergente alla ricezione o pulsante sul possessore
+          // Mirino catch-lock convergente alla ricezione o pulsante attorno all'astronave
+          const lockHW = Math.round(57 * shipScale);
+          const lockHH = Math.round(35 * shipScale);
           if (catchSide === side && catchElapsed >= 0 && catchElapsed < 260) {
             const ct = catchElapsed / 260;
             const cExp = Math.round(13 - ct * 9);
-            drawPixelCornerBrackets(ctx, drawPodX - 32 - cExp, drawPodY - 24 - cExp, 64 + cExp * 2, 48 + cExp * 2, 8, 3, "#ffffff");
+            drawPixelCornerBrackets(ctx, drawPodX - lockHW - cExp, drawPodY - lockHH - 2 - cExp, lockHW * 2 + cExp * 2, lockHH * 2 + cExp * 2, 8, 3, "#ffffff");
           } else if (isHolder) {
-            const exp = Math.floor(Math.sin(now * 0.014) * 2) + 4;
-            drawPixelCornerBrackets(ctx, drawPodX - 32 - exp, drawPodY - 24 - exp, 64 + exp * 2, 48 + exp * 2, 8, 3, demoMode === "mega" ? "#ffe45e" : "#ff3370");
+            const exp = Math.floor(Math.sin(now * 0.014) * 2) + 3;
+            drawPixelCornerBrackets(ctx, drawPodX - lockHW - exp, drawPodY - lockHH - 2 - exp, lockHW * 2 + exp * 2, lockHH * 2 + exp * 2, 8, 3, demoMode === "mega" ? "#ffe45e" : "#ff3370");
           }
 
-          window.AstroSprites.drawAvatar(ctx, avatarId, drawPodX, drawPodY - 1 + bob + avOffY, 38, {
+          window.AstroSprites.drawAvatar(ctx, avatarId, drawPodX, drawPodY - 4 + bob + avOffY, 36, {
+            anchorBottom: true,
             animTimeMs: now,
             seed: side === 0 ? 11 : 29,
             panicLevel: panicLevel,
@@ -12160,25 +12145,33 @@
             tintColor: avTintCol,
             tintAlpha: avTintAlpha,
             crown: !isPlayerPod && avatarId !== "re_quasar",
-            highlightColor: isHolder ? (demoMode === "mega" ? "#ffe45e" : (isPlayerPod ? "#22e6ff" : "#df57f7")) : null
+            highlightColor: isHolder ? (demoMode === "mega" ? "#ffe45e" : (isPlayerPod ? "#22e6ff" : "#df57f7")) : null,
+            auraAlpha: 0.22
           });
 
-          // 2 cuori pixel animati sul bordo inferiore del pod
+          window.AstroSprites.drawPixelSpaceshipCanopyRim(ctx, drawPodX, drawPodY, {
+            scale: shipScale,
+            alive: true,
+            borderCol: activeShipBorder,
+            accentCol: activeShipAccent
+          });
+
+          // 2 cuori pixel animati sul bordo inferiore dello scafo
           const hPulse = isHolder && panicLevel > 0.35 ? (1 + Math.sin(now * 0.018 + side) * 0.14) : 1;
           for (let hi = 0; hi < 2; hi++) {
             window.AstroSprites.drawPixelHeart(
               ctx,
-              drawPodX - 16 + hi * 18,
-              drawPodY + 19,
+              drawPodX - 15 + hi * 17,
+              drawPodY + 13,
               2,
               true,
               { pulseScale: hi === 0 ? hPulse : 1, critical: isHolder && liveHeat > 0.7 }
             );
           }
 
-          // Scudo quantico lucente sul pod Rivale
+          // Scudo quantico lucente accanto alla cabina Rivale
           if (!isPlayerPod && window.AstroSprites.drawPixelShieldBadge) {
-            window.AstroSprites.drawPixelShieldBadge(ctx, drawPodX + 26, drawPodY - 18, 2, now);
+            window.AstroSprites.drawPixelShieldBadge(ctx, drawPodX + 27, drawPodY - 17, 2, now);
           }
         };
 
