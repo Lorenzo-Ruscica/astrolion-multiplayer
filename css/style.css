@@ -130,6 +130,47 @@ body.render-2d .arena-shell.is-zero-g #arena-canvas {
   60% { transform: translate3d(-4px, -3px, 0); }
   80% { transform: translate3d(4px, 3px, 0); }
 }
+body.render-2d .orbital-stage-wrap {
+  transition: box-shadow 0.45s ease, background 0.45s ease;
+}
+body.render-2d .orbital-stage-wrap.mod-freeze {
+  box-shadow: inset 0 0 88px rgba(56, 189, 248, 0.24);
+  background: radial-gradient(circle at 50% 50%, rgba(14, 116, 144, 0.10) 0%, rgba(4, 11, 24, 0.20) 78%);
+}
+body.render-2d .orbital-stage-wrap.mod-turbo {
+  box-shadow: inset 0 0 92px rgba(255, 140, 36, 0.26);
+  background: radial-gradient(circle at 50% 50%, rgba(234, 88, 12, 0.11) 0%, rgba(19, 8, 6, 0.18) 78%);
+}
+body.render-2d .orbital-stage-wrap.mod-critical,
+body.render-2d .orbital-stage-wrap.mod-danger-rule {
+  box-shadow: inset 0 0 96px rgba(255, 42, 95, 0.28);
+  background: radial-gradient(circle at 50% 50%, rgba(190, 18, 60, 0.13) 0%, rgba(16, 4, 14, 0.20) 78%);
+}
+body.render-2d .orbital-stage-wrap.mod-reverse {
+  box-shadow: inset 0 0 88px rgba(223, 87, 247, 0.24);
+  background: radial-gradient(circle at 50% 50%, rgba(126, 34, 206, 0.12) 0%, rgba(10, 5, 22, 0.18) 78%);
+}
+body.render-2d .orbital-stage-wrap.mod-mega {
+  box-shadow: inset 0 0 96px rgba(255, 228, 94, 0.26);
+  background: radial-gradient(circle at 50% 50%, rgba(180, 110, 8, 0.13) 0%, rgba(16, 7, 32, 0.20) 78%);
+}
+body.render-2d .orbital-stage-wrap.mod-hidden-fuse {
+  box-shadow: inset 0 0 90px rgba(15, 23, 42, 0.42);
+}
+body.render-2d .orbital-stage-wrap.mod-heal-aura {
+  box-shadow: inset 0 0 82px rgba(18, 242, 157, 0.20);
+}
+body.render-2d .orbital-stage-wrap.mod-leader {
+  box-shadow: inset 0 0 84px rgba(255, 196, 37, 0.22);
+}
+body.render-2d .orbital-stage-wrap.mod-tech-rule {
+  box-shadow: inset 0 0 78px rgba(34, 230, 255, 0.18);
+}
+body.render-2d .orbital-stage-wrap.mod-combo-stage,
+body.render-2d .orbital-stage-wrap.mod-no-buffer {
+  box-shadow: inset 0 0 82px rgba(251, 113, 133, 0.20);
+}
+
 body.render-2d .orbital-stage-wrap.screen-shake {
   animation: arenaShake2D 0.34s ease;
 }

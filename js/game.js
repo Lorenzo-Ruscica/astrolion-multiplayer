@@ -1013,7 +1013,16 @@
         $("input-answer").readOnly = false;
         $("input-answer").setAttribute("inputmode", "text");
       }
-      if (window.AstroSprites && window.AstroSprites.setStarfieldMood) {
+      if (window.AstroSprites && window.AstroSprites.setStarfieldTelemetry) {
+        window.AstroSprites.setStarfieldTelemetry({
+          mood: "normal",
+          heat: 0,
+          bombSpeed: 1.0,
+          direction: 1,
+          modId: "",
+          inArena: false
+        });
+      } else if (window.AstroSprites && window.AstroSprites.setStarfieldMood) {
         window.AstroSprites.setStarfieldMood("normal");
       }
       syncViewportMetrics();
@@ -7553,17 +7562,30 @@
         const coreMode = resolveCoreVisualMode(m);
         const effectiveSpd = (m.speedMult || 1.0) * (m.modSpeedMult || 1.0);
 
-        // Sincronizza l'umore dello sfondo stellare con lo stato della battaglia
-        if (window.AstroSprites && window.AstroSprites.setStarfieldMood) {
-          const starMood = coreMode === "mega"
-            ? "mega"
-            : (coreMode === "freeze"
-              ? "freeze"
-              : (coreMode === "turbo"
-                ? "turbo"
-                : (coreMode === "stealth"
-                  ? "stealth"
-                  : ((coreMode === "critical" || displayHeat > 0.72) ? "danger" : "normal"))));
+        // Sincronizza telemetria continua dello sfondo stellare con tensione, velocità e modificatore
+        const starMood = coreMode === "mega"
+          ? "mega"
+          : (coreMode === "freeze"
+            ? "freeze"
+            : (coreMode === "turbo"
+              ? "turbo"
+              : (coreMode === "stealth"
+                ? "stealth"
+                : ((coreMode === "critical" || displayHeat > 0.72)
+                  ? "danger"
+                  : (dir === -1 ? "reverse" : "normal")))));
+        if (window.AstroSprites && window.AstroSprites.setStarfieldTelemetry) {
+          window.AstroSprites.setStarfieldTelemetry({
+            mood: starMood,
+            heat: displayHeat,
+            bombSpeed: effectiveSpd,
+            direction: dir,
+            modId: modId,
+            cx: cx,
+            cy: cy,
+            inArena: true
+          });
+        } else if (window.AstroSprites && window.AstroSprites.setStarfieldMood) {
           window.AstroSprites.setStarfieldMood(starMood);
         }
 
@@ -7602,13 +7624,23 @@
         const hitStopActive = now < (arenaFx.hitStopUntil || -99999);
 
         // ==================== 1. GRIGLIA TATTICA RADAR SPAZIALE PIXEL ====================
-        const radarCol = coreMode === "mega"
-          ? "rgba(255, 228, 94, 0.09)"
-          : (coreMode === "freeze"
-            ? "rgba(103, 232, 249, 0.09)"
-            : (coreMode === "critical" || displayHeat > 0.74
-              ? "rgba(255, 51, 112, 0.10)"
-              : "rgba(91, 122, 255, 0.08)"));
+        const isFreezeAtmos = modId === "freeze" || coreMode === "freeze";
+        const isTurboAtmos = modId === "turbo" || coreMode === "turbo";
+        const isCritAtmos = modId === "critical_bomb";
+        const isMegaAtmos = coreMode === "mega" || m.phase === "MEGA_RACE";
+        const isReverseAtmos = dir === -1 || modId === "reverse";
+
+        const radarCol = isMegaAtmos
+          ? "rgba(255, 228, 94, 0.11)"
+          : (isFreezeAtmos
+            ? "rgba(103, 232, 249, 0.12)"
+            : (isTurboAtmos
+              ? "rgba(255, 140, 36, 0.12)"
+              : (isCritAtmos || coreMode === "critical" || displayHeat > 0.74
+                ? "rgba(255, 51, 112, 0.13)"
+                : (isReverseAtmos
+                  ? "rgba(223, 87, 247, 0.12)"
+                  : "rgba(91, 122, 255, 0.08)"))));
         ctx.fillStyle = radarCol;
         for (let gx = 40; gx < w - 30; gx += 16) {
           ctx.fillRect(gx, cy, 4, 2);
@@ -7623,52 +7655,265 @@
           const iy = Math.round((cy + Math.sin(ra) * (ry * 0.52)) / 3) * 3;
           ctx.fillRect(ix, iy, 3, 3);
         }
+        // Secondo anello radar pulsante cremisi per Bomba -2 Vite
+        if (isCritAtmos) {
+          const critPulse = 0.5 + Math.sin(now * 0.008) * 0.5;
+          ctx.save();
+          ctx.fillStyle = "#ff2a5f";
+          ctx.globalAlpha = 0.12 + critPulse * 0.18;
+          const crScale = 0.61 + critPulse * 0.04;
+          for (let cStep = 0; cStep < 28; cStep++) {
+            const ca2 = (cStep / 28) * Math.PI * 2 + now * 0.00035;
+            const crx = Math.round((cx + Math.cos(ca2) * (rx * crScale)) / 3) * 3;
+            const cry = Math.round((cy + Math.sin(ca2) * (ry * crScale)) / 3) * 3;
+            ctx.fillRect(crx, cry, 3, 3);
+          }
+          ctx.restore();
+        }
 
-        // ==================== 2. PARTICELLE ATMOSFERICHE DEI MODIFICATORI ====================
-        if (arenaFx.ambientSparks.length < 22 && Math.random() < 0.38) {
-          if (coreMode === "mega") {
+        // ==================== 2. ATMOSFERE DEDICATE AI MODIFICATORI (Blocco 4, v47) ====================
+        // Effetti orbitali strutturali per i 5 modificatori principali
+        if (isFreezeAtmos && window.AstroSprites && window.AstroSprites.drawPixelSnowflake) {
+          // 8 cristalli di brina orbitanti sull'anello radar interno
+          for (let fc = 0; fc < 8; fc++) {
+            const fa = (fc / 8) * Math.PI * 2 - now * 0.00024;
+            const fx = cx + Math.cos(fa) * (rx * 0.52);
+            const fy = cy + Math.sin(fa) * (ry * 0.52);
+            const twinkleF = 0.36 + Math.abs(Math.sin(now * 0.002 + fc * 1.1)) * 0.32;
+            window.AstroSprites.drawPixelSnowflake(ctx, fx, fy, fc % 2 === 0 ? 1 : 2, "#67e8f9", "#ffffff", twinkleF);
+          }
+        }
+
+        if (isMegaAtmos && window.AstroSprites && window.AstroSprites.drawPixelStar4) {
+          // Corona di 10 stelle dorate a 4 punte controrotanti (attenuate dietro la domanda in alto)
+          for (let ms = 0; ms < 10; ms++) {
+            const ma = (ms / 10) * Math.PI * 2 - now * 0.00032;
+            const mTopDist = Math.abs(Math.atan2(Math.sin(ma + Math.PI / 2), Math.cos(ma + Math.PI / 2)));
+            if (mTopDist < 0.62) continue;
+            const mx = cx + Math.cos(ma) * (rx * 0.68);
+            const my = cy + Math.sin(ma) * (ry * 0.68);
+            const mArm = 3 + Math.round(Math.abs(Math.sin(now * 0.0045 + ms * 0.9)) * 2);
+            ctx.save();
+            ctx.globalAlpha = mTopDist < 0.85 ? 0.35 : 0.78;
+            window.AstroSprites.drawPixelStar4(ctx, mx, my, mArm, 2, ms % 2 === 0 ? "#ffe45e" : "#f5d0fe", "#ffffff");
+            ctx.restore();
+          }
+        }
+
+        if (isReverseAtmos) {
+          // 3 onde ellittiche viola che si contraggono verso il centro in senso antiorario!
+          ctx.save();
+          for (let wIdx = 0; wIdx < 3; wIdx++) {
+            const wavePhase = 1 - (((now * 0.00055) + wIdx / 3) % 1);
+            const scaleW = 0.28 + wavePhase * 0.80;
+            const wAlpha = Math.sin(wavePhase * Math.PI) * 0.42;
+            if (wAlpha <= 0.03) continue;
+            const wDots = 28;
+            const wCol = wIdx === 0 ? "#df57f7" : (wIdx === 1 ? "#c084fc" : "#f5d0fe");
+            for (let wd = 0; wd < wDots; wd++) {
+              if (wd % 2 === 1) continue;
+              const wa = (wd / wDots) * Math.PI * 2 - now * 0.0016 + wIdx * 0.4;
+              const wTopDist = Math.abs(Math.atan2(Math.sin(wa + Math.PI / 2), Math.cos(wa + Math.PI / 2)));
+              if (wTopDist < 0.72) continue;
+              const wx = Math.round((cx + Math.cos(wa) * rx * scaleW) / 3) * 3;
+              const wy = Math.round((cy + Math.sin(wa) * ry * scaleW) / 3) * 3;
+              ctx.fillStyle = wCol;
+              ctx.globalAlpha = wAlpha;
+              ctx.fillRect(wx, wy, 3, 3);
+            }
+          }
+          ctx.restore();
+        }
+
+        // Particelle atmosferiche dinamiche (capped <= 44 per 60fps fluidi su tablet)
+        if (arenaFx.ambientSparks.length < 44) {
+          if (isFreezeAtmos && arenaFx.ambientSparks.length < 28 && Math.random() < 0.36) {
+            const variant = Math.random() < 0.34 ? 0 : (Math.random() < 0.65 ? 1 : 2);
             arenaFx.ambientSparks.push({
-              x: 40 + Math.random() * (w - 80),
-              y: h - 20,
-              vx: (Math.random() - 0.5) * 0.4,
-              vy: -(0.7 + Math.random() * 1.1),
-              size: Math.random() < 0.5 ? 3 : 4,
-              color: Math.random() < 0.65 ? "#ffe45e" : "#df57f7",
-              life: 70
+              kind: "snowflake",
+              variant: variant,
+              x: 24 + Math.random() * Math.max(40, w - 48),
+              y: -8,
+              vx: 0,
+              vy: 0.35 + Math.random() * 0.50,
+              swayAmp: 0.35 + Math.random() * 0.55,
+              phase: Math.random() * Math.PI * 2,
+              color: Math.random() < 0.55 ? "#a5f3fc" : "#38bdf8",
+              life: 240 + Math.floor(Math.random() * 140),
+              maxLife: 380
             });
-          } else if (coreMode === "freeze") {
-            arenaFx.ambientSparks.push({
-              x: 30 + Math.random() * (w - 60),
-              y: 16,
-              vx: Math.sin(now * 0.002) * 0.4,
-              vy: 0.55 + Math.random() * 0.65,
-              size: 3,
-              color: Math.random() < 0.5 ? "#cffafe" : "#38bdf8",
-              life: 85
-            });
-          } else if (coreMode === "turbo" || coreMode === "critical" || displayHeat > 0.68) {
+          } else if (isTurboAtmos && arenaFx.ambientSparks.length < 30 && Math.random() < 0.58) {
+            if (Math.random() < 0.72) {
+              // Scia arancione tangenziale lungo la fascia orbitale
+              const tAng = Math.random() * Math.PI * 2;
+              const band = 0.72 + Math.random() * 0.42;
+              const sx = cx + Math.cos(tAng) * rx * band;
+              const sy = cy + Math.sin(tAng) * ry * band;
+              const tx = -Math.sin(tAng) * dir;
+              const ty = Math.cos(tAng) * dir * (ry / Math.max(1, rx));
+              const tl = Math.max(0.01, Math.hypot(tx, ty));
+              const spd = 2.8 + Math.random() * 2.2;
+              arenaFx.ambientSparks.push({
+                kind: "turbo_streak",
+                x: sx,
+                y: sy,
+                vx: (tx / tl) * spd,
+                vy: (ty / tl) * spd,
+                len: 14 + Math.floor(Math.random() * 10),
+                color: Math.random() < 0.5 ? "#ffe45e" : "#ff9f1c",
+                tailColor: "#ff6b00",
+                life: 20 + Math.floor(Math.random() * 12),
+                maxLife: 32
+              });
+            } else {
+              // Scia esterna di vento iper-veloce
+              const fromLeft = Math.random() < 0.5;
+              const spdX = (3.8 + Math.random() * 2.4) * (fromLeft ? 1 : -1);
+              arenaFx.ambientSparks.push({
+                kind: "turbo_streak",
+                x: fromLeft ? -16 : (w + 16),
+                y: 44 + Math.random() * Math.max(40, h - 120),
+                vx: spdX,
+                vy: 0,
+                len: 16 + Math.floor(Math.random() * 12),
+                color: "#ffd166",
+                tailColor: "#ea580c",
+                life: 36 + Math.floor(Math.random() * 20),
+                maxLife: 56
+              });
+            }
+          } else if (isCritAtmos && arenaFx.ambientSparks.length < 30 && Math.random() < 0.45) {
             const ang = Math.random() * Math.PI * 2;
+            const spd = 1.4 + Math.random() * 1.8;
             arenaFx.ambientSparks.push({
-              x: cx + Math.cos(ang) * 26,
-              y: cy + Math.sin(ang) * 26,
-              vx: Math.cos(ang) * (1.2 + Math.random() * 1.6),
-              vy: Math.sin(ang) * (1.0 + Math.random() * 1.4),
-              size: 3,
-              color: coreMode === "turbo" ? "#ff9f1c" : "#ff3370",
-              life: 36
+              kind: "crit_spark",
+              x: cx + Math.cos(ang) * 34 * arenaScale,
+              y: cy + Math.sin(ang) * 34 * arenaScale,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              flipEvery: 4 + Math.floor(Math.random() * 3),
+              tick: 0,
+              size: Math.random() < 0.5 ? 3 : 2,
+              color: Math.random() < 0.3 ? "#ffe45e" : "#ff2a5f",
+              life: 28 + Math.floor(Math.random() * 18),
+              maxLife: 46
+            });
+          } else if (isMegaAtmos && arenaFx.ambientSparks.length < 32 && Math.random() < 0.48) {
+            arenaFx.ambientSparks.push({
+              kind: "mega_sparkle",
+              x: 32 + Math.random() * Math.max(40, w - 64),
+              y: h - 16 - Math.random() * 26,
+              vx: (Math.random() - 0.5) * 0.45,
+              vy: -(0.85 + Math.random() * 1.25),
+              phase: Math.random() * Math.PI * 2,
+              arm: Math.random() < 0.42 ? 4 : (Math.random() < 0.78 ? 3 : 2),
+              color: Math.random() < 0.68 ? "#ffe45e" : (Math.random() < 0.5 ? "#fef08a" : "#f5d0fe"),
+              life: 75 + Math.floor(Math.random() * 35),
+              maxLife: 110
+            });
+          } else if (isReverseAtmos && arenaFx.ambientSparks.length < 28 && Math.random() < 0.42) {
+            const rAng = Math.random() * Math.PI * 2;
+            const rBand = 0.78 + Math.random() * 0.32;
+            const rx0 = cx + Math.cos(rAng) * rx * rBand;
+            const ry0 = cy + Math.sin(rAng) * ry * rBand;
+            const rtx = Math.sin(rAng); // antiorario
+            const rty = -Math.cos(rAng) * (ry / Math.max(1, rx));
+            const rtl = Math.max(0.01, Math.hypot(rtx, rty));
+            arenaFx.ambientSparks.push({
+              kind: "reverse_mote",
+              x: rx0,
+              y: ry0,
+              vx: (rtx / rtl) * 1.45 - Math.cos(rAng) * 0.35,
+              vy: (rty / rtl) * 1.45 - Math.sin(rAng) * 0.35,
+              size: Math.random() < 0.5 ? 3 : 2,
+              color: Math.random() < 0.6 ? "#df57f7" : "#c084fc",
+              life: 32 + Math.floor(Math.random() * 18),
+              maxLife: 50
+            });
+          } else if ((modId === "heal_hunt" || modId === "rare_shield") && arenaFx.ambientSparks.length < 18 && Math.random() < 0.25) {
+            arenaFx.ambientSparks.push({
+              kind: "bio_spark",
+              x: 40 + Math.random() * Math.max(40, w - 80),
+              y: h - 20,
+              vx: (Math.random() - 0.5) * 0.3,
+              vy: -(0.55 + Math.random() * 0.7),
+              size: Math.random() < 0.5 ? 3 : 2,
+              color: Math.random() < 0.6 ? "#12f29d" : "#22e6ff",
+              life: 62 + Math.floor(Math.random() * 24),
+              maxLife: 86
+            });
+          } else if (displayHeat > 0.62 && arenaFx.ambientSparks.length < 24 && Math.random() < 0.32 + (displayHeat - 0.62) * 0.6) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 1.0 + Math.random() * 1.5;
+            arenaFx.ambientSparks.push({
+              kind: "ember",
+              x: cx + Math.cos(ang) * 28,
+              y: cy + Math.sin(ang) * 28,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 0.35,
+              size: Math.random() < 0.45 ? 3 : 2,
+              color: Math.random() < 0.55 ? "#ff3370" : "#ffc425",
+              life: 30 + Math.floor(Math.random() * 16),
+              maxLife: 46
             });
           }
         }
+
         for (let ai = arenaFx.ambientSparks.length - 1; ai >= 0; ai--) {
           const sp = arenaFx.ambientSparks[ai];
-          sp.x += sp.vx;
-          sp.y += sp.vy;
           sp.life--;
-          ctx.fillStyle = sp.color;
-          ctx.globalAlpha = Math.min(0.85, sp.life / 25);
-          ctx.fillRect(Math.round(sp.x), Math.round(sp.y), sp.size, sp.size);
-          ctx.globalAlpha = 1;
-          if (sp.life <= 0) arenaFx.ambientSparks.splice(ai, 1);
+          if (sp.kind === "snowflake") {
+            sp.x += Math.sin(now * 0.002 + sp.phase) * sp.swayAmp;
+            sp.y += sp.vy;
+            const sAlpha = Math.min(0.88, sp.life / 34);
+            if (window.AstroSprites && window.AstroSprites.drawPixelSnowflake) {
+              window.AstroSprites.drawPixelSnowflake(ctx, sp.x, sp.y, sp.variant, sp.color, "#ffffff", sAlpha);
+            }
+            if (sp.life <= 0 || sp.y > h + 16) arenaFx.ambientSparks.splice(ai, 1);
+          } else if (sp.kind === "turbo_streak") {
+            sp.x += sp.vx;
+            sp.y += sp.vy;
+            const tAlpha = Math.min(0.86, sp.life / Math.max(8, sp.maxLife * 0.45));
+            if (window.AstroSprites && window.AstroSprites.drawPixelTurboStreak) {
+              window.AstroSprites.drawPixelTurboStreak(ctx, sp.x, sp.y, sp.vx, sp.vy, sp.len, sp.color, sp.tailColor, tAlpha);
+            }
+            if (sp.life <= 0 || sp.x < -60 || sp.x > w + 60 || sp.y < -60 || sp.y > h + 60) {
+              arenaFx.ambientSparks.splice(ai, 1);
+            }
+          } else if (sp.kind === "crit_spark") {
+            sp.tick++;
+            if (sp.tick % sp.flipEvery === 0) {
+              sp.vx += (Math.random() - 0.5) * 1.1;
+              sp.vy += (Math.random() - 0.5) * 1.1;
+            }
+            sp.x += sp.vx;
+            sp.y += sp.vy;
+            ctx.fillStyle = sp.color;
+            ctx.globalAlpha = Math.min(0.95, sp.life / 16);
+            ctx.fillRect(Math.round(sp.x), Math.round(sp.y), sp.size, sp.size);
+            ctx.globalAlpha = 1;
+            if (sp.life <= 0) arenaFx.ambientSparks.splice(ai, 1);
+          } else if (sp.kind === "mega_sparkle") {
+            sp.x += sp.vx + Math.sin(now * 0.0028 + sp.phase) * 0.3;
+            sp.y += sp.vy;
+            const pulseArm = Math.max(2, Math.round(sp.arm * (0.7 + Math.abs(Math.sin(now * 0.008 + sp.phase)) * 0.5)));
+            const mAlpha = Math.min(0.92, sp.life / 26);
+            ctx.save();
+            ctx.globalAlpha = mAlpha;
+            if (window.AstroSprites && window.AstroSprites.drawPixelStar4) {
+              window.AstroSprites.drawPixelStar4(ctx, sp.x, sp.y, pulseArm, 2, sp.color, "#ffffff");
+            }
+            ctx.restore();
+            if (sp.life <= 0 || sp.y < -16) arenaFx.ambientSparks.splice(ai, 1);
+          } else {
+            sp.x += sp.vx;
+            sp.y += sp.vy;
+            ctx.fillStyle = sp.color;
+            ctx.globalAlpha = Math.min(0.85, sp.life / 22);
+            ctx.fillRect(Math.round(sp.x), Math.round(sp.y), sp.size || 3, sp.size || 3);
+            ctx.globalAlpha = 1;
+            if (sp.life <= 0 || sp.y < -20) arenaFx.ambientSparks.splice(ai, 1);
+          }
         }
 
         // ==================== 3. ANELLO ORBITALE + TERRITORI SQUADRE ====================
@@ -7728,49 +7973,110 @@
           const inTopArch = topDist < 0.72;
           const ox = Math.round((cx + Math.cos(a) * rx) / 3) * 3;
           const oy = Math.round((cy + Math.sin(a) * ry) / 3) * 3;
-          // Onda d'inversione viola/bianca lungo i 64 nodi orbitali
+          // Doppia onda d'inversione viola/bianca lungo i 64 nodi orbitali
           const flipFrac = d / 64;
-          const flipHit = orbitFlipU >= 0 && Math.abs(flipFrac - orbitFlipU) < 0.11;
+          const flipMirror = (1 - flipFrac + 0.5) % 1;
+          const flipHit = orbitFlipU >= 0 && (
+            Math.abs(flipFrac - orbitFlipU) < 0.11 ||
+            Math.abs(flipMirror - orbitFlipU) < 0.08
+          );
+          const frostGlint = isFreezeAtmos && !inTopArch && ((d + Math.floor(now / 260)) % 8 === 0);
           // In Squadre l'anello orbitale si colora Ciano a sinistra e Cremisi a destra (se non in Mega Domanda)
           const dotColor = flipHit
             ? (d % 2 === 0 ? "#ffffff" : "#df57f7")
-            : ((isTeamsArena && m.phase !== "MEGA_RACE")
-              ? (Math.cos(a) < 0 ? "#22e6ff" : "#ff3370")
-              : orbitColor);
+            : (frostGlint
+              ? "#e0f2fe"
+              : ((isTeamsArena && m.phase !== "MEGA_RACE")
+                ? (Math.cos(a) < 0 ? "#22e6ff" : "#ff3370")
+                : orbitColor));
           ctx.fillStyle = dotColor;
-          ctx.globalAlpha = inTopArch ? 0.08 : (flipHit ? 0.98 : ((d % 4 === 0) ? 0.85 : 0.36));
-          const dotSz = flipHit ? 5 : (d % 4 === 0 ? 4 : 3);
+          ctx.globalAlpha = inTopArch ? 0.08 : (flipHit ? 0.98 : (frostGlint ? 0.95 : ((d % 4 === 0) ? 0.85 : 0.36)));
+          const dotSz = flipHit ? 5 : (frostGlint ? 5 : (d % 4 === 0 ? 4 : 3));
           ctx.fillRect(ox, oy, dotSz, dotSz);
         }
         ctx.globalAlpha = 1;
 
-        // Frecce pixelate lungo l'orbita (nascoste mentre attraversano il varco della domanda sopra la stella)
+        // Frecce pixelate lungo l'orbita + scia afterimage in Turbo!
         if (m.phase === "TURN" || m.phase === "MOD_INTRO") {
           const arrowBoost = orbitFlipU >= 0 ? (1 - orbitFlipU) : 0;
-          ctx.fillStyle = arrowBoost > 0.4 ? "#ffffff" : (arrowBoost > 0 ? "#df57f7" : orbitColor);
           const aSz = arrowBoost > 0.25 ? 5 : 4;
           const wSz = arrowBoost > 0.25 ? 4 : 3;
+          const ghostCount = isTurboAtmos ? 3 : 0;
           for (let cIdx = 0; cIdx < 4; cIdx++) {
-            const ca = (cIdx / 4) * Math.PI * 2 + orbitSpin * 2.4;
-            const cTopDist = Math.abs(Math.atan2(Math.sin(ca + Math.PI / 2), Math.cos(ca + Math.PI / 2)));
-            if (cTopDist < 0.78) continue;
-            const px0 = cx + Math.cos(ca) * rx;
-            const py0 = cy + Math.sin(ca) * ry;
-            const tx = -Math.sin(ca) * dir;
-            const ty = Math.cos(ca) * dir * (ry / rx);
-            const tLen = Math.max(0.01, Math.hypot(tx, ty));
-            const ux = tx / tLen;
-            const uy = ty / tLen;
-            const nx = -uy;
-            const ny = ux;
-            ctx.fillRect(Math.round(px0), Math.round(py0), aSz, aSz);
-            ctx.fillRect(Math.round(px0 - ux * 5 + nx * 4), Math.round(py0 - uy * 5 + ny * 4), wSz, wSz);
-            ctx.fillRect(Math.round(px0 - ux * 5 - nx * 4), Math.round(py0 - uy * 5 - ny * 4), wSz, wSz);
+            const baseCa = (cIdx / 4) * Math.PI * 2 + orbitSpin * 2.4;
+            for (let gh = ghostCount; gh >= 0; gh--) {
+              const ca = baseCa - gh * 0.085 * dir;
+              const cTopDist = Math.abs(Math.atan2(Math.sin(ca + Math.PI / 2), Math.cos(ca + Math.PI / 2)));
+              if (cTopDist < 0.78) continue;
+              const px0 = cx + Math.cos(ca) * rx;
+              const py0 = cy + Math.sin(ca) * ry;
+              const tx = -Math.sin(ca) * dir;
+              const ty = Math.cos(ca) * dir * (ry / rx);
+              const tLen = Math.max(0.01, Math.hypot(tx, ty));
+              const ux = tx / tLen;
+              const uy = ty / tLen;
+              const nx = -uy;
+              const ny = ux;
+              if (gh > 0) {
+                ctx.globalAlpha = Math.max(0.12, 0.55 - gh * 0.14);
+                ctx.fillStyle = gh === 1 ? "#ffb74d" : "#ea580c";
+              } else {
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = arrowBoost > 0.4 ? "#ffffff" : (arrowBoost > 0 ? "#df57f7" : orbitColor);
+              }
+              ctx.fillRect(Math.round(px0), Math.round(py0), aSz, aSz);
+              ctx.fillRect(Math.round(px0 - ux * 5 + nx * 4), Math.round(py0 - uy * 5 + ny * 4), wSz, wSz);
+              ctx.fillRect(Math.round(px0 - ux * 5 - nx * 4), Math.round(py0 - uy * 5 - ny * 4), wSz, wSz);
+            }
           }
+          ctx.globalAlpha = 1;
         }
 
         const total = m.players.length;
         const holderSeat = getSeatCoords(m.holderIndex, total, cx, cy, rx, ry);
+
+        // Scariche elettriche rosse dedicate a Bomba -2 Vite (attorno al nucleo e vicino al detentore)
+        if (isCritAtmos && window.AstroSprites && window.AstroSprites.drawPixelLightningArc) {
+          const arcSeedBase = Math.floor(now / 90);
+          const critR = Math.round(54 * arenaScale);
+          for (let ac = 0; ac < 2; ac++) {
+            const a1 = ((arcSeedBase * 1.9 + ac * 3.1) % (Math.PI * 2));
+            const a2 = a1 + 0.95 + ((arcSeedBase + ac) % 3) * 0.25;
+            window.AstroSprites.drawPixelLightningArc(
+              ctx,
+              cx + Math.cos(a1) * critR,
+              cy + Math.sin(a1) * critR * 0.85,
+              cx + Math.cos(a2) * (critR + 14 * arenaScale),
+              cy + Math.sin(a2) * (critR + 12 * arenaScale) * 0.85,
+              2,
+              "#ff2a5f",
+              ac === 0 ? "#ffe45e" : "#ffffff",
+              arcSeedBase * 7 + ac * 19
+            );
+          }
+          // Scarica occasionale sul lato esterno dell'anello vicino al detentore (mai sopra nome/avatar!)
+          if (m.phase === "TURN" && holderSeat && ((arcSeedBase % 3) !== 0)) {
+            const hAng = Math.atan2((holderSeat.y - cy) / Math.max(1, ry), (holderSeat.x - cx) / Math.max(1, rx));
+            const oA1 = hAng - 0.26;
+            const oA2 = hAng + 0.26;
+            const hTop1 = Math.abs(Math.atan2(Math.sin(oA1 + Math.PI / 2), Math.cos(oA1 + Math.PI / 2)));
+            const hTop2 = Math.abs(Math.atan2(Math.sin(oA2 + Math.PI / 2), Math.cos(oA2 + Math.PI / 2)));
+            if (hTop1 > 0.72 && hTop2 > 0.72) {
+              const outR = 1.07;
+              window.AstroSprites.drawPixelLightningArc(
+                ctx,
+                cx + Math.cos(oA1) * rx * outR,
+                cy + Math.sin(oA1) * ry * outR,
+                cx + Math.cos(oA2) * rx * outR,
+                cy + Math.sin(oA2) * ry * outR,
+                2,
+                "#ff2a5f",
+                "#ffe45e",
+                arcSeedBase * 13 + 5
+              );
+            }
+          }
+        }
 
         // Pre-calcola posizione/tangente del passBolt attivo (usata anche dalla frusta plasma!)
         let activeBoltPos = null;
@@ -10543,6 +10849,24 @@
           ctx.fillRect(ox, oy, 3, 3);
         }
         ctx.globalAlpha = 1;
+
+        // Micro-effetti atmosferici nello showcase Home 2D (Turbo slipstream & Mega scintille dorate)
+        if (demoMode === "turbo" && window.AstroSprites && window.AstroSprites.drawPixelTurboStreak) {
+          for (let hs = 0; hs < 4; hs++) {
+            const p = ((now * 0.14 + hs * 145) % (w + 60)) - 30;
+            const py = 18 + ((hs * 29) % (h - 32));
+            window.AstroSprites.drawPixelTurboStreak(ctx, p, py, 1, 0, 18, "#ffe45e", "#ff8c24", 0.55);
+          }
+        } else if (demoMode === "mega" && window.AstroSprites && window.AstroSprites.drawPixelStar4) {
+          for (let hg = 0; hg < 6; hg++) {
+            const gx = 42 + ((hg * 97 + Math.sin(now * 0.002 + hg) * 18) % (w - 84));
+            const gy = h - ((now * 0.032 + hg * 28) % h);
+            const gArm = 2 + Math.round(Math.abs(Math.sin(now * 0.006 + hg * 1.4)) * 2);
+            ctx.globalAlpha = 0.72;
+            window.AstroSprites.drawPixelStar4(ctx, gx, gy, gArm, 2, hg % 2 === 0 ? "#ffe45e" : "#f5d0fe", "#ffffff");
+          }
+          ctx.globalAlpha = 1;
+        }
 
         // Chi tiene il raggio plasma alterna ogni 3.2 secondi con passaggio cometa!
         const phaseT = (now % 6400) / 6400; // 0..0.5 sx->dx, 0.5..1 dx->sx

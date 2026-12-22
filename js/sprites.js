@@ -1691,22 +1691,170 @@
     });
   }
 
-  // ==================== SFONDO STELLARE PARALLASSE PIXEL REATTIVO ====================
+  // ==================== HELPER PIXEL-ART ATMOSFERE MODIFICATORI (Blocco 4, v47) ====================
+  function drawPixelSnowflake(ctx, cx, cy, variant, mainCol, coreCol, alpha) {
+    const x = Math.round(cx);
+    const y = Math.round(cy);
+    const mc = mainCol || "#67e8f9";
+    const cc = coreCol || "#ffffff";
+    const a = typeof alpha === "number" ? Math.max(0, Math.min(1, alpha)) : 1;
+    if (a <= 0.02) return;
+
+    ctx.save();
+    ctx.globalAlpha *= a;
+    if (variant === 0) {
+      // 9x9 cristallo di neve ramificato con ombra pixel nitida
+      const shadowCoords = [
+        [0, -4], [0, 4], [-4, 0], [4, 0],
+        [-3, -3], [3, -3], [-3, 3], [3, 3],
+        [0, -2], [0, 2], [-2, 0], [2, 0],
+        [-1, -1], [1, -1], [-1, 1], [1, 1],
+        [0, 0]
+      ];
+      ctx.fillStyle = "#040816";
+      for (let s = 0; s < shadowCoords.length; s++) {
+        ctx.fillRect(x + shadowCoords[s][0] + 1, y + shadowCoords[s][1] + 1, 1, 1);
+      }
+      ctx.fillStyle = mc;
+      // Bracci cardinali
+      ctx.fillRect(x, y - 4, 1, 9);
+      ctx.fillRect(x - 4, y, 9, 1);
+      // Punte ramificate
+      ctx.fillRect(x - 1, y - 3, 3, 1);
+      ctx.fillRect(x - 1, y + 3, 3, 1);
+      ctx.fillRect(x - 3, y - 1, 1, 3);
+      ctx.fillRect(x + 3, y - 1, 1, 3);
+      // Diagonali cristalline
+      ctx.fillRect(x - 2, y - 2, 1, 1);
+      ctx.fillRect(x + 2, y - 2, 1, 1);
+      ctx.fillRect(x - 2, y + 2, 1, 1);
+      ctx.fillRect(x + 2, y + 2, 1, 1);
+      ctx.fillRect(x - 3, y - 3, 1, 1);
+      ctx.fillRect(x + 3, y - 3, 1, 1);
+      ctx.fillRect(x - 3, y + 3, 1, 1);
+      ctx.fillRect(x + 3, y + 3, 1, 1);
+      // Croce luminosa centrale
+      ctx.fillStyle = cc;
+      ctx.fillRect(x, y - 1, 1, 3);
+      ctx.fillRect(x - 1, y, 3, 1);
+    } else if (variant === 1) {
+      // 7x7 diamante di ghiaccio a gradini
+      ctx.fillStyle = "#040816";
+      ctx.fillRect(x + 1, y - 2, 1, 1);
+      ctx.fillRect(x + 1, y + 4, 1, 1);
+      ctx.fillRect(x - 2, y + 1, 1, 1);
+      ctx.fillRect(x + 4, y + 1, 1, 1);
+      ctx.fillStyle = mc;
+      ctx.fillRect(x, y - 3, 1, 1);
+      ctx.fillRect(x, y + 3, 1, 1);
+      ctx.fillRect(x - 3, y, 1, 1);
+      ctx.fillRect(x + 3, y, 1, 1);
+      ctx.fillRect(x - 1, y - 2, 3, 1);
+      ctx.fillRect(x - 1, y + 2, 3, 1);
+      ctx.fillRect(x - 2, y - 1, 1, 3);
+      ctx.fillRect(x + 2, y - 1, 1, 3);
+      ctx.fillStyle = cc;
+      ctx.fillRect(x - 1, y, 3, 1);
+      ctx.fillRect(x, y - 1, 1, 3);
+    } else {
+      // 5x5 scintilla di brina compatta
+      ctx.fillStyle = mc;
+      ctx.fillRect(x - 2, y, 5, 1);
+      ctx.fillRect(x, y - 2, 1, 5);
+      ctx.fillStyle = cc;
+      ctx.fillRect(x, y, 1, 1);
+    }
+    ctx.restore();
+  }
+
+  function drawPixelTurboStreak(ctx, x, y, dx, dy, lenPx, hotCol, tailCol, alpha) {
+    const a = typeof alpha === "number" ? Math.max(0, Math.min(1, alpha)) : 1;
+    if (a <= 0.02) return;
+    const len = Math.max(8, Math.round(lenPx || 16));
+    const mag = Math.max(0.001, Math.hypot(dx, dy));
+    const ux = dx / mag;
+    const uy = dy / mag;
+    const hCol = hotCol || "#ffe45e";
+    const tCol = tailCol || "#ff8c24";
+    const steps = Math.max(4, Math.min(7, Math.round(len / 3.5)));
+
+    ctx.save();
+    for (let s = steps; s >= 1; s--) {
+      const f = s / steps; // 1 = coda, ~0 = vicino alla punta
+      const px = Math.round(x - ux * f * len);
+      const py = Math.round(y - uy * f * len);
+      const bSz = f < 0.45 ? 2 : (f < 0.78 ? 2 : 1);
+      ctx.globalAlpha = a * Math.max(0.14, 1 - f * 0.86);
+      ctx.fillStyle = f < 0.35 ? hCol : (f < 0.72 ? tCol : "#ea580c");
+      ctx.fillRect(px - (bSz > 1 ? 1 : 0), py - (bSz > 1 ? 1 : 0), bSz, bSz);
+    }
+    // Punta calda nitida 3x3 + cuore bianco
+    const hx = Math.round(x);
+    const hy = Math.round(y);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = hCol;
+    ctx.fillRect(hx - 1, hy - 1, 3, 3);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(hx, hy, 1, 1);
+    ctx.restore();
+  }
+
+  // ==================== SFONDO STELLARE PARALLASSE PIXEL REATTIVO (Blocco 4, v47) ====================
   let starfieldState = {
-    mood: "normal", // normal | danger | mega | freeze | turbo | stealth
-    speedBoost: 1.0
+    mood: "normal", // normal | danger | mega | freeze | turbo | stealth | reverse
+    speedBoost: 1.0,
+    heat: 0,
+    bombSpeed: 1.0,
+    direction: 1,
+    modId: "",
+    inArena: false,
+    cx: 640,
+    cy: 380,
+    warpTarget: 0
   };
 
   function setStarfieldMood(mood) {
     if (!mood) mood = "normal";
-    if (starfieldState.mood === mood) return;
     starfieldState.mood = mood;
-    if (mood === "turbo") starfieldState.speedBoost = 3.4;
-    else if (mood === "mega") starfieldState.speedBoost = 2.6;
-    else if (mood === "danger") starfieldState.speedBoost = 2.2;
-    else if (mood === "freeze") starfieldState.speedBoost = 0.35;
-    else if (mood === "stealth") starfieldState.speedBoost = 0.6;
+    if (mood === "turbo") starfieldState.speedBoost = 3.2;
+    else if (mood === "mega") starfieldState.speedBoost = 2.4;
+    else if (mood === "danger") starfieldState.speedBoost = 2.1;
+    else if (mood === "reverse") starfieldState.speedBoost = 1.45;
+    else if (mood === "freeze") starfieldState.speedBoost = 0.38;
+    else if (mood === "stealth") starfieldState.speedBoost = 0.62;
     else starfieldState.speedBoost = 1.0;
+  }
+
+  function setStarfieldTelemetry(opts) {
+    if (!opts) return;
+    if (opts.mood) setStarfieldMood(opts.mood);
+    if (typeof opts.heat === "number") {
+      starfieldState.heat = Math.max(0, Math.min(1, opts.heat));
+    }
+    if (typeof opts.bombSpeed === "number") {
+      starfieldState.bombSpeed = Math.max(0.3, Math.min(4.0, opts.bombSpeed));
+    }
+    if (typeof opts.direction === "number") {
+      starfieldState.direction = opts.direction < 0 ? -1 : 1;
+    }
+    if (typeof opts.modId === "string") {
+      starfieldState.modId = opts.modId;
+    }
+    if (typeof opts.inArena === "boolean") {
+      starfieldState.inArena = opts.inArena;
+    }
+    if (typeof opts.cx === "number" && isFinite(opts.cx)) starfieldState.cx = opts.cx;
+    if (typeof opts.cy === "number" && isFinite(opts.cy)) starfieldState.cy = opts.cy;
+
+    // Calcolo continuo e leggero dell'effetto warp (accelerazione bomba + picco tensione finale)
+    if (starfieldState.inArena && starfieldState.mood !== "freeze" && starfieldState.mood !== "stealth") {
+      const accelWarp = Math.max(0, (starfieldState.bombSpeed - 1.08) / 0.85);
+      const heatWarp = starfieldState.heat > 0.62 ? (starfieldState.heat - 0.62) * 1.15 : 0;
+      const turboBonus = starfieldState.mood === "turbo" ? 0.32 : 0;
+      starfieldState.warpTarget = Math.max(0, Math.min(1, accelWarp + heatWarp + turboBonus));
+    } else {
+      starfieldState.warpTarget = 0;
+    }
   }
 
   function initStarfield() {
@@ -1718,8 +1866,12 @@
     let h = 0;
     const stars = [];
     const nebulae = [];
-    let comet = null;
+    const shootingStars = [];
+    const shootingSparks = [];
     let curSpeed = 1.0;
+    let curHeat = 0;
+    let curWarp = 0;
+    let nextShootAt = 0;
 
     function resize() {
       const vv = window.visualViewport;
@@ -1733,34 +1885,103 @@
     });
     resize();
 
+    // 240 stelle distribuite su 3 livelli di parallasse (lontane, medie, vicine luminose)
     const STAR_COLORS = ["#ffffff", "#9be7ff", "#fde047", "#ff9ebb", "#c4b5fd"];
-    for (let i = 0; i < 230; i++) {
+    for (let i = 0; i < 240; i++) {
+      const layer = i < 120 ? 0 : (i < 202 ? 1 : 2);
+      const size = layer === 0 ? (Math.random() < 0.6 ? 1 : 2) : (layer === 1 ? 2 : 3);
+      const speed = layer === 0
+        ? (0.07 + Math.random() * 0.10)
+        : (layer === 1 ? (0.18 + Math.random() * 0.18) : (0.34 + Math.random() * 0.24));
       stars.push({
         nx: Math.random(),
         ny: Math.random(),
-        size: Math.random() < 0.76 ? 2 : 4,
-        speed: 0.1 + Math.random() * 0.42,
+        layer: layer,
+        size: size,
+        speed: speed,
         color: STAR_COLORS[i % STAR_COLORS.length],
         phase: Math.random() * Math.PI * 2
       });
     }
 
-    const NEB_PALETTES = {
-      normal:  ["rgba(76, 29, 149, 0.15)", "rgba(14, 116, 144, 0.14)", "rgba(157, 23, 77, 0.11)"],
-      mega:    ["rgba(180, 110, 8, 0.22)", "rgba(126, 34, 206, 0.20)", "rgba(234, 179, 8, 0.16)"],
-      danger:  ["rgba(159, 18, 57, 0.22)", "rgba(124, 45, 18, 0.18)", "rgba(88, 28, 135, 0.15)"],
-      turbo:   ["rgba(194, 65, 12, 0.22)", "rgba(157, 23, 77, 0.18)", "rgba(180, 83, 9, 0.16)"],
-      freeze:  ["rgba(8, 145, 178, 0.22)", "rgba(30, 64, 175, 0.18)", "rgba(56, 189, 248, 0.14)"],
-      stealth: ["rgba(15, 23, 42, 0.25)", "rgba(30, 41, 59, 0.20)", "rgba(51, 65, 85, 0.14)"]
+    // Palette atmosferiche RGB per cross-fade morbido tra calma, tensione, mega e modificatori
+    const ATMOS = {
+      calm: {
+        bg: [5, 7, 20],
+        nebs: [[76, 29, 149, 0.15], [14, 116, 144, 0.14], [157, 23, 77, 0.10]]
+      },
+      midTension: {
+        bg: [10, 6, 24],
+        nebs: [[146, 64, 14, 0.16], [134, 25, 143, 0.16], [159, 18, 57, 0.14]]
+      },
+      highTension: {
+        bg: [19, 5, 18],
+        nebs: [[190, 18, 60, 0.22], [154, 52, 18, 0.19], [88, 28, 135, 0.16]]
+      },
+      freeze: {
+        bg: [3, 12, 26],
+        nebs: [[8, 145, 178, 0.23], [30, 64, 175, 0.20], [56, 189, 248, 0.15]]
+      },
+      turbo: {
+        bg: [17, 7, 6],
+        nebs: [[234, 88, 12, 0.24], [180, 83, 9, 0.20], [190, 18, 60, 0.17]]
+      },
+      mega: {
+        bg: [12, 6, 26],
+        nebs: [[180, 110, 8, 0.23], [126, 34, 206, 0.22], [234, 179, 8, 0.17]]
+      },
+      reverse: {
+        bg: [11, 5, 25],
+        nebs: [[126, 34, 206, 0.23], [192, 38, 211, 0.18], [14, 116, 144, 0.14]]
+      },
+      stealth: {
+        bg: [3, 6, 15],
+        nebs: [[15, 23, 42, 0.24], [30, 41, 59, 0.18], [51, 65, 85, 0.12]]
+      }
     };
+
+    const curBg = [5, 7, 20];
+    const curNebs = [
+      [76, 29, 149, 0.15],
+      [14, 116, 144, 0.14],
+      [157, 23, 77, 0.10]
+    ];
+
+    function lerpVal(a, b, t) { return a + (b - a) * t; }
 
     for (let n = 0; n < 6; n++) {
       nebulae.push({
         nx: (n + 0.5) / 6 + (Math.random() - 0.5) * 0.12,
-        ny: 0.18 + Math.random() * 0.64,
-        r: 170 + Math.random() * 210,
+        ny: 0.16 + Math.random() * 0.68,
+        r: 180 + Math.random() * 210,
         idx: n,
-        dnx: (Math.random() - 0.5) * 0.00012
+        dnx: (Math.random() - 0.5) * 0.00014
+      });
+    }
+
+    function spawnShootingStar(nowMs, mood, heat) {
+      const fromRight = Math.random() < 0.62;
+      const sx = fromRight ? (w * (0.35 + Math.random() * 0.68)) : (w * (0.0 + Math.random() * 0.55));
+      const sy = -10 + Math.random() * (h * 0.16);
+      const speed = 6.4 + Math.random() * 3.0 + (mood === "turbo" ? 1.8 : 0);
+      const ang = fromRight
+        ? (Math.PI * (0.64 + Math.random() * 0.16))
+        : (Math.PI * (0.20 + Math.random() * 0.16));
+      let tailMain = "#22e6ff";
+      if (mood === "mega") tailMain = "#ffe45e";
+      else if (mood === "turbo") tailMain = "#ff9f1c";
+      else if (mood === "freeze") tailMain = "#67e8f9";
+      else if (mood === "reverse") tailMain = "#df57f7";
+      else if (mood === "danger" || heat > 0.68) tailMain = "#ff5e9c";
+      shootingStars.push({
+        x: sx,
+        y: sy,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        tailCol: tailMain,
+        life: 36 + Math.floor(Math.random() * 24),
+        maxLife: 56,
+        bornAt: nowMs
       });
     }
 
@@ -1770,86 +1991,253 @@
         return;
       }
       const mood = starfieldState.mood;
-      curSpeed += (starfieldState.speedBoost - curSpeed) * 0.06;
+      const inArena = !!starfieldState.inArena;
+      const targetHeat = inArena ? starfieldState.heat : 0;
+      curHeat += (targetHeat - curHeat) * 0.05;
+      curWarp += (starfieldState.warpTarget - curWarp) * 0.055;
+
+      const dynamicSpeedBoost = inArena
+        ? Math.min(4.2, Math.max(0.32, starfieldState.speedBoost + Math.max(0, starfieldState.bombSpeed - 1.0) * 0.85 + curHeat * 0.7))
+        : starfieldState.speedBoost;
+      curSpeed += (dynamicSpeedBoost - curSpeed) * 0.06;
+
       const safeW = Math.max(1, w);
       const safeH = Math.max(1, h);
+      const dirSign = (inArena && starfieldState.direction < 0) ? -1 : 1;
 
-      ctx.fillStyle = mood === "mega"
-        ? "#080514"
-        : (mood === "freeze" ? "#040b18" : (mood === "danger" ? "#0b0410" : "#050611"));
+      // Cross-fade atmosferico RGB continuo
+      let tgtBg;
+      let tgtNebs;
+      if (mood === "freeze" || mood === "turbo" || mood === "mega" || mood === "reverse" || mood === "stealth") {
+        const pal = ATMOS[mood];
+        tgtBg = pal.bg;
+        tgtNebs = pal.nebs;
+      } else if (mood === "danger") {
+        tgtBg = ATMOS.highTension.bg;
+        tgtNebs = ATMOS.highTension.nebs;
+      } else {
+        // Interpolazione calma -> media tensione -> alta tensione
+        const lowPal = curHeat < 0.5 ? ATMOS.calm : ATMOS.midTension;
+        const highPal = curHeat < 0.5 ? ATMOS.midTension : ATMOS.highTension;
+        const blend = curHeat < 0.5 ? (curHeat * 2) : ((curHeat - 0.5) * 2);
+        tgtBg = [
+          lerpVal(lowPal.bg[0], highPal.bg[0], blend),
+          lerpVal(lowPal.bg[1], highPal.bg[1], blend),
+          lerpVal(lowPal.bg[2], highPal.bg[2], blend)
+        ];
+        tgtNebs = [0, 1, 2].map(function (idx) {
+          return [
+            lerpVal(lowPal.nebs[idx][0], highPal.nebs[idx][0], blend),
+            lerpVal(lowPal.nebs[idx][1], highPal.nebs[idx][1], blend),
+            lerpVal(lowPal.nebs[idx][2], highPal.nebs[idx][2], blend),
+            lerpVal(lowPal.nebs[idx][3], highPal.nebs[idx][3], blend)
+          ];
+        });
+      }
+
+      const bgR = Math.round(curBg[0] = lerpVal(curBg[0], tgtBg[0], 0.045));
+      const bgG = Math.round(curBg[1] = lerpVal(curBg[1], tgtBg[1], 0.045));
+      const bgB = Math.round(curBg[2] = lerpVal(curBg[2], tgtBg[2], 0.045));
+      ctx.fillStyle = "rgb(" + bgR + "," + bgG + "," + bgB + ")";
       ctx.fillRect(0, 0, safeW, safeH);
 
-      const activeNeb = NEB_PALETTES[mood] || NEB_PALETTES.normal;
+      const nebCss = [];
+      for (let k = 0; k < 3; k++) {
+        curNebs[k][0] = lerpVal(curNebs[k][0], tgtNebs[k][0], 0.045);
+        curNebs[k][1] = lerpVal(curNebs[k][1], tgtNebs[k][1], 0.045);
+        curNebs[k][2] = lerpVal(curNebs[k][2], tgtNebs[k][2], 0.045);
+        curNebs[k][3] = lerpVal(curNebs[k][3], tgtNebs[k][3], 0.045);
+        nebCss.push(
+          "rgba(" +
+            Math.round(curNebs[k][0]) + "," +
+            Math.round(curNebs[k][1]) + "," +
+            Math.round(curNebs[k][2]) + "," +
+            curNebs[k][3].toFixed(3) + ")"
+        );
+      }
+      const transparentBg = "rgba(" + bgR + "," + bgG + "," + bgB + ",0)";
+
       for (let n = 0; n < nebulae.length; n++) {
         const nb = nebulae[n];
-        nb.nx += nb.dnx * curSpeed;
-        if (nb.nx < -0.15) nb.nx = 1.15;
-        if (nb.nx > 1.15) nb.nx = -0.15;
+        nb.nx += nb.dnx * curSpeed * dirSign;
+        if (nb.nx < -0.18) nb.nx = 1.18;
+        if (nb.nx > 1.18) nb.nx = -0.18;
         const nbx = nb.nx * safeW;
         const nby = nb.ny * safeH;
-        const g = ctx.createRadialGradient(nbx, nby, 10, nbx, nby, nb.r);
-        g.addColorStop(0, activeNeb[nb.idx % activeNeb.length]);
-        g.addColorStop(1, "rgba(5, 6, 17, 0)");
+        const g = ctx.createRadialGradient(nbx, nby, 12, nbx, nby, nb.r);
+        g.addColorStop(0, nebCss[nb.idx % 3]);
+        g.addColorStop(1, transparentBg);
         ctx.fillStyle = g;
         ctx.fillRect(nbx - nb.r, nby - nb.r, nb.r * 2, nb.r * 2);
       }
 
-      // Stelle pixel distribuite su TUTTO lo schermo (anche Ultrawide / 4K!)
-      const warpLen = curSpeed > 1.8 ? Math.min(14, Math.round((curSpeed - 1.2) * 5)) : 0;
+      // Stelle pixel 3 livelli di parallasse + scintillio a croce + warp leggero radiale/verticale
+      const warpCx = inArena ? starfieldState.cx : (safeW * 0.5);
+      const warpCy = inArena ? starfieldState.cy : (safeH * 0.5);
       const invH = 1 / Math.max(500, safeH);
+      const maxWarpLen = curWarp > 0.08 ? Math.min(16, Math.round(curWarp * 16)) : 0;
+
       for (let i = 0; i < stars.length; i++) {
         const s = stars[i];
-        s.ny += s.speed * curSpeed * invH;
+        s.ny += s.speed * curSpeed * invH * (mood === "reverse" ? -0.85 : 1);
         if (s.ny >= 1) {
           s.ny -= Math.floor(s.ny);
+          s.nx = Math.random();
+        } else if (s.ny < 0) {
+          s.ny += 1;
           s.nx = Math.random();
         }
         const sx = Math.floor(s.nx * safeW);
         const sy = Math.floor(s.ny * safeH);
-        const twinkle = Math.sin(now * 0.003 + s.phase);
-        if (twinkle > -0.65) {
-          let col = s.color;
-          if (mood === "mega" && i % 2 === 0) col = "#ffe45e";
-          else if (mood === "freeze" && i % 2 === 0) col = "#a5f3fc";
-          else if (mood === "danger" && i % 3 === 0) col = "#ff7aa3";
+        const twinkle = Math.sin(now * (0.0024 + s.layer * 0.0008) + s.phase);
+        if (twinkle <= -0.68) continue;
 
-          if (warpLen > 0) {
-            ctx.fillStyle = col;
-            ctx.globalAlpha = 0.35;
-            ctx.fillRect(sx, sy - warpLen, s.size, warpLen);
-            ctx.globalAlpha = 1;
+        let col = s.color;
+        if (mood === "mega" && i % 2 === 0) col = "#ffe45e";
+        else if (mood === "freeze" && i % 2 === 0) col = "#a5f3fc";
+        else if (mood === "turbo" && i % 3 === 0) col = "#ffb74d";
+        else if (mood === "reverse" && i % 2 === 0) col = "#e879f9";
+        else if ((mood === "danger" || curHeat > 0.68) && i % 3 === 0) col = "#ff7aa3";
+
+        const baseAlpha = s.layer === 0 ? 0.52 : (s.layer === 1 ? 0.78 : 0.96);
+        if (maxWarpLen > 0) {
+          const depthScale = s.layer === 2 ? 1.0 : (s.layer === 1 ? 0.68 : 0.4);
+          const sLen = Math.round(maxWarpLen * depthScale);
+          if (sLen >= 3) {
+            if (inArena) {
+              const rdx = sx - warpCx;
+              const rdy = sy - warpCy;
+              const rDist = Math.hypot(rdx, rdy);
+              if (rDist > 75) {
+                const ux = rdx / rDist;
+                const uy = rdy / rDist;
+                const segs = sLen > 10 ? 4 : (sLen > 6 ? 3 : 2);
+                ctx.fillStyle = col;
+                for (let sg = 1; sg <= segs; sg++) {
+                  const f = sg / segs;
+                  ctx.globalAlpha = baseAlpha * (0.38 * (1 - f * 0.72));
+                  ctx.fillRect(
+                    Math.round(sx - ux * f * sLen),
+                    Math.round(sy - uy * f * sLen),
+                    s.layer === 2 ? 2 : 1,
+                    s.layer === 2 ? 2 : 1
+                  );
+                }
+              }
+            } else {
+              ctx.fillStyle = col;
+              ctx.globalAlpha = baseAlpha * 0.34;
+              ctx.fillRect(sx, sy - sLen, Math.max(1, s.size - 1), sLen);
+            }
           }
-          ctx.fillStyle = col;
-          ctx.fillRect(sx, sy, s.size, s.size);
+        }
+
+        ctx.globalAlpha = baseAlpha;
+        ctx.fillStyle = col;
+        ctx.fillRect(sx, sy, s.size, s.size);
+
+        // Mini scintillio a croce 4 punte per stelle vicine al picco (quando non in warp)
+        if (s.layer === 2 && curWarp < 0.35 && twinkle > 0.88) {
+          ctx.globalAlpha = 0.75;
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(sx - 2, sy + 1, 7, 1);
+          ctx.fillRect(sx + 1, sy - 2, 1, 7);
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // Stelle cadenti multi-stadio occasionali con scia pixel e polvere stellare
+      if (nextShootAt === 0) nextShootAt = now + 2200 + Math.random() * 2600;
+      if (shootingStars.length < 2 && now >= nextShootAt) {
+        spawnShootingStar(now, mood, curHeat);
+        const minGap = mood === "mega" ? 1900 : (mood === "turbo" ? 2400 : (mood === "freeze" || mood === "stealth" ? 5600 : 3600));
+        const span = mood === "mega" ? 2200 : (mood === "turbo" ? 2400 : 3900);
+        nextShootAt = now + minGap + Math.random() * span;
+      }
+
+      for (let si = shootingStars.length - 1; si >= 0; si--) {
+        const st = shootingStars[si];
+        st.x += st.vx;
+        st.y += st.vy;
+        st.life--;
+        const lifeFrac = Math.max(0, Math.min(1, st.life / 14));
+
+        // Coda a 9 blocchi pixel decrescenti
+        for (let t = 8; t >= 1; t--) {
+          const tailAlpha = Math.max(0.05, (0.80 - t * 0.09) * lifeFrac);
+          const tx = Math.round(st.x - st.vx * t * 1.15);
+          const ty = Math.round(st.y - st.vy * t * 1.15);
+          const tSize = t <= 2 ? 3 : (t <= 5 ? 2 : 1);
+          ctx.globalAlpha = tailAlpha;
+          ctx.fillStyle = t <= 1 ? "#ffffff" : st.tailCol;
+          ctx.fillRect(tx, ty, tSize, tSize);
+        }
+        ctx.globalAlpha = lifeFrac;
+        drawPixelStar4(ctx, st.x, st.y, 4, 2, st.tailCol, "#ffffff");
+        ctx.globalAlpha = 1;
+
+        // Micro-polvere che si stacca lungo la scia
+        if (shootingSparks.length < 28 && Math.random() < 0.45) {
+          shootingSparks.push({
+            x: st.x + (Math.random() - 0.5) * 4,
+            y: st.y + (Math.random() - 0.5) * 4,
+            vx: -st.vx * 0.08 + (Math.random() - 0.5) * 0.45,
+            vy: -st.vy * 0.08 + (Math.random() - 0.5) * 0.45,
+            size: Math.random() < 0.65 ? 2 : 1,
+            color: Math.random() < 0.4 ? "#ffffff" : st.tailCol,
+            life: 12 + Math.floor(Math.random() * 7),
+            maxLife: 19
+          });
+        }
+
+        if (st.life <= 0 || st.x < -80 || st.x > safeW + 80 || st.y > safeH + 80) {
+          shootingStars.splice(si, 1);
         }
       }
 
-      // Cometa pixel (più frequente e dorata durante Mega Domanda!)
-      const cometChance = mood === "mega" ? 0.025 : (mood === "turbo" ? 0.014 : 0.004);
-      if (!comet && Math.random() < cometChance) {
-        comet = {
-          x: Math.random() * w,
-          y: -10,
-          vx: -6.2,
-          vy: 4.6,
-          life: 48,
-          gold: mood === "mega"
-        };
+      for (let spi = shootingSparks.length - 1; spi >= 0; spi--) {
+        const sp = shootingSparks[spi];
+        sp.x += sp.vx;
+        sp.y += sp.vy;
+        sp.life--;
+        ctx.globalAlpha = Math.max(0, (sp.life / sp.maxLife) * 0.85);
+        ctx.fillStyle = sp.color;
+        ctx.fillRect(Math.round(sp.x), Math.round(sp.y), sp.size, sp.size);
+        if (sp.life <= 0) shootingSparks.splice(spi, 1);
       }
-      if (comet) {
-        for (let t = 0; t < 7; t++) {
-          const alpha = Math.max(0.08, 0.78 - t * 0.11);
-          ctx.fillStyle = t === 0
-            ? "#ffffff"
-            : (comet.gold
-              ? "rgba(255, 228, 94, " + alpha + ")"
-              : "rgba(0, 240, 255, " + alpha + ")");
-          ctx.fillRect(Math.floor(comet.x - comet.vx * t), Math.floor(comet.y - comet.vy * t), 4, 4);
-        }
-        comet.x += comet.vx;
-        comet.y += comet.vy;
-        comet.life--;
-        if (comet.life <= 0) comet = null;
+      ctx.globalAlpha = 1;
+
+      // Bagliore periferico discreto sui bordi dello schermo quando la tensione sale (> 0.48)
+      if (inArena && curHeat > 0.48 && mood !== "freeze" && mood !== "stealth") {
+        const breath = 0.82 + Math.sin(now * (0.005 + curHeat * 0.012)) * 0.18;
+        const edgeAlpha = Math.min(0.14, (curHeat - 0.48) * 0.28 * breath);
+        const edgeCol = mood === "mega"
+          ? "rgba(255, 228, 94,"
+          : (mood === "turbo" ? "rgba(255, 140, 36," : "rgba(255, 51, 112,");
+        const band = 18;
+        const gTop = ctx.createLinearGradient(0, 0, 0, band);
+        gTop.addColorStop(0, edgeCol + edgeAlpha.toFixed(3) + ")");
+        gTop.addColorStop(1, edgeCol + "0)");
+        ctx.fillStyle = gTop;
+        ctx.fillRect(0, 0, safeW, band);
+
+        const gBot = ctx.createLinearGradient(0, safeH, 0, safeH - band);
+        gBot.addColorStop(0, edgeCol + edgeAlpha.toFixed(3) + ")");
+        gBot.addColorStop(1, edgeCol + "0)");
+        ctx.fillStyle = gBot;
+        ctx.fillRect(0, safeH - band, safeW, band);
+
+        const gL = ctx.createLinearGradient(0, 0, band, 0);
+        gL.addColorStop(0, edgeCol + edgeAlpha.toFixed(3) + ")");
+        gL.addColorStop(1, edgeCol + "0)");
+        ctx.fillStyle = gL;
+        ctx.fillRect(0, 0, band, safeH);
+
+        const gR = ctx.createLinearGradient(safeW, 0, safeW - band, 0);
+        gR.addColorStop(0, edgeCol + edgeAlpha.toFixed(3) + ")");
+        gR.addColorStop(1, edgeCol + "0)");
+        ctx.fillStyle = gR;
+        ctx.fillRect(safeW - band, 0, band, safeH);
       }
 
       requestAnimationFrame(loop);
@@ -1873,10 +2261,13 @@
     drawRaidBossCore: drawRaidBossCore,
     drawPixelLightningArc: drawPixelLightningArc,
     drawPixelStar4: drawPixelStar4,
+    drawPixelSnowflake: drawPixelSnowflake,
+    drawPixelTurboStreak: drawPixelTurboStreak,
     drawTrailParticle: drawTrailParticle,
     drawPassBombProjectile: drawPassBombProjectile,
     drawTrailPreviewCanvas: drawTrailPreviewCanvas,
     setStarfieldMood: setStarfieldMood,
+    setStarfieldTelemetry: setStarfieldTelemetry,
     initStarfield: initStarfield
   };
 })();
