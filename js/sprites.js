@@ -2246,6 +2246,74 @@
     requestAnimationFrame(loop);
   }
 
+  // Coriandoli pixel-art celebrativi (tessera rotante, nastro zig-zag, stella 4 punte, gemma)
+  function drawPixelConfettiPiece(ctx, p, timeMs) {
+    if (!ctx || !p) return;
+    const x = Math.round(p.x);
+    const y = Math.round(p.y);
+    const col = p.color || "#ffe45e";
+    const hi = p.hiColor || "#ffffff";
+    const alpha = typeof p.alpha === "number" ? Math.max(0, Math.min(1, p.alpha)) : 1;
+    const shape = p.shape || 0;
+    const t = typeof timeMs === "number" ? timeMs : 0;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    if (alpha < 1) ctx.globalAlpha = alpha;
+
+    if (shape === 0) {
+      // Tessera pixel rotante (4 frame discreti)
+      const frame = Math.floor((t / (p.spinMs || 95)) + (p.phase || 0)) % 4;
+      let w = 6, h = 6;
+      if (frame === 1) { w = 6; h = 4; }
+      else if (frame === 2) { w = 6; h = 2; }
+      else if (frame === 3) { w = 4; h = 6; }
+      const x0 = Math.round((x - w / 2) / 2) * 2;
+      const y0 = Math.round((y - h / 2) / 2) * 2;
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(x0 + 1, y0 + 1, w, h);
+      ctx.fillStyle = frame === 2 ? hi : col;
+      ctx.fillRect(x0, y0, w, h);
+      if (frame === 0) {
+        ctx.fillStyle = hi;
+        ctx.fillRect(x0, y0, 2, 2);
+      }
+    } else if (shape === 1) {
+      // Nastro / streamer pixel a zig-zag (3 blocchi da 3x3 con 2 stati)
+      const wiggle = Math.floor((t / (p.spinMs || 120)) + (p.phase || 0)) % 2 ? 1 : -1;
+      const pts = [
+        { ox: -2 * wiggle, oy: -4, c: hi },
+        { ox: 0, oy: -1, c: col },
+        { ox: 2 * wiggle, oy: 2, c: col }
+      ];
+      for (let i = 0; i < pts.length; i++) {
+        const bx = x + pts[i].ox;
+        const by = y + pts[i].oy;
+        ctx.fillStyle = "#04050e";
+        ctx.fillRect(bx + 1, by + 1, 3, 3);
+        ctx.fillStyle = pts[i].c;
+        ctx.fillRect(bx, by, 3, 3);
+      }
+    } else if (shape === 2) {
+      // Stella pixel 4 punte scintillante
+      drawPixelStar4(ctx, x, y, p.arm || 3, 2, col, hi);
+    } else {
+      // Mini gemma / croce pixel 2px
+      const bx = Math.round(x / 2) * 2;
+      const by = Math.round(y / 2) * 2;
+      ctx.fillStyle = "#04050e";
+      ctx.fillRect(bx - 2 + 1, by + 1, 6, 2);
+      ctx.fillRect(bx + 1, by - 2 + 1, 2, 6);
+      ctx.fillStyle = col;
+      ctx.fillRect(bx - 2, by, 6, 2);
+      ctx.fillRect(bx, by - 2, 2, 6);
+      ctx.fillStyle = hi;
+      ctx.fillRect(bx, by, 2, 2);
+    }
+
+    ctx.restore();
+  }
+
   window.AstroSprites = {
     AVATARS: AVATARS,
     getAvatarById: getAvatarById,
@@ -2263,6 +2331,7 @@
     drawPixelStar4: drawPixelStar4,
     drawPixelSnowflake: drawPixelSnowflake,
     drawPixelTurboStreak: drawPixelTurboStreak,
+    drawPixelConfettiPiece: drawPixelConfettiPiece,
     drawTrailParticle: drawTrailParticle,
     drawPassBombProjectile: drawPassBombProjectile,
     drawTrailPreviewCanvas: drawTrailPreviewCanvas,
